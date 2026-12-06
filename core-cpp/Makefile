@@ -2,7 +2,7 @@ CXX := g++
 WINDRES := windres
 CXXFLAGS := -std=c++20 -O2 -Wall -Wextra -municode -mwindows -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 INCLUDES := -Iinclude -I../.deps/webview2/include
-LIBS := -lws2_32 -lole32 -loleaut32 -luuid -lshell32 -lshlwapi -ldwmapi -lcomctl32 -lbcrypt -ladvapi32 -static-libgcc -static-libstdc++
+LIBS := -lws2_32 -lole32 -loleaut32 -luuid -lshell32 -lshlwapi -ldwmapi -lcomctl32 -lbcrypt -ladvapi32 -static -static-libgcc -static-libstdc++
 
 SRCS := $(wildcard src/*.cpp)
 BUILD_DIR := ../build

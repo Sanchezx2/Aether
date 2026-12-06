@@ -96,6 +96,7 @@ $ArgsList = @(
     "-lcomctl32",
     "-lbcrypt",
     "-ladvapi32",
+    "-static",
     "-static-libgcc",
     "-static-libstdc++"
 )

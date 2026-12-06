@@ -132,7 +132,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "[Aether] Compiling dist\installaether.exe..."
 & $Gxx.Source "-std=c++20" "-O2" "-Wall" "-Wextra" "-municode" "-mwindows" "-DUNICODE" "-D_UNICODE" `
     "-I$InstallerDir" $InstCpp $InstResObj "-o" $OutInstaller `
-    "-lole32" "-luuid" "-lshell32" "-ldwmapi" "-lgdi32" "-luser32" "-static-libgcc" "-static-libstdc++"
+    "-lole32" "-luuid" "-lshell32" "-ldwmapi" "-lgdi32" "-luser32" "-static" "-static-libgcc" "-static-libstdc++"
 if ($LASTEXITCODE -ne 0) {
     throw "Installer compilation failed with exit code $LASTEXITCODE"
 }

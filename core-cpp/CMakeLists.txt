@@ -43,7 +43,7 @@ if(MSVC)
     set_target_properties(aether PROPERTIES LINK_FLAGS "/ENTRY:wWinMainCRTStartup")
 else()
     target_compile_options(aether PRIVATE -Wall -Wextra -municode)
-    target_link_options(aether PRIVATE -municode -mwindows)
+    target_link_options(aether PRIVATE -municode -mwindows -static -static-libgcc -static-libstdc++)
 endif()
 
 target_link_libraries(aether PRIVATE
