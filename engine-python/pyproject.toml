@@ -1,0 +1,13 @@
+[project]
+name = "aether-engine"
+version = "0.2.0"
+description = "Auxiliar automation and remote audio engine for Project Aether."
+requires-python = ">=3.11"
+dependencies = [
+    "ytmusicapi>=1.8.0",
+]
+
+[project.optional-dependencies]
+metadata = [
+    "mutagen>=1.47.0",
+]

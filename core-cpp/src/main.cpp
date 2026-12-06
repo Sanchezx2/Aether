@@ -1,0 +1,351 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <objbase.h>
+#include <shellapi.h>
+
+#include "aether/app_paths.hpp"
+#include "aether/config_store.hpp"
+#include "aether/engine_manager.hpp"
+#include "aether/ipc_router.hpp"
+#include "aether/library_scanner.hpp"
+#include "aether/media_server.hpp"
+#include "aether/startup_registry.hpp"
+#include "aether/utf8_util.hpp"
+#include "aether/webview_window.hpp"
+
+#include <cstdlib>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+struct CliOptions {
+    std::string music_dir;
+    bool no_update = false;
+    bool dev_mode = false;
+    bool self_test = false;
+    int smoke_window_ms = 0;
+};
+
+CliOptions parse_cli(int argc, wchar_t** argv) {
+    CliOptions opts;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = aether::wide_to_utf8(argv[i]);
+        if (arg == "--no-update") {
+            opts.no_update = true;
+        } else if (arg == "--dev") {
+            opts.dev_mode = true;
+        } else if (arg == "--self-test") {
+            opts.self_test = true;
+        } else if (arg == "--music-dir" && i + 1 < argc) {
+            opts.music_dir = aether::wide_to_utf8(argv[++i]);
+        } else if (arg == "--smoke-window-ms" && i + 1 < argc) {
+            opts.smoke_window_ms = std::atoi(aether::wide_to_utf8(argv[++i]).c_str());
+        }
+    }
+    return opts;
+}
+
+void attach_parent_console_if_needed() {
+    if (GetStdHandle(STD_OUTPUT_HANDLE) == nullptr) {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+bool loopback_get(uint16_t port,
+                  const std::string& path,
+                  const std::string& extra_header,
+                  int& status_out,
+                  std::string& headers_out,
+                  std::string& body_out) {
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
+    SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock == INVALID_SOCKET) {
+        WSACleanup();
+        return false;
+    }
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+    if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
+        closesocket(sock);
+        WSACleanup();
+        return false;
+    }
+
+    std::ostringstream req;
+    req << "GET " << path << " HTTP/1.1\r\n"
+        << "Host: 127.0.0.1:" << port << "\r\n"
+        << extra_header
+        << "Connection: close\r\n\r\n";
+    const std::string req_s = req.str();
+    send(sock, req_s.data(), static_cast<int>(req_s.size()), 0);
+
+    std::string raw;
+    char buf[4096];
+    int n = 0;
+    while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {
+        raw.append(buf, static_cast<size_t>(n));
+    }
+    closesocket(sock);
+    WSACleanup();
+
+    auto pos = raw.find("\r\n\r\n");
+    if (pos == std::string::npos) return false;
+    auto sp = raw.find(' ');
+    if (sp == std::string::npos) return false;
+    status_out = std::atoi(raw.c_str() + sp + 1);
+    headers_out = raw.substr(0, pos);
+    body_out = raw.substr(pos + 4);
+    return true;
+}
+
+int run_self_test(const aether::AppPaths& paths,
+                  aether::ConfigStore& config_store,
+                  aether::LibraryScanner& library,
+                  aether::LocalMediaServer& media_server,
+                  aether::EngineManager& engine,
+                  const std::string& session_token) {
+    attach_parent_console_if_needed();
+    std::cout << "[SELF-TEST] AppData: " << aether::path_to_utf8(paths.appdata_dir) << "\n";
+    std::cout << "[SELF-TEST] UI Dir:  " << aether::path_to_utf8(paths.ui_dir) << "\n";
+    std::cout << "[SELF-TEST] Music:   " << config_store.get_config().music_folder << "\n";
+
+    auto tracks = library.get_tracks();
+    std::cout << "[SELF-TEST] Tracks scanned: " << tracks.size() << "\n";
+    for (const auto& t : tracks) {
+        std::cout << "  - " << t.id << " | " << t.artist << " - " << t.title
+                  << " (" << t.album << ", " << t.format << ", " << t.size_bytes << " bytes)\n";
+    }
+
+    int st = 0;
+    std::string hdrs;
+    std::string body;
+
+    if (!loopback_get(media_server.port(), "/", "", st, hdrs, body) || st != 200) {
+        std::cerr << "[SELF-TEST] FAIL: GET / returned " << st << "\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: GET / -> " << st << " (" << body.size() << " bytes)\n";
+
+    if (!loopback_get(media_server.port(), "/api/health", "", st, hdrs, body) || st != 200) {
+        std::cerr << "[SELF-TEST] FAIL: GET /api/health returned " << st << "\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: GET /api/health -> " << body << "\n";
+
+    if (!tracks.empty()) {
+        std::string track_url = "/media/track/" + tracks[0].id + "?token=" + session_token;
+        if (!loopback_get(media_server.port(), track_url, "Range: bytes=0-511\r\n", st, hdrs, body) ||
+            st != 206 || hdrs.find("Content-Range:") == std::string::npos) {
+            std::cerr << "[SELF-TEST] FAIL: Byte-range GET returned " << st << "\n";
+            return 1;
+        }
+        std::cout << "[SELF-TEST] PASS: Range GET " << track_url << " -> 206 (" << body.size() << " bytes)\n";
+    }
+
+    bool eng_ok = engine.wait_until_ready(5000);
+    std::string eng_json = engine.get_status().dump();
+    std::cout << "[SELF-TEST] Engine ready=" << (eng_ok ? "true" : "false") << " status=" << eng_json << "\n";
+    if (!eng_ok) {
+        std::cerr << "[SELF-TEST] FAIL: Python engine did not become ready within 5000ms\n";
+        return 1;
+    }
+
+    // Hybrid playlist JSON persistence roundtrip (non-destructive)
+    aether::JsonArray hybrid_items;
+    aether::JsonObject loc_item;
+    loc_item["id"] = "trk-local-selftest";
+    loc_item["title"] = "Local Test";
+    loc_item["isRemote"] = false;
+    hybrid_items.emplace_back(std::move(loc_item));
+
+    aether::JsonObject rem_item;
+    rem_item["id"] = "yt-_8Gyye3NQRs";
+    rem_item["videoId"] = "_8Gyye3NQRs";
+    rem_item["title"] = "Resonance";
+    rem_item["artist"] = "Home";
+    rem_item["isRemote"] = true;
+    hybrid_items.emplace_back(std::move(rem_item));
+
+    auto created = config_store.create_playlist(
+        "__aether_selftest__",
+        "Hybrid roundtrip",
+        {"trk-local-selftest", "yt-_8Gyye3NQRs"},
+        hybrid_items);
+
+    aether::ConfigStore reloaded(paths);
+    reloaded.load();
+    bool found_hybrid = false;
+    for (const auto& pl : reloaded.list_playlists()) {
+        if (pl.id == created.id && pl.items.size() == 2 && pl.track_ids.size() == 2) {
+            found_hybrid = true;
+            break;
+        }
+    }
+    config_store.delete_playlist(created.id);
+    if (!found_hybrid) {
+        std::cerr << "[SELF-TEST] FAIL: Hybrid playlist persistence roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: Hybrid playlist persistence roundtrip (local + remote)\n";
+
+    // recentArtists persistence roundtrip (non-destructive)
+    const auto original_recent = config_store.get_config().recent_artists;
+    aether::JsonArray orig_arr;
+    for (const auto& item : original_recent) {
+        orig_arr.emplace_back(item);
+    }
+
+    aether::JsonArray test_arr;
+    test_arr.emplace_back("The Weeknd");
+    test_arr.emplace_back("NF");
+    test_arr.emplace_back("the weeknd");
+    aether::JsonObject recent_patch;
+    recent_patch["recentArtists"] = aether::JsonValue(std::move(test_arr));
+    config_store.update_config(recent_patch);
+
+    aether::ConfigStore reloaded_cfg(paths);
+    reloaded_cfg.load();
+    const auto loaded_recent = reloaded_cfg.get_config().recent_artists;
+
+    aether::JsonObject restore_patch;
+    restore_patch["recentArtists"] = aether::JsonValue(std::move(orig_arr));
+    config_store.update_config(restore_patch);
+
+    if (loaded_recent.size() != 2 || loaded_recent[0] != "The Weeknd" || loaded_recent[1] != "NF") {
+        std::cerr << "[SELF-TEST] FAIL: recentArtists persistence roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: recentArtists persistence roundtrip\n";
+
+    // HKCU\...\Run\Aether startup registry roundtrip (non-destructive)
+    const bool orig_startup = aether::is_run_at_startup_enabled();
+    const bool toggled_ok = aether::set_run_at_startup(!orig_startup);
+    const bool after_toggle = aether::is_run_at_startup_enabled();
+    const bool restored_ok = aether::set_run_at_startup(orig_startup);
+    if (!toggled_ok || after_toggle != !orig_startup || !restored_ok) {
+        std::cerr << "[SELF-TEST] FAIL: HKCU Run startup toggle roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: HKCU Run startup registry roundtrip\n";
+
+    std::cout << "[SELF-TEST] ALL CHECKS PASSED\n";
+    return 0;
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    HRESULT com_hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    CliOptions opts = parse_cli(argc, argv);
+    if (argv) {
+        LocalFree(argv);
+    }
+
+    aether::AppPaths paths = aether::AppPaths::resolve();
+    paths.ensure_user_dirs();
+
+    aether::ConfigStore config_store(paths);
+    config_store.load();
+
+    std::string scan_folder = opts.music_dir.empty()
+                                  ? config_store.get_config().music_folder
+                                  : opts.music_dir;
+
+    aether::LibraryScanner library;
+    if (opts.self_test) {
+        library.scan_folder(scan_folder);
+    }
+
+    const auto cfg = config_store.get_config();
+    const bool run_update = !opts.no_update && cfg.auto_update_ytdlp;
+    const std::string session_token = aether::generate_random_hex(24);
+
+    aether::EngineManager engine(paths, run_update, cfg.update_timeout_sec);
+    aether::IpcRouter router(paths, config_store, library, engine, session_token);
+
+    aether::LocalMediaServer media_server(
+        paths.ui_dir,
+        library,
+        engine,
+        session_token,
+        [&router](const std::string& method, const aether::JsonObject& params) {
+            return router.handle_rpc(method, params);
+        });
+
+    if (!media_server.start()) {
+        MessageBoxW(nullptr, L"No se pudo iniciar el servidor local de Aether.", L"Aether", MB_ICONERROR);
+        if (SUCCEEDED(com_hr)) CoUninitialize();
+        return 1;
+    }
+
+    router.set_media_base_url(media_server.base_url());
+    engine.start_async();
+
+    int exit_code = 0;
+    if (opts.self_test) {
+        exit_code = run_self_test(paths, config_store, library, media_server, engine, session_token);
+    } else {
+        aether::WebViewWindow window(paths, router, media_server.base_url() + "/", opts.dev_mode);
+        router.set_pick_folder_callback([&window]() {
+            return window.pick_folder_dialog();
+        });
+        router.set_window_callbacks({
+            .minimize = [&window]() { window.minimize_window(); },
+            .toggle_maximize = [&window]() { return window.toggle_maximize_window(); },
+            .close = [&window]() { window.close_window(); },
+            .begin_drag = [&window]() { window.begin_drag(); },
+            .is_maximized = [&window]() { return window.is_maximized(); },
+        });
+        engine.set_event_emitter([&window](const std::string& ev, const aether::JsonValue& payload) {
+            window.post_event(ev, payload);
+        });
+
+        std::thread bg_scan([&library, &window, scan_folder]() {
+            auto scanned = library.scan_folder(scan_folder);
+            aether::JsonArray arr;
+            arr.reserve(scanned.size());
+            for (const auto& t : scanned) {
+                arr.push_back(t.to_json());
+            }
+            aether::JsonObject payload;
+            payload["folder"] = scan_folder;
+            payload["count"] = static_cast<int>(scanned.size());
+            payload["tracks"] = aether::JsonValue(std::move(arr));
+            window.post_event("library.updated", aether::JsonValue(std::move(payload)));
+        });
+
+        if (!window.create_and_show(opts.smoke_window_ms)) {
+            exit_code = 1;
+        } else {
+            if (opts.smoke_window_ms > 0) {
+                attach_parent_console_if_needed();
+                std::cout << "SMOKE_MAXIMIZED=" << (window.is_maximized() ? "true" : "false") << "\n";
+                std::cout.flush();
+            }
+            exit_code = window.run_message_loop();
+        }
+        if (bg_scan.joinable()) {
+            bg_scan.join();
+        }
+        engine.set_event_emitter(nullptr);
+    }
+
+    engine.stop();
+    media_server.stop();
+
+    if (SUCCEEDED(com_hr)) {
+        CoUninitialize();
+    }
+    return exit_code;
+}

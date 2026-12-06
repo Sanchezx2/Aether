@@ -1,0 +1,684 @@
+#include "aether/ipc_router.hpp"
+#include "aether/startup_registry.hpp"
+#include "aether/utf8_util.hpp"
+
+#include <array>
+#include <cstdio>
+#include <filesystem>
+#include <utility>
+
+namespace aether {
+
+namespace {
+
+std::string url_encode(std::string_view value) {
+    static constexpr std::array<char, 16> kHex{
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
+    std::string out;
+    out.reserve(value.size() * 2);
+    for (unsigned char c : value) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0F]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
+}
+
+std::string extract_engine_error(const std::string& resp_body, int status) {
+    if (auto parsed = JsonValue::parse(resp_body)) {
+        if (const auto* msg = parsed->get("message"); msg && msg->is_string()) {
+            return msg->as_string();
+        }
+    }
+    return "El motor remoto respondió con estado HTTP " + std::to_string(status);
+}
+
+}  // namespace
+
+IpcRouter::IpcRouter(AppPaths paths,
+                     ConfigStore& config,
+                     LibraryScanner& library,
+                     EngineManager& engine,
+                     std::string session_token)
+    : paths_(std::move(paths)),
+      config_(config),
+      library_(library),
+      engine_(engine),
+      session_token_(std::move(session_token)) {}
+
+JsonValue IpcRouter::make_ok(JsonValue result) {
+    JsonObject obj;
+    obj["ok"] = true;
+    obj["result"] = std::move(result);
+    return JsonValue(std::move(obj));
+}
+
+JsonValue IpcRouter::make_error(const std::string& code, const std::string& message) {
+    JsonObject err;
+    err["code"] = code;
+    err["message"] = message;
+    JsonObject obj;
+    obj["ok"] = false;
+    obj["error"] = JsonValue(std::move(err));
+    return JsonValue(std::move(obj));
+}
+
+JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& params) {
+    if (method == "app.info") {
+        JsonObject info;
+        info["name"] = "Aether";
+        info["version"] = "0.1.0-phase1";
+        info["phase"] = 1;
+        info["mediaBaseUrl"] = media_base_url_;
+        info["sessionToken"] = session_token_;
+        info["appdataDir"] = path_to_utf8(paths_.appdata_dir);
+        info["config"] = config_.get_config().to_json();
+        info["engine"] = engine_.get_status();
+        info["launchAtStartup"] = is_run_at_startup_enabled();
+        JsonObject win_info;
+        win_info["maximized"] = window_cbs_.is_maximized ? window_cbs_.is_maximized() : false;
+        info["window"] = JsonValue(std::move(win_info));
+        return make_ok(JsonValue(std::move(info)));
+    }
+
+    if (method == "config.get") {
+        return make_ok(config_.get_config().to_json());
+    }
+
+    if (method == "config.update") {
+        AppConfig updated = config_.update_config(params);
+        return make_ok(updated.to_json());
+    }
+
+    if (method == "library.list") {
+        auto tracks = library_.get_tracks();
+        JsonArray arr;
+        arr.reserve(tracks.size());
+        for (const auto& t : tracks) {
+            arr.push_back(t.to_json());
+        }
+        JsonObject res;
+        res["folder"] = library_.last_scanned_folder().empty()
+                            ? config_.get_config().music_folder
+                            : library_.last_scanned_folder();
+        res["count"] = static_cast<int>(tracks.size());
+        res["tracks"] = JsonValue(std::move(arr));
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "library.scan") {
+        std::string folder = config_.get_config().music_folder;
+        if (auto it = params.find("folder"); it != params.end() && it->second.is_string()) {
+            std::string candidate = it->second.as_string();
+            if (!candidate.empty()) {
+                folder = candidate;
+                JsonObject patch;
+                patch["musicFolder"] = folder;
+                config_.update_config(patch);
+            }
+        }
+        auto tracks = library_.scan_folder(folder);
+        JsonArray arr;
+        arr.reserve(tracks.size());
+        for (const auto& t : tracks) {
+            arr.push_back(t.to_json());
+        }
+        JsonObject res;
+        res["folder"] = folder;
+        res["count"] = static_cast<int>(tracks.size());
+        res["tracks"] = JsonValue(std::move(arr));
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "library.pickFolder") {
+        if (!pick_folder_cb_) {
+            return make_error("unavailable", "El selector nativo de carpetas solo está disponible en la app de escritorio.");
+        }
+        auto chosen = pick_folder_cb_();
+        if (!chosen) {
+            JsonObject res;
+            res["cancelled"] = true;
+            return make_ok(JsonValue(std::move(res)));
+        }
+        JsonObject patch;
+        patch["musicFolder"] = *chosen;
+        config_.update_config(patch);
+        auto tracks = library_.scan_folder(*chosen);
+        JsonArray arr;
+        arr.reserve(tracks.size());
+        for (const auto& t : tracks) {
+            arr.push_back(t.to_json());
+        }
+        JsonObject res;
+        res["cancelled"] = false;
+        res["folder"] = *chosen;
+        res["count"] = static_cast<int>(tracks.size());
+        res["tracks"] = JsonValue(std::move(arr));
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "playlists.list") {
+        auto lists = config_.list_playlists();
+        JsonArray arr;
+        arr.reserve(lists.size());
+        for (const auto& pl : lists) {
+            arr.push_back(pl.to_json());
+        }
+        JsonObject res;
+        res["playlists"] = JsonValue(std::move(arr));
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "playlists.create") {
+        std::string name;
+        std::string desc;
+        std::vector<std::string> track_ids;
+        JsonArray items;
+        if (auto it = params.find("name"); it != params.end() && it->second.is_string()) {
+            name = it->second.as_string();
+        }
+        if (auto it = params.find("description"); it != params.end() && it->second.is_string()) {
+            desc = it->second.as_string();
+        }
+        if (auto it = params.find("trackIds"); it != params.end() && it->second.is_array()) {
+            for (const auto& item : *it->second.as_array()) {
+                if (item.is_string()) track_ids.push_back(item.as_string());
+            }
+        }
+        if (auto it = params.find("items"); it != params.end() && it->second.is_array()) {
+            for (const auto& item : *it->second.as_array()) {
+                if (item.is_object()) items.push_back(item);
+            }
+        }
+        Playlist created = config_.create_playlist(name, desc, track_ids, items);
+        return make_ok(created.to_json());
+    }
+
+    if (method == "playlists.update") {
+        std::string id;
+        if (auto it = params.find("id"); it != params.end() && it->second.is_string()) {
+            id = it->second.as_string();
+        }
+        if (id.empty()) {
+            return make_error("invalid_params", "Falta el campo 'id' de la playlist.");
+        }
+        auto updated = config_.update_playlist(id, params);
+        if (!updated) {
+            return make_error("not_found", "Playlist no encontrada.");
+        }
+        return make_ok(updated->to_json());
+    }
+
+    if (method == "playlists.delete") {
+        std::string id;
+        if (auto it = params.find("id"); it != params.end() && it->second.is_string()) {
+            id = it->second.as_string();
+        }
+        if (!config_.delete_playlist(id)) {
+            return make_error("not_found", "Playlist no encontrada.");
+        }
+        JsonObject res;
+        res["deleted"] = true;
+        res["id"] = id;
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "engine.status") {
+        return make_ok(engine_.get_status());
+    }
+
+    if (method == "engine.checkUpdate") {
+        return make_ok(engine_.trigger_update_check());
+    }
+
+    if (method == "remote.search") {
+        std::string query;
+        if (auto it = params.find("query"); it != params.end() && it->second.is_string()) {
+            query = it->second.as_string();
+        }
+        int64_t limit = 20;
+        if (auto it = params.find("limit"); it != params.end() && it->second.is_number()) {
+            limit = it->second.as_int(20);
+        }
+        if (query.empty()) {
+            return make_error("invalid_params", "Introduce un término de búsqueda.");
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/search?q=" + url_encode(query) + "&limit=" + std::to_string(limit);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 20000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_search_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida del buscador remoto.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.suggestions") {
+        std::string query;
+        if (auto it = params.find("query"); it != params.end() && it->second.is_string()) {
+            query = it->second.as_string();
+        }
+        int64_t limit = 5;
+        if (auto it = params.find("limit"); it != params.end() && it->second.is_number()) {
+            limit = it->second.as_int(5);
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/suggestions?q=" + url_encode(query) + "&limit=" + std::to_string(limit);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 12000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_suggestions_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de sugerencias.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.lyrics") {
+        std::string video_id;
+        std::string title;
+        std::string artist;
+        if (auto it = params.find("videoId"); it != params.end() && it->second.is_string()) {
+            video_id = it->second.as_string();
+        }
+        if (auto it = params.find("title"); it != params.end() && it->second.is_string()) {
+            title = it->second.as_string();
+        }
+        if (auto it = params.find("artist"); it != params.end() && it->second.is_string()) {
+            artist = it->second.as_string();
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/lyrics?videoId=" + url_encode(video_id) +
+                           "&title=" + url_encode(title) +
+                           "&artist=" + url_encode(artist);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_lyrics_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de letras.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.related") {
+        std::string video_id;
+        std::string title;
+        std::string artist;
+        int64_t limit = 15;
+        if (auto it = params.find("videoId"); it != params.end() && it->second.is_string()) {
+            video_id = it->second.as_string();
+        }
+        if (auto it = params.find("title"); it != params.end() && it->second.is_string()) {
+            title = it->second.as_string();
+        }
+        if (auto it = params.find("artist"); it != params.end() && it->second.is_string()) {
+            artist = it->second.as_string();
+        }
+        if (auto it = params.find("limit"); it != params.end() && it->second.is_number()) {
+            limit = it->second.as_int(15);
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/related?videoId=" + url_encode(video_id) +
+                           "&title=" + url_encode(title) +
+                           "&artist=" + url_encode(artist) +
+                           "&limit=" + std::to_string(limit);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_related_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de pistas similares.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.artists") {
+        JsonArray names_arr;
+        if (auto it = params.find("names"); it != params.end() && it->second.is_array()) {
+            for (const auto& entry : *it->second.as_array()) {
+                if (entry.is_string()) {
+                    names_arr.push_back(entry);
+                    if (names_arr.size() >= 12) {
+                        break;
+                    }
+                }
+            }
+        }
+        JsonObject req_obj;
+        req_obj["names"] = JsonValue(std::move(names_arr));
+        int status = 0;
+        std::string resp;
+        if (!engine_.proxy_json("POST", "/remote/artists", JsonValue(std::move(req_obj)).dump(), status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_artists_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de artistas.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.recommendations") {
+        JsonArray items_arr;
+        if (auto it = params.find("items"); it != params.end() && it->second.is_array()) {
+            for (const auto& entry : *it->second.as_array()) {
+                if (entry.is_object()) {
+                    items_arr.push_back(entry);
+                    if (items_arr.size() >= 8) {
+                        break;
+                    }
+                }
+            }
+        }
+        JsonObject req_obj;
+        req_obj["items"] = JsonValue(std::move(items_arr));
+        int status = 0;
+        std::string resp;
+        if (!engine_.proxy_json("POST", "/remote/recommendations", JsonValue(std::move(req_obj)).dump(), status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_recommendations_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de recomendaciones.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.playlist") {
+        std::string playlist_id;
+        std::string query;
+        int64_t limit = 25;
+        if (auto it = params.find("playlistId"); it != params.end() && it->second.is_string()) {
+            playlist_id = it->second.as_string();
+        }
+        if (auto it = params.find("query"); it != params.end() && it->second.is_string()) {
+            query = it->second.as_string();
+        }
+        if (auto it = params.find("limit"); it != params.end() && it->second.is_number()) {
+            limit = it->second.as_int(25);
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/playlist?playlistId=" + url_encode(playlist_id) +
+                           "&query=" + url_encode(query) +
+                           "&limit=" + std::to_string(limit);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_playlist_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de playlist temática.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.artist") {
+        std::string browse_id;
+        std::string name;
+        if (auto it = params.find("browseId"); it != params.end() && it->second.is_string()) {
+            browse_id = it->second.as_string();
+        }
+        if (auto it = params.find("name"); it != params.end() && it->second.is_string()) {
+            name = it->second.as_string();
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/artist?browseId=" + url_encode(browse_id) +
+                           "&name=" + url_encode(name);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_artist_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida del perfil de artista.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.album") {
+        std::string browse_id;
+        if (auto it = params.find("browseId"); it != params.end() && it->second.is_string()) {
+            browse_id = it->second.as_string();
+        }
+        if (browse_id.empty()) {
+            return make_error("invalid_params", "Falta el campo 'browseId'.");
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/album?browseId=" + url_encode(browse_id);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_album_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida del álbum.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.stream") {
+        std::string video_id;
+        if (auto it = params.find("videoId"); it != params.end() && it->second.is_string()) {
+            video_id = it->second.as_string();
+        }
+        if (video_id.empty()) {
+            return make_error("invalid_params", "Falta el campo 'videoId'.");
+        }
+        JsonObject req_obj;
+        req_obj["videoId"] = video_id;
+        if (auto it = params.find("forceRefresh"); it != params.end() && it->second.is_bool()) {
+            req_obj["forceRefresh"] = it->second.as_bool();
+        }
+        int status = 0;
+        std::string resp;
+        if (!engine_.proxy_json("POST", "/remote/stream", JsonValue(std::move(req_obj)).dump(), status, resp, 25000)) {
+            return make_error("engine_unavailable", "El motor Python no está disponible.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_stream_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed || !parsed->is_object()) {
+            return make_error("bad_engine_response", "Respuesta inválida del extractor de flujo.");
+        }
+        JsonObject out = *parsed->as_object();
+        out["streamUrl"] = media_base_url_ + "/media/remote/stream/" + video_id + "?token=" + session_token_;
+        return make_ok(JsonValue(std::move(out)));
+    }
+
+    if (method == "remote.download") {
+        std::string video_id;
+        if (auto it = params.find("videoId"); it != params.end() && it->second.is_string()) {
+            video_id = it->second.as_string();
+        }
+        if (video_id.empty()) {
+            return make_error("invalid_params", "Falta el campo 'videoId'.");
+        }
+
+        std::string target_dir = config_.get_config().music_folder;
+        if (target_dir.empty()) {
+            target_dir = path_to_utf8(paths_.default_music_dir);
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(path_from_utf8(target_dir), ec);
+
+        JsonObject req_obj;
+        req_obj["videoId"] = video_id;
+        req_obj["targetDir"] = target_dir;
+        if (auto it = params.find("title"); it != params.end() && it->second.is_string()) {
+            req_obj["title"] = it->second.as_string();
+        }
+        if (auto it = params.find("artist"); it != params.end() && it->second.is_string()) {
+            req_obj["artist"] = it->second.as_string();
+        }
+
+        int status = 0;
+        std::string resp;
+        if (!engine_.proxy_json("POST", "/remote/download", JsonValue(std::move(req_obj)).dump(), status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python no está disponible.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_download_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida del gestor de descargas.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.downloadStatus") {
+        std::string job_id;
+        if (auto it = params.find("jobId"); it != params.end() && it->second.is_string()) {
+            job_id = it->second.as_string();
+        }
+        const std::string path = job_id.empty() ? "/remote/downloads" : ("/remote/download/" + url_encode(job_id));
+        int status = 0;
+        std::string resp;
+        if (!engine_.proxy_json("GET", path, "", status, resp, 10000)) {
+            return make_error("engine_unavailable", "El motor Python no está disponible.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_download_status_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de estado de descarga.");
+        }
+        if (const auto* job = parsed->get("job"); job && job->is_object()) {
+            if (const auto* st = job->get("status"); st && st->is_string() && st->as_string() == "completed") {
+                std::string folder = config_.get_config().music_folder;
+                if (!folder.empty()) {
+                    library_.scan_folder(folder);
+                }
+            }
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "window.minimize") {
+        if (window_cbs_.minimize) window_cbs_.minimize();
+        return make_ok(JsonValue(JsonObject{{"ok", true}}));
+    }
+
+    if (method == "window.toggleMaximize") {
+        bool max_now = window_cbs_.toggle_maximize ? window_cbs_.toggle_maximize() : false;
+        return make_ok(JsonValue(JsonObject{{"maximized", max_now}}));
+    }
+
+    if (method == "window.close") {
+        if (window_cbs_.close) window_cbs_.close();
+        return make_ok(JsonValue(JsonObject{{"ok", true}}));
+    }
+
+    if (method == "window.drag") {
+        if (window_cbs_.begin_drag) window_cbs_.begin_drag();
+        return make_ok(JsonValue(JsonObject{{"ok", true}}));
+    }
+
+    if (method == "system.getStartup") {
+        JsonObject res;
+        res["enabled"] = is_run_at_startup_enabled();
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "system.setStartup") {
+        bool enabled = false;
+        if (auto it = params.find("enabled"); it != params.end() && it->second.is_bool()) {
+            enabled = it->second.as_bool(false);
+        }
+        if (!set_run_at_startup(enabled)) {
+            return make_error("startup_registry_failed", "No se pudo actualizar la configuración de inicio en Windows.");
+        }
+        JsonObject res;
+        res["enabled"] = is_run_at_startup_enabled();
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    return make_error("method_not_found", "Método RPC desconocido: " + method);
+}
+
+std::string IpcRouter::handle_raw_envelope(std::string_view raw_json) {
+    auto parsed = JsonValue::parse(raw_json);
+    if (!parsed || !parsed->is_object()) {
+        JsonObject resp;
+        resp["id"] = nullptr;
+        resp["type"] = "response";
+        resp["ok"] = false;
+        JsonObject err;
+        err["code"] = "bad_json";
+        err["message"] = "Mensaje JSON inválido";
+        resp["error"] = JsonValue(std::move(err));
+        return JsonValue(std::move(resp)).dump();
+    }
+
+    JsonValue req_id(nullptr);
+    if (const auto* id_v = parsed->get("id")) {
+        req_id = *id_v;
+    }
+
+    std::string method;
+    if (const auto* m = parsed->get("method"); m && m->is_string()) {
+        method = m->as_string();
+    }
+    JsonObject params;
+    if (const auto* p = parsed->get("params"); p && p->is_object()) {
+        params = *p->as_object();
+    }
+
+    JsonValue core_resp = handle_rpc(method, params);
+    JsonObject envelope;
+    envelope["id"] = std::move(req_id);
+    envelope["type"] = "response";
+    if (const auto* ok = core_resp.get("ok")) {
+        envelope["ok"] = *ok;
+    }
+    if (const auto* result = core_resp.get("result")) {
+        envelope["result"] = *result;
+    }
+    if (const auto* err = core_resp.get("error")) {
+        envelope["error"] = *err;
+    }
+    return JsonValue(std::move(envelope)).dump();
+}
+
+}  // namespace aether

@@ -1,0 +1,1466 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import subprocess
+import threading
+import time
+import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from .config import find_yt_dlp
+
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
+_PROGRESS_RE = re.compile(
+    r"\[download\]\s+(\d+(?:\.\d+)?)%(?:.*?at\s+([^\s]+))?(?:.*?ETA\s+([^\s]+))?"
+)
+_ALLOWED_THUMB_DOMAINS = (
+    "googleusercontent.com",
+    "ggpht.com",
+    "ytimg.com",
+    "music.youtube.com",
+)
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _creation_flags() -> int:
+    if os.name == "nt":
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    return 0
+
+
+def validate_video_id(video_id: str) -> str:
+    cleaned = (video_id or "").strip()
+    if not _VIDEO_ID_RE.fullmatch(cleaned):
+        raise ValueError("Identificador de pista remota inválido.")
+    return cleaned
+
+
+def validate_thumbnail_url(url: str) -> bool:
+    if not url:
+        return False
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    return any(host == d or host.endswith("." + d) for d in _ALLOWED_THUMB_DOMAINS)
+
+
+def _upgrade_thumbnail_url(url: str | None) -> str | None:
+    if not url or not isinstance(url, str):
+        return None
+    cleaned = url.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("//"):
+        cleaned = "https:" + cleaned
+    elif cleaned.startswith("http://"):
+        cleaned = "https://" + cleaned[7:]
+    if "googleusercontent.com" in cleaned or "ggpht.com" in cleaned:
+        return re.sub(r"=w\d+-h\d+", "=w544-h544", cleaned)
+    return cleaned
+
+
+def _best_thumbnail_url(thumbs: Any) -> str | None:
+    if not thumbs:
+        return None
+    if isinstance(thumbs, str):
+        return _upgrade_thumbnail_url(thumbs)
+    if isinstance(thumbs, dict):
+        return _upgrade_thumbnail_url(thumbs.get("url"))
+    if isinstance(thumbs, list):
+        candidates = [t for t in thumbs if isinstance(t, dict) and t.get("url")]
+        if not candidates:
+            return None
+
+        def _area(item: dict[str, Any]) -> int:
+            try:
+                return int(item.get("width") or 0) * int(item.get("height") or 0)
+            except (TypeError, ValueError):
+                return 0
+
+        best = max(candidates, key=_area)
+        return _upgrade_thumbnail_url(str(best.get("url")))
+    return None
+
+
+def _default_disk_cache_path() -> Path:
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    base = Path(local_app_data) / "Aether" if local_app_data else (Path.home() / ".aether")
+    return base / "remote-cache.json"
+
+
+def _parse_duration_seconds(raw: Any) -> int:
+    if isinstance(raw, (int, float)) and raw >= 0:
+        return int(raw)
+    if not isinstance(raw, str):
+        return 0
+    parts = [p.strip() for p in raw.split(":") if p.strip().isdigit()]
+    if not parts:
+        return 0
+    total = 0
+    for part in parts:
+        total = total * 60 + int(part)
+    return total
+
+
+def _mime_for_ext(ext: str | None) -> str:
+    normalized = (ext or "").lower().lstrip(".")
+    if normalized in ("m4a", "mp4", "aac"):
+        return "audio/mp4"
+    if normalized in ("webm", "opus"):
+        return "audio/webm"
+    if normalized == "mp3":
+        return "audio/mpeg"
+    if normalized in ("ogg", "oga"):
+        return "audio/ogg"
+    return "audio/mp4"
+
+
+@dataclass(frozen=True)
+class RemoteTrack:
+    id: str
+    video_id: str
+    title: str
+    artist: str
+    album: str
+    duration_sec: int
+    thumbnail_url: str | None = None
+    source: str = "ytmusic"
+    is_remote: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "videoId": self.video_id,
+            "title": self.title,
+            "artist": self.artist,
+            "album": self.album,
+            "durationSec": self.duration_sec,
+            "thumbnailUrl": self.thumbnail_url,
+            "source": self.source,
+            "isRemote": self.is_remote,
+        }
+
+
+@dataclass(frozen=True)
+class StreamInfo:
+    video_id: str
+    stream_url: str
+    mime_type: str
+    bitrate_kbps: int
+    duration_sec: int
+    title: str
+    artist: str
+    thumbnail_url: str | None = None
+    http_headers: dict[str, str] = field(default_factory=dict)
+    created_at_monotonic: float = field(default_factory=time.monotonic)
+
+    def to_metadata_dict(self) -> dict[str, Any]:
+        return {
+            "videoId": self.video_id,
+            "mimeType": self.mime_type,
+            "bitrateKbps": self.bitrate_kbps,
+            "durationSec": self.duration_sec,
+            "title": self.title,
+            "artist": self.artist,
+            "thumbnailUrl": self.thumbnail_url,
+        }
+
+
+@dataclass
+class DownloadJob:
+    job_id: str
+    video_id: str
+    title: str
+    artist: str
+    target_dir: str
+    status: str = "queued"  # queued | downloading | processing | completed | error
+    progress: float = 0.0
+    speed: str = ""
+    eta: str = ""
+    file_path: str | None = None
+    error: str | None = None
+    created_at: str = field(default_factory=_utc_now_iso)
+    updated_at: str = field(default_factory=_utc_now_iso)
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        return {
+            "jobId": data["job_id"],
+            "videoId": data["video_id"],
+            "title": data["title"],
+            "artist": data["artist"],
+            "targetDir": data["target_dir"],
+            "status": data["status"],
+            "progress": round(float(data["progress"]), 1),
+            "speed": data["speed"],
+            "eta": data["eta"],
+            "filePath": data["file_path"],
+            "error": data["error"],
+            "createdAt": data["created_at"],
+            "updatedAt": data["updated_at"],
+        }
+
+
+class HybridRemoteProvider:
+    """Phase 2+3 remote search, suggestions, lyrics, related, stream extractor & downloader."""
+
+    STREAM_TTL_SEC = 15 * 60
+    SEARCH_TTL_SEC = 3 * 60
+    SUGGESTIONS_TTL_SEC = 5 * 60
+    LYRICS_TTL_SEC = 60 * 60
+    RELATED_TTL_SEC = 30 * 60
+    ARTIST_TTL_SEC = 6 * 60 * 60
+    PROFILE_TTL_SEC = 30 * 60
+    ALBUM_TTL_SEC = 30 * 60
+    RECOMMENDATIONS_TTL_SEC = 6 * 60 * 60
+    DISK_CACHE_TTL_SEC = 24 * 60 * 60
+
+    _NOISY_EXPANSION_WORDS = (
+        "lyrics",
+        "letra",
+        "karaoke",
+        "live",
+        "setlist",
+        "remix",
+        "slowed",
+        "reverb",
+        "8d",
+        "instrumental",
+        "cover",
+        "reaction",
+        "mashup",
+        "tutorial",
+    )
+    _NOISY_TITLE_MARKERS = (
+        "karaoke",
+        "sheet music",
+        "piano solo",
+        "audiobook",
+        "fairy tales",
+        "treasury of",
+        "8d audio",
+        "slowed",
+        "tribute",
+        "manky xmas",
+    )
+
+    def __init__(self, yt_dlp_path: str | None = None) -> None:
+        self._explicit_yt_dlp = yt_dlp_path
+        self._stream_cache_lock = threading.Lock()
+        self._stream_cache: dict[str, StreamInfo] = {}
+        self._meta_cache_lock = threading.Lock()
+        self._search_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._suggestions_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._lyrics_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._related_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._artist_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._artist_profile_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._album_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._recommendations_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._disk_cache_path = _default_disk_cache_path()
+        self._jobs_lock = threading.Lock()
+        self._jobs: dict[str, DownloadJob] = {}
+        self._ytmusic_cls: Any = None
+        self._has_ytmusicapi = False
+        try:
+            from ytmusicapi import YTMusic  # type: ignore
+
+            self._ytmusic_cls = YTMusic
+            self._has_ytmusicapi = True
+        except Exception:
+            self._has_ytmusicapi = False
+        self._load_disk_cache()
+
+    def _load_disk_cache(self) -> None:
+        try:
+            if not self._disk_cache_path.is_file():
+                return
+            raw = json.loads(self._disk_cache_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return
+            saved_at = float(raw.get("savedAt") or 0)
+            now_wall = time.time()
+            now_mono = time.monotonic()
+            if saved_at <= 0 or (now_wall - saved_at) > self.DISK_CACHE_TTL_SEC:
+                return
+            with self._meta_cache_lock:
+                for key, entry in (raw.get("artists") or {}).items():
+                    if isinstance(key, str) and isinstance(entry, dict) and entry.get("thumbnailUrl"):
+                        norm = _upgrade_thumbnail_url(entry.get("thumbnailUrl"))
+                        if norm:
+                            item = dict(entry)
+                            item["thumbnailUrl"] = norm
+                            self._artist_cache[key] = (now_mono, item)
+                for key, entry in (raw.get("recommendations") or {}).items():
+                    if isinstance(key, str) and isinstance(entry, dict) and entry.get("thumbnailUrl"):
+                        norm = _upgrade_thumbnail_url(entry.get("thumbnailUrl"))
+                        if norm:
+                            item = dict(entry)
+                            item["thumbnailUrl"] = norm
+                            self._recommendations_cache[key] = (now_mono, item)
+        except Exception:
+            pass
+
+    def _save_disk_cache(self) -> None:
+        try:
+            with self._meta_cache_lock:
+                artists_dump = {k: v[1] for k, v in list(self._artist_cache.items())[:128]}
+                recs_dump = {k: v[1] for k, v in list(self._recommendations_cache.items())[:64]}
+            payload = {
+                "savedAt": time.time(),
+                "artists": artists_dump,
+                "recommendations": recs_dump,
+            }
+            self._disk_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._disk_cache_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self._disk_cache_path)
+        except Exception:
+            pass
+
+    @property
+    def has_ytmusicapi(self) -> bool:
+        return self._has_ytmusicapi
+
+    @property
+    def yt_dlp_path(self) -> str | None:
+        return find_yt_dlp(self._explicit_yt_dlp)
+
+    @staticmethod
+    def _parse_play_count(raw: Any) -> int:
+        if isinstance(raw, (int, float)):
+            return max(0, int(raw))
+        if not isinstance(raw, str):
+            return 0
+        s = raw.strip().upper().replace(",", "").split(" ")[0]
+        if not s:
+            return 0
+        mult = 1
+        if s.endswith("K"):
+            mult = 1_000
+            s = s[:-1]
+        elif s.endswith("M"):
+            mult = 1_000_000
+            s = s[:-1]
+        elif s.endswith("B"):
+            mult = 1_000_000_000
+            s = s[:-1]
+        try:
+            return max(0, int(float(s) * mult))
+        except ValueError:
+            return 0
+
+    @classmethod
+    def _is_clean_prefix_expansion(cls, query: str, suggestion: str) -> bool:
+        q = query.strip().lower()
+        s = suggestion.strip().lower()
+        if not q or not s or len(s) <= len(q) or not s.startswith(q):
+            return False
+        tail = s[len(q):]
+        for word in cls._NOISY_EXPANSION_WORDS:
+            if word not in q and re.search(rf"\b{re.escape(word)}\b", tail):
+                return False
+        return True
+
+    @classmethod
+    def _score_track(
+        cls,
+        track: RemoteTrack,
+        play_count: int,
+        orig_rank: int,
+        query_lower: str,
+        resolved_lower: str,
+        from_resolved: bool,
+    ) -> float:
+        artist_l = track.artist.lower()
+        title_l = track.title.lower()
+        score = 0.0
+
+        # Artist / title prefix & word relevance
+        if artist_l.startswith(resolved_lower) or artist_l.startswith(query_lower):
+            score += 520.0
+        elif resolved_lower in artist_l or query_lower in artist_l:
+            score += 240.0
+
+        if title_l.startswith(resolved_lower) or title_l.startswith(query_lower):
+            score += 420.0
+        elif resolved_lower in title_l or query_lower in title_l:
+            score += 180.0
+
+        # Popularity (play count) strongly lifts canonical hits above obscure tracks
+        if play_count > 0:
+            score += math.log10(max(1, play_count)) * 58.0
+
+        # Tie-breaker for primary resolved search order
+        if from_resolved:
+            score += 90.0
+        score += max(0.0, (30 - orig_rank) * 7.0)
+
+        # Penalize obscure non-song noise unless user asked for it
+        for marker in cls._NOISY_TITLE_MARKERS:
+            if marker not in query_lower and marker in title_l:
+                score -= 280.0
+
+        return score
+
+    def search(self, query: str, limit: int = 20) -> dict[str, Any]:
+        cleaned = (query or "").strip()
+        if not cleaned:
+            raise ValueError("Introduce un término de búsqueda.")
+        bounded_limit = max(1, min(int(limit), 30))
+
+        cache_key = f"{cleaned.lower()}:{bounded_limit}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._search_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.SEARCH_TTL_SEC:
+                return cached[1]
+
+        ytm_error: Exception | None = None
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                results, resolved_query = self._search_ytmusic_ranked(cleaned, bounded_limit)
+                top_artist = self._resolve_top_artist_match(cleaned, resolved_query)
+                payload = {
+                    "provider": "ytmusicapi",
+                    "query": cleaned,
+                    "resolvedQuery": resolved_query,
+                    "topArtist": top_artist,
+                    "results": [t.to_dict() for t in results],
+                }
+                with self._meta_cache_lock:
+                    if len(self._search_cache) > 128:
+                        self._search_cache.clear()
+                    self._search_cache[cache_key] = (now, payload)
+                return payload
+            except Exception as exc:
+                ytm_error = exc
+
+        try:
+            results = self._search_yt_dlp(cleaned, bounded_limit)
+            return {
+                "provider": "yt-dlp",
+                "query": cleaned,
+                "resolvedQuery": cleaned,
+                "topArtist": None,
+                "results": [t.to_dict() for t in results],
+            }
+        except Exception as fallback_exc:
+            if ytm_error is not None:
+                raise RuntimeError(
+                    f"No se pudo completar la búsqueda remota ({ytm_error}; fallback: {fallback_exc})"
+                ) from fallback_exc
+            raise
+
+    def get_suggestions(self, query: str, limit: int = 5) -> dict[str, Any]:
+        cleaned = (query or "").strip()
+        if len(cleaned) < 2:
+            return {"query": cleaned, "suggestions": [], "songs": []}
+
+        bounded = max(1, min(int(limit), 8))
+        cache_key = f"{cleaned.lower()}:{bounded}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._suggestions_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.SUGGESTIONS_TTL_SEC:
+                return cached[1]
+
+        suggestions: list[str] = []
+        songs: list[dict[str, Any]] = []
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._ytmusic_cls()
+                raw_sug = ytm.get_search_suggestions(cleaned) or []
+                for item in raw_sug:
+                    if isinstance(item, str) and item.strip():
+                        suggestions.append(item.strip())
+                    if len(suggestions) >= bounded:
+                        break
+            except Exception:
+                suggestions = []
+
+            try:
+                song_tracks, _ = self._search_ytmusic_ranked(cleaned, bounded)
+                songs = [t.to_dict() for t in song_tracks[:bounded]]
+            except Exception:
+                songs = []
+
+        result = {
+            "query": cleaned,
+            "suggestions": suggestions,
+            "songs": songs,
+        }
+        with self._meta_cache_lock:
+            if len(self._suggestions_cache) > 128:
+                self._suggestions_cache.clear()
+            self._suggestions_cache[cache_key] = (now, result)
+        return result
+
+    def _resolve_seed_video_id(self, video_id: str | None, title: str, artist: str) -> str | None:
+        if video_id and _VIDEO_ID_RE.fullmatch(video_id.strip()):
+            return video_id.strip()
+        q = f"{artist} {title}".strip()
+        if not q:
+            return None
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                tracks = self._search_ytmusic(q, 1)
+                if tracks:
+                    return tracks[0].video_id
+            except Exception:
+                pass
+        return None
+
+    def get_lyrics(
+        self,
+        video_id: str | None = None,
+        title: str = "",
+        artist: str = "",
+    ) -> dict[str, Any]:
+        vid = self._resolve_seed_video_id(video_id, title, artist)
+        if not vid:
+            return {
+                "available": False,
+                "videoId": None,
+                "hasTimestamps": False,
+                "lines": [],
+                "lyrics": "",
+                "source": "",
+                "message": "No se pudo identificar la pista para consultar la letra.",
+            }
+
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._lyrics_cache.get(vid)
+            if cached and (now - cached[0]) < self.LYRICS_TTL_SEC:
+                return cached[1]
+
+        payload: dict[str, Any] = {
+            "available": False,
+            "videoId": vid,
+            "hasTimestamps": False,
+            "lines": [],
+            "lyrics": "",
+            "source": "",
+            "message": "Esta pista no tiene letra disponible en YouTube Music.",
+        }
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._ytmusic_cls()
+                watch = ytm.get_watch_playlist(videoId=vid, limit=5) or {}
+                lyrics_id = watch.get("lyrics")
+                if lyrics_id:
+                    timed_res: Any = None
+                    try:
+                        timed_res = ytm.get_lyrics(lyrics_id, timestamps=True)
+                    except Exception:
+                        timed_res = None
+
+                    if isinstance(timed_res, dict) and timed_res.get("hasTimestamps") and timed_res.get("lyrics"):
+                        lines: list[dict[str, Any]] = []
+                        for entry in timed_res["lyrics"]:
+                            text_line = str(getattr(entry, "text", None) or (entry.get("text") if isinstance(entry, dict) else "") or "")
+                            start_ms = int(getattr(entry, "start_time", None) or (entry.get("start_time") if isinstance(entry, dict) else 0) or 0)
+                            end_ms = int(getattr(entry, "end_time", None) or (entry.get("end_time") if isinstance(entry, dict) else 0) or 0)
+                            lines.append({
+                                "text": text_line,
+                                "startMs": start_ms,
+                                "endMs": end_ms,
+                            })
+                        lyrics_text = "\n".join(item["text"] for item in lines).strip()
+                        if lines:
+                            payload = {
+                                "available": True,
+                                "videoId": vid,
+                                "hasTimestamps": True,
+                                "lines": lines,
+                                "lyrics": lyrics_text,
+                                "source": str(timed_res.get("source") or "YouTube Music"),
+                                "message": "",
+                            }
+                    else:
+                        lyr = ytm.get_lyrics(lyrics_id, timestamps=False) or {}
+                        raw_lyrics = lyr.get("lyrics")
+                        if isinstance(raw_lyrics, list):
+                            text = "\n".join(str(getattr(x, "text", x)) for x in raw_lyrics).strip()
+                        else:
+                            text = str(raw_lyrics or "").strip()
+                        if text:
+                            payload = {
+                                "available": True,
+                                "videoId": vid,
+                                "hasTimestamps": False,
+                                "lines": [],
+                                "lyrics": text,
+                                "source": str(lyr.get("source") or "YouTube Music"),
+                                "message": "",
+                            }
+            except Exception as exc:
+                payload["message"] = f"No se pudo cargar la letra ({exc})."
+
+        with self._meta_cache_lock:
+            if len(self._lyrics_cache) > 128:
+                self._lyrics_cache.clear()
+            self._lyrics_cache[vid] = (now, payload)
+        return payload
+
+    def get_related(
+        self,
+        video_id: str | None = None,
+        title: str = "",
+        artist: str = "",
+        limit: int = 15,
+    ) -> dict[str, Any]:
+        vid = self._resolve_seed_video_id(video_id, title, artist)
+        if not vid:
+            return {"videoId": None, "tracks": []}
+
+        bounded = max(1, min(int(limit), 25))
+        cache_key = f"{vid}:{bounded}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._related_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.RELATED_TTL_SEC:
+                return cached[1]
+
+        tracks: list[RemoteTrack] = []
+        seen: set[str] = {vid}
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._ytmusic_cls()
+                watch = ytm.get_watch_playlist(videoId=vid, limit=bounded + 4) or {}
+                for item in watch.get("tracks") or []:
+                    cand_id = str(item.get("videoId") or "")
+                    if not cand_id or cand_id in seen or not _VIDEO_ID_RE.fullmatch(cand_id):
+                        continue
+                    seen.add(cand_id)
+                    artists_list = item.get("artists") or []
+                    artist_names = [str(a.get("name", "")).strip() for a in artists_list if a.get("name")]
+                    cand_artist = ", ".join(artist_names) if artist_names else "Artista desconocido"
+                    album_info = item.get("album") or {}
+                    cand_album = str(album_info.get("name") or "YouTube Music").strip()
+                    dur = item.get("duration_seconds")
+                    if not isinstance(dur, int):
+                        dur = _parse_duration_seconds(item.get("length") or item.get("duration"))
+                    thumbs = item.get("thumbnail") or item.get("thumbnails") or []
+                    thumb_url = _best_thumbnail_url(thumbs)
+
+                    tracks.append(
+                        RemoteTrack(
+                            id=f"yt-{cand_id}",
+                            video_id=cand_id,
+                            title=str(item.get("title") or "Sin título").strip(),
+                            artist=cand_artist,
+                            album=cand_album,
+                            duration_sec=int(dur or 0),
+                            thumbnail_url=thumb_url,
+                            source="ytmusic",
+                        )
+                    )
+                    if len(tracks) >= bounded:
+                        break
+            except Exception:
+                tracks = []
+
+        result = {
+            "videoId": vid,
+            "tracks": [t.to_dict() for t in tracks],
+        }
+        with self._meta_cache_lock:
+            if len(self._related_cache) > 128:
+                self._related_cache.clear()
+            self._related_cache[cache_key] = (now, result)
+        return result
+
+    def _resolve_single_artist(self, name: str) -> dict[str, Any]:
+        cleaned = " ".join(str(name or "").split()).strip()
+        if not cleaned:
+            return {"name": "", "query": "", "browseId": None, "thumbnailUrl": None}
+
+        cache_key = cleaned.lower()
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._artist_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.ARTIST_TTL_SEC:
+                return dict(cached[1])
+
+        canonical_name = cleaned
+        browse_id: str | None = None
+        thumb_url: str | None = None
+        subscribers: str = ""
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._ytmusic_cls()
+                artist_hits = ytm.search(cleaned, filter="artists", limit=1) or []
+                if artist_hits:
+                    item = artist_hits[0]
+                    raw_name = str(item.get("artist") or item.get("name") or "").strip()
+                    if raw_name:
+                        canonical_name = raw_name
+                    raw_bid = item.get("browseId")
+                    if raw_bid:
+                        browse_id = str(raw_bid).strip()
+                    subscribers = str(item.get("subscribers") or "").strip()
+                    thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
+
+                if not thumb_url:
+                    song_hits = ytm.search(cleaned, filter="songs", limit=1) or []
+                    if song_hits:
+                        thumb_url = _best_thumbnail_url(song_hits[0].get("thumbnails") or song_hits[0].get("thumbnail"))
+            except Exception:
+                pass
+
+        entry = {
+            "name": canonical_name,
+            "query": cleaned,
+            "browseId": browse_id,
+            "subscribers": subscribers,
+            "thumbnailUrl": thumb_url,
+        }
+        if thumb_url:
+            with self._meta_cache_lock:
+                if len(self._artist_cache) > 128:
+                    self._artist_cache.clear()
+                self._artist_cache[cache_key] = (now, entry)
+        return dict(entry)
+
+    def _resolve_top_artist_match(self, query: str, resolved_query: str) -> dict[str, Any] | None:
+        q_l = " ".join(query.lower().split()).strip()
+        r_l = " ".join(resolved_query.lower().split()).strip()
+        if len(q_l) < 2:
+            return None
+        lookup = resolved_query if len(r_l) >= len(q_l) else query
+        meta = self._resolve_single_artist(lookup)
+        art_name = str(meta.get("name") or "").strip()
+        if not art_name or not meta.get("browseId"):
+            return None
+        art_l = art_name.lower()
+        if art_l.startswith(q_l) or art_l.startswith(r_l) or q_l == art_l or r_l == art_l:
+            return meta
+        return None
+
+    def get_artists_spotlight(self, names: list[str]) -> dict[str, Any]:
+        cleaned_names: list[str] = []
+        seen: set[str] = set()
+        for raw in names:
+            if not isinstance(raw, str):
+                continue
+            cleaned = " ".join(raw.split()).strip()
+            if not cleaned or len(cleaned) > 80:
+                continue
+            lower = cleaned.lower()
+            if lower in seen:
+                continue
+            seen.add(lower)
+            cleaned_names.append(cleaned)
+            if len(cleaned_names) >= 12:
+                break
+
+        if not cleaned_names:
+            return {"artists": []}
+
+        resolved: list[dict[str, Any]] = [
+            {"name": n, "query": n, "browseId": None, "subscribers": "", "thumbnailUrl": None}
+            for n in cleaned_names
+        ]
+        pool = ThreadPoolExecutor(max_workers=min(6, len(cleaned_names)))
+        try:
+            future_to_idx = {pool.submit(self._resolve_single_artist, n): idx for idx, n in enumerate(cleaned_names)}
+            done, _ = wait(future_to_idx.keys(), timeout=9.0)
+            any_fresh = False
+            for fut in done:
+                idx = future_to_idx[fut]
+                try:
+                    item = fut.result()
+                    if item and item.get("name"):
+                        resolved[idx] = item
+                        if item.get("thumbnailUrl"):
+                            any_fresh = True
+                except Exception:
+                    pass
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        if any_fresh:
+            self._save_disk_cache()
+        return {"artists": [item for item in resolved if item.get("name")]}
+
+    def get_artist_profile(self, browse_id: str = "", name: str = "") -> dict[str, Any]:
+        bid = str(browse_id or "").strip()
+        artist_name = " ".join(str(name or "").split()).strip()
+        if not bid and not artist_name:
+            raise ValueError("Se requiere 'browseId' o 'name' para abrir el perfil de artista.")
+
+        cache_key = f"{bid}:{artist_name.lower()}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._artist_profile_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.PROFILE_TTL_SEC:
+                return cached[1]
+
+        if not self._has_ytmusicapi or self._ytmusic_cls is None:
+            raise RuntimeError("ytmusicapi no está disponible en el entorno.")
+
+        ytm = self._ytmusic_cls()
+        square_thumb: str | None = None
+        if artist_name:
+            spot = self._resolve_single_artist(artist_name)
+            square_thumb = spot.get("thumbnailUrl")
+            if not bid and spot.get("browseId"):
+                bid = str(spot["browseId"])
+
+        if not bid:
+            hits = ytm.search(artist_name, filter="artists", limit=1) or []
+            if not hits or not hits[0].get("browseId"):
+                raise RuntimeError(f"No se encontró perfil para '{artist_name}'.")
+            bid = str(hits[0]["browseId"])
+            if not square_thumb:
+                square_thumb = _best_thumbnail_url(hits[0].get("thumbnails"))
+
+        art = ytm.get_artist(bid) or {}
+        canonical_name = str(art.get("name") or artist_name or "Artista").strip()
+        if not square_thumb:
+            spot = self._resolve_single_artist(canonical_name)
+            square_thumb = spot.get("thumbnailUrl")
+
+        banner_thumb = _best_thumbnail_url(art.get("thumbnails"))
+
+        songs: list[RemoteTrack] = []
+        seen_vids: set[str] = set()
+        raw_songs = (art.get("songs") or {}).get("results") or []
+        for item in raw_songs:
+            mapped = self._map_ytmusic_song_item(item)
+            if mapped is None:
+                continue
+            tr = mapped[0]
+            if tr.video_id in seen_vids:
+                continue
+            seen_vids.add(tr.video_id)
+            songs.append(tr)
+
+        if len(songs) < 10:
+            try:
+                extra_songs, _ = self._search_ytmusic_ranked(canonical_name, 12)
+                for tr in extra_songs:
+                    if tr.video_id in seen_vids:
+                        continue
+                    seen_vids.add(tr.video_id)
+                    songs.append(tr)
+                    if len(songs) >= 12:
+                        break
+            except Exception:
+                pass
+
+        albums: list[dict[str, Any]] = []
+        seen_albums: set[str] = set()
+        for sec_key, sec_label in (("albums", "Álbum"), ("singles", "Sencillo / EP")):
+            sec_results = (art.get(sec_key) or {}).get("results") or []
+            for alb in sec_results:
+                alb_bid = str(alb.get("browseId") or "").strip()
+                if not alb_bid or alb_bid in seen_albums:
+                    continue
+                seen_albums.add(alb_bid)
+                alb_thumb = _best_thumbnail_url(alb.get("thumbnails"))
+                albums.append(
+                    {
+                        "title": str(alb.get("title") or "Álbum").strip(),
+                        "browseId": alb_bid,
+                        "year": str(alb.get("year") or "").strip(),
+                        "type": sec_label,
+                        "artist": canonical_name,
+                        "thumbnailUrl": alb_thumb or square_thumb or banner_thumb,
+                    }
+                )
+                if len(albums) >= 12:
+                    break
+            if len(albums) >= 12:
+                break
+
+        desc = str(art.get("description") or "").strip()
+        if len(desc) > 260:
+            desc = desc[:257].rstrip() + "..."
+
+        payload = {
+            "artist": {
+                "name": canonical_name,
+                "browseId": bid,
+                "subscribers": str(art.get("subscribers") or "").strip(),
+                "monthlyListeners": str(art.get("monthlyListeners") or "").strip(),
+                "description": desc,
+                "thumbnailUrl": square_thumb or banner_thumb,
+                "bannerUrl": banner_thumb or square_thumb,
+            },
+            "songs": [s.to_dict() for s in songs[:12]],
+            "albums": albums,
+        }
+        with self._meta_cache_lock:
+            if len(self._artist_profile_cache) > 64:
+                self._artist_profile_cache.clear()
+            self._artist_profile_cache[cache_key] = (now, payload)
+        return payload
+
+    def get_album_tracks(self, browse_id: str) -> dict[str, Any]:
+        bid = str(browse_id or "").strip()
+        if not bid:
+            raise ValueError("Falta el identificador 'browseId' del álbum.")
+
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._album_cache.get(bid)
+            if cached and (now - cached[0]) < self.ALBUM_TTL_SEC:
+                return cached[1]
+
+        if not self._has_ytmusicapi or self._ytmusic_cls is None:
+            raise RuntimeError("ytmusicapi no está disponible en el entorno.")
+
+        ytm = self._ytmusic_cls()
+        alb = ytm.get_album(bid) or {}
+        alb_title = str(alb.get("title") or "Álbum").strip()
+        alb_year = str(alb.get("year") or "").strip()
+        alb_artists = alb.get("artists") or []
+        alb_artist = ", ".join(str(a.get("name") or "").strip() for a in alb_artists if a.get("name")) or "Artista"
+        alb_thumb = _best_thumbnail_url(alb.get("thumbnails"))
+
+        tracks: list[RemoteTrack] = []
+        for item in alb.get("tracks") or []:
+            mapped = self._map_ytmusic_song_item(item)
+            if mapped is None:
+                continue
+            tr = mapped[0]
+            tracks.append(
+                RemoteTrack(
+                    id=tr.id,
+                    video_id=tr.video_id,
+                    title=tr.title,
+                    artist=tr.artist if tr.artist != "Artista desconocido" else alb_artist,
+                    album=alb_title,
+                    duration_sec=tr.duration_sec,
+                    thumbnail_url=tr.thumbnail_url or alb_thumb,
+                    source="ytmusic",
+                )
+            )
+
+        payload = {
+            "browseId": bid,
+            "title": alb_title,
+            "artist": alb_artist,
+            "year": alb_year,
+            "thumbnailUrl": alb_thumb,
+            "tracks": [t.to_dict() for t in tracks],
+        }
+        with self._meta_cache_lock:
+            if len(self._album_cache) > 64:
+                self._album_cache.clear()
+            self._album_cache[bid] = (now, payload)
+        return payload
+
+    def _resolve_single_recommendation(self, spec: dict[str, Any]) -> dict[str, Any]:
+        rec_id = str(spec.get("id") or "").strip()
+        title = str(spec.get("title") or "").strip()
+        subtitle = str(spec.get("subtitle") or "").strip()
+        query = str(spec.get("query") or title).strip()
+        if not title:
+            return {"id": rec_id, "title": "", "subtitle": subtitle, "query": query, "playlistId": "", "thumbnailUrl": None}
+
+        cache_key = f"{rec_id}:{query.lower()}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._recommendations_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.RECOMMENDATIONS_TTL_SEC:
+                return dict(cached[1])
+
+        playlist_id = ""
+        thumb_url: str | None = None
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._ytmusic_cls()
+                featured = ytm.search(query, filter="featured_playlists", limit=1) or []
+                if featured:
+                    item = featured[0]
+                    raw_bid = str(item.get("browseId") or "").strip()
+                    playlist_id = raw_bid[2:] if raw_bid.startswith("VL") else raw_bid
+                    thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
+
+                if not thumb_url:
+                    albums = ytm.search(query, filter="albums", limit=1) or []
+                    if albums:
+                        thumb_url = _best_thumbnail_url(albums[0].get("thumbnails"))
+
+                if not thumb_url:
+                    songs = ytm.search(query, filter="songs", limit=1) or []
+                    if songs:
+                        thumb_url = _best_thumbnail_url(songs[0].get("thumbnails"))
+            except Exception:
+                pass
+
+        entry = {
+            "id": rec_id or query.lower().replace(" ", "-"),
+            "title": title,
+            "subtitle": subtitle,
+            "query": query,
+            "playlistId": playlist_id,
+            "thumbnailUrl": thumb_url,
+        }
+        if thumb_url:
+            with self._meta_cache_lock:
+                if len(self._recommendations_cache) > 64:
+                    self._recommendations_cache.clear()
+                self._recommendations_cache[cache_key] = (now, entry)
+        return dict(entry)
+
+    def get_thematic_recommendations(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        specs = [item for item in items if isinstance(item, dict) and str(item.get("title") or "").strip()][:8]
+        if not specs:
+            return {"recommendations": []}
+        resolved: list[dict[str, Any]] = [
+            {
+                "id": str(spec.get("id") or "").strip(),
+                "title": str(spec.get("title") or "").strip(),
+                "subtitle": str(spec.get("subtitle") or "").strip(),
+                "query": str(spec.get("query") or spec.get("title") or "").strip(),
+                "playlistId": "",
+                "thumbnailUrl": None,
+            }
+            for spec in specs
+        ]
+        pool = ThreadPoolExecutor(max_workers=min(4, len(specs)))
+        try:
+            future_to_idx = {pool.submit(self._resolve_single_recommendation, spec): idx for idx, spec in enumerate(specs)}
+            done, _ = wait(future_to_idx.keys(), timeout=9.0)
+            any_fresh = False
+            for fut in done:
+                idx = future_to_idx[fut]
+                try:
+                    item = fut.result()
+                    if item and item.get("title"):
+                        resolved[idx] = item
+                        if item.get("thumbnailUrl"):
+                            any_fresh = True
+                except Exception:
+                    pass
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        if any_fresh:
+            self._save_disk_cache()
+        return {"recommendations": [r for r in resolved if r.get("title")]}
+
+    def get_playlist_tracks(self, playlist_id: str = "", query: str = "", limit: int = 25) -> dict[str, Any]:
+        bounded = max(1, min(int(limit), 40))
+        pid = str(playlist_id or "").strip()
+        if pid.startswith("VL"):
+            pid = pid[2:]
+
+        tracks: list[RemoteTrack] = []
+        if pid and self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._ytmusic_cls()
+                pl = ytm.get_playlist(pid, limit=bounded) or {}
+                for item in pl.get("tracks") or []:
+                    mapped = self._map_ytmusic_song_item(item)
+                    if mapped is not None:
+                        tracks.append(mapped[0])
+                    if len(tracks) >= bounded:
+                        break
+            except Exception:
+                tracks = []
+
+        if not tracks and query.strip():
+            search_res = self.search(query.strip(), limit=bounded)
+            return {"playlistId": pid, "tracks": search_res.get("results") or []}
+
+        return {"playlistId": pid, "tracks": [t.to_dict() for t in tracks]}
+
+    def _map_ytmusic_song_item(self, item: dict[str, Any]) -> tuple[RemoteTrack, int] | None:
+        video_id = item.get("videoId")
+        if not video_id or not _VIDEO_ID_RE.fullmatch(str(video_id)):
+            return None
+        title = str(item.get("title") or "Sin título").strip()
+        artists_list = item.get("artists") or []
+        artist_names = [
+            str(a.get("name", "") if isinstance(a, dict) else a).strip()
+            for a in artists_list
+            if (isinstance(a, dict) and a.get("name")) or (isinstance(a, str) and a.strip())
+        ]
+        artist = ", ".join(artist_names) if artist_names else "Artista desconocido"
+        album_info = item.get("album")
+        if isinstance(album_info, dict):
+            album = str(album_info.get("name") or "YouTube Music").strip()
+        elif isinstance(album_info, str) and album_info.strip():
+            album = album_info.strip()
+        else:
+            album = "YouTube Music"
+        duration_sec = item.get("duration_seconds")
+        if not isinstance(duration_sec, int):
+            duration_sec = _parse_duration_seconds(item.get("duration"))
+        thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
+        play_count = self._parse_play_count(item.get("views"))
+        track = RemoteTrack(
+            id=f"yt-{video_id}",
+            video_id=str(video_id),
+            title=title,
+            artist=artist,
+            album=album,
+            duration_sec=int(duration_sec or 0),
+            thumbnail_url=thumb_url,
+            source="ytmusic",
+        )
+        return track, play_count
+
+    def _search_ytmusic_ranked(self, query: str, limit: int) -> tuple[list[RemoteTrack], str]:
+        ytm = self._ytmusic_cls()
+        resolved_query = query
+
+        try:
+            raw_sug = ytm.get_search_suggestions(query) or []
+            for item in raw_sug:
+                if isinstance(item, str) and self._is_clean_prefix_expansion(query, item):
+                    resolved_query = item.strip()
+                    break
+        except Exception:
+            resolved_query = query
+
+        candidates: dict[str, tuple[RemoteTrack, int, int, bool]] = {}
+
+        primary_raw = ytm.search(resolved_query, filter="songs", limit=limit) or []
+        for idx, item in enumerate(primary_raw):
+            mapped = self._map_ytmusic_song_item(item)
+            if mapped is None:
+                continue
+            track, plays = mapped
+            if track.video_id not in candidates:
+                candidates[track.video_id] = (track, plays, idx, True)
+
+        if resolved_query.lower() != query.lower():
+            try:
+                exact_raw = ytm.search(query, filter="songs", limit=min(6, limit)) or []
+                for idx, item in enumerate(exact_raw):
+                    mapped = self._map_ytmusic_song_item(item)
+                    if mapped is None:
+                        continue
+                    track, plays = mapped
+                    if track.video_id not in candidates:
+                        candidates[track.video_id] = (track, plays, idx, False)
+            except Exception:
+                pass
+
+        q_lower = query.lower()
+        r_lower = resolved_query.lower()
+        ranked = sorted(
+            candidates.values(),
+            key=lambda entry: self._score_track(entry[0], entry[1], entry[2], q_lower, r_lower, entry[3]),
+            reverse=True,
+        )
+        return [entry[0] for entry in ranked[:limit]], resolved_query
+
+    def _search_ytmusic(self, query: str, limit: int) -> list[RemoteTrack]:
+        ytm = self._ytmusic_cls()
+        raw_items = ytm.search(query, filter="songs", limit=limit) or []
+        tracks: list[RemoteTrack] = []
+        for item in raw_items:
+            mapped = self._map_ytmusic_song_item(item)
+            if mapped is not None:
+                tracks.append(mapped[0])
+        return tracks
+
+    def _search_yt_dlp(self, query: str, limit: int) -> list[RemoteTrack]:
+        ytdlp = self.yt_dlp_path
+        if not ytdlp:
+            raise RuntimeError("yt-dlp no está disponible en el sistema.")
+        proc = subprocess.run(
+            [
+                ytdlp,
+                "--dump-single-json",
+                "--flat-playlist",
+                "--no-warnings",
+                f"ytsearch{limit}:{query}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+            creationflags=_creation_flags(),
+            encoding="utf-8",
+            errors="replace",
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "error de yt-dlp").strip().splitlines()
+            raise RuntimeError(err[-1][:180] if err else f"yt-dlp salió con código {proc.returncode}")
+
+        payload = json.loads(proc.stdout or "{}")
+        entries = payload.get("entries") or []
+        tracks: list[RemoteTrack] = []
+        for entry in entries:
+            video_id = str(entry.get("id") or "")
+            if not _VIDEO_ID_RE.fullmatch(video_id):
+                continue
+            title = str(entry.get("title") or "Sin título").strip()
+            artist = str(entry.get("artist") or entry.get("uploader") or entry.get("channel") or "Artista desconocido").strip()
+            album = str(entry.get("album") or "YouTube").strip()
+            duration_sec = int(entry.get("duration") or 0)
+            thumb = entry.get("thumbnail")
+            if not thumb and entry.get("thumbnails"):
+                thumb = entry["thumbnails"][-1].get("url")
+            tracks.append(
+                RemoteTrack(
+                    id=f"yt-{video_id}",
+                    video_id=video_id,
+                    title=title,
+                    artist=artist,
+                    album=album,
+                    duration_sec=duration_sec,
+                    thumbnail_url=_upgrade_thumbnail_url(thumb),
+                    source="ytdlp",
+                )
+            )
+        return tracks
+
+    def resolve_stream(self, video_id: str, force_refresh: bool = False) -> StreamInfo:
+        vid = validate_video_id(video_id)
+        now = time.monotonic()
+        if not force_refresh:
+            with self._stream_cache_lock:
+                cached = self._stream_cache.get(vid)
+                if cached and (now - cached.created_at_monotonic) < self.STREAM_TTL_SEC:
+                    return cached
+
+        ytdlp = self.yt_dlp_path
+        if not ytdlp:
+            raise RuntimeError("yt-dlp no encontrado; no se puede extraer flujo remoto.")
+
+        watch_url = f"https://music.youtube.com/watch?v={vid}"
+        proc = subprocess.run(
+            [
+                ytdlp,
+                "--no-playlist",
+                "--no-warnings",
+                "-f",
+                "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
+                "--dump-single-json",
+                watch_url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20.0,
+            creationflags=_creation_flags(),
+            encoding="utf-8",
+            errors="replace",
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip().splitlines()
+            msg = err[-1][:200] if err else f"exit code {proc.returncode}"
+            raise RuntimeError(f"No se pudo extraer el audio remoto: {msg}")
+
+        info = json.loads(proc.stdout or "{}")
+        stream_url = info.get("url")
+        ext = info.get("ext")
+        abr = info.get("abr") or info.get("tbr") or 0
+        headers = dict(info.get("http_headers") or {})
+
+        if not stream_url:
+            requested = info.get("requested_formats") or info.get("formats") or []
+            audio_only = [f for f in requested if f.get("acodec") not in (None, "none") and f.get("url")]
+            if audio_only:
+                chosen = audio_only[-1]
+                stream_url = chosen.get("url")
+                ext = chosen.get("ext") or ext
+                abr = chosen.get("abr") or abr
+                if chosen.get("http_headers"):
+                    headers = dict(chosen["http_headers"])
+
+        if not stream_url:
+            raise RuntimeError("yt-dlp no devolvió una URL de audio reproducible.")
+
+        stream = StreamInfo(
+            video_id=vid,
+            stream_url=str(stream_url),
+            mime_type=_mime_for_ext(ext),
+            bitrate_kbps=int(abr or 0),
+            duration_sec=int(info.get("duration") or 0),
+            title=str(info.get("track") or info.get("title") or vid),
+            artist=str(info.get("artist") or info.get("uploader") or info.get("channel") or "Artista desconocido"),
+            thumbnail_url=_upgrade_thumbnail_url(info.get("thumbnail")),
+            http_headers={str(k): str(v) for k, v in headers.items()},
+        )
+
+        with self._stream_cache_lock:
+            self._stream_cache[vid] = stream
+        return stream
+
+    def start_download(
+        self,
+        video_id: str,
+        target_dir: str,
+        title: str = "",
+        artist: str = "",
+    ) -> DownloadJob:
+        vid = validate_video_id(video_id)
+        ytdlp = self.yt_dlp_path
+        if not ytdlp:
+            raise RuntimeError("yt-dlp no encontrado; no se puede descargar la pista.")
+
+        dest = Path(target_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+
+        with self._jobs_lock:
+            for existing in self._jobs.values():
+                if existing.video_id == vid and existing.status in ("queued", "downloading", "processing"):
+                    return existing
+
+            job_id = f"dl-{uuid.uuid4().hex[:10]}"
+            job = DownloadJob(
+                job_id=job_id,
+                video_id=vid,
+                title=title or vid,
+                artist=artist or "Artista desconocido",
+                target_dir=str(dest),
+                status="queued",
+                progress=0.0,
+            )
+            self._jobs[job_id] = job
+
+        thread = threading.Thread(
+            target=self._run_download_worker,
+            args=(job_id, ytdlp),
+            name=f"aether-dl-{vid}",
+            daemon=True,
+        )
+        thread.start()
+        return job
+
+    def get_download(self, job_id: str) -> DownloadJob | None:
+        with self._jobs_lock:
+            return self._jobs.get(job_id)
+
+    def list_downloads(self) -> list[dict[str, Any]]:
+        with self._jobs_lock:
+            return [job.to_dict() for job in self._jobs.values()]
+
+    def _update_job(self, job_id: str, **fields: Any) -> None:
+        with self._jobs_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return
+            for key, val in fields.items():
+                setattr(job, key, val)
+            job.updated_at = _utc_now_iso()
+
+    def _run_download_worker(self, job_id: str, ytdlp: str) -> None:
+        with self._jobs_lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return
+            vid = job.video_id
+            target_dir = job.target_dir
+
+        output_template = str(
+            Path(target_dir) / "%(artist,uploader,channel|Artista desconocido)s - %(title)s.%(ext)s"
+        )
+        watch_url = f"https://music.youtube.com/watch?v={vid}"
+        cmd = [
+            ytdlp,
+            "--no-playlist",
+            "--newline",
+            "--progress",
+            "--no-warnings",
+            "-f",
+            "bestaudio[ext=m4a]/bestaudio",
+            "-x",
+            "--audio-format",
+            "m4a",
+            "--audio-quality",
+            "0",
+            "--embed-metadata",
+            "--add-metadata",
+            "--print",
+            "after_move:filepath",
+            "-o",
+            output_template,
+            watch_url,
+        ]
+
+        self._update_job(job_id, status="downloading", progress=1.0)
+        final_path: str | None = None
+        last_error_line = ""
+
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=_creation_flags(),
+            )
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if not line:
+                    continue
+
+                match = _PROGRESS_RE.search(line)
+                if match:
+                    pct = float(match.group(1))
+                    speed = match.group(2) or ""
+                    eta = match.group(3) or ""
+                    self._update_job(
+                        job_id,
+                        status="downloading",
+                        progress=min(94.0, pct * 0.94),
+                        speed=speed,
+                        eta=eta,
+                    )
+                    continue
+
+                if "[ExtractAudio]" in line or "[Metadata]" in line or "[EmbedThumbnail]" in line:
+                    self._update_job(job_id, status="processing", progress=96.0, speed="", eta="")
+                    continue
+
+                if line.startswith("ERROR:"):
+                    last_error_line = line
+                    continue
+
+                candidate = Path(line)
+                if candidate.suffix.lower() in (".m4a", ".mp3", ".opus", ".webm", ".ogg", ".flac") and candidate.exists():
+                    final_path = str(candidate)
+
+            rc = proc.wait()
+            if rc != 0:
+                self._update_job(
+                    job_id,
+                    status="error",
+                    error=last_error_line or f"yt-dlp finalizó con código {rc}",
+                )
+                return
+
+            self._update_job(
+                job_id,
+                status="completed",
+                progress=100.0,
+                speed="",
+                eta="",
+                file_path=final_path,
+                error=None,
+            )
+        except Exception as exc:
+            self._update_job(job_id, status="error", error=str(exc))

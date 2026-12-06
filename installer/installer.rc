@@ -1,0 +1,5 @@
+#include <windows.h>
+#include "resource.h"
+
+IDI_AETHER_ICON ICON "../core-cpp/resources/aether.ico"
+IDR_AETHER_PAYLOAD RCDATA "../build/aether-payload.zip"

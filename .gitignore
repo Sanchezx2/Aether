@@ -1,0 +1,50 @@
+# Build outputs & binaries
+build/
+out/
+dist/
+*.exe
+*.dll
+*.lib
+*.exp
+*.pdb
+*.obj
+*.o
+*.a
+*.zip
+
+# Downloaded / bootstrapped external dependencies
+.deps/
+
+# Python environments, vendored packages & caches
+.venv/
+venv/
+engine-python/vendor/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+
+# Local media files (keep repository clean of copyrighted/heavy audio)
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.wav
+*.opus
+*.aac
+
+# User config, temporary & runtime data
+*.log
+*.tmp
+config.json
+playlists.json
+remote-cache.json
+
+# IDE / OS metadata
+.vscode/
+.idea/
+.vs/
+CMakeUserPresets.json
+Thumbs.db
+.DS_Store
