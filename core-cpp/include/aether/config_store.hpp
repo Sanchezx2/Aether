@@ -18,7 +18,12 @@ struct AppConfig {
     std::string repeat_mode = "off";  // off | all | one
     bool auto_update_ytdlp = true;
     int update_timeout_sec = 6;
+    std::string theme = "aether-violet";
+    int download_pause_sec = 5;
     std::vector<std::string> recent_artists;
+    JsonArray followed_artists;
+    std::vector<std::string> dismissed_artists;
+    std::vector<std::string> dismissed_cards;
 
     JsonValue to_json() const;
     static AppConfig from_json(const JsonValue& json, const AppConfig& defaults);
@@ -28,6 +33,7 @@ struct Playlist {
     std::string id;
     std::string name;
     std::string description;
+    std::string cover_image;
     std::vector<std::string> track_ids;
     JsonArray items;
     std::string created_at;
@@ -53,14 +59,20 @@ public:
     std::optional<Playlist> update_playlist(const std::string& id, const JsonObject& patch);
     bool delete_playlist(const std::string& id);
 
+    JsonArray list_favorites() const;
+    JsonArray toggle_favorite(const JsonValue& item, bool& liked_out);
+    JsonArray remove_favorite(const std::string& key);
+
 private:
     AppPaths paths_;
     mutable std::mutex mutex_;
     AppConfig config_;
     std::vector<Playlist> playlists_;
+    JsonArray favorites_;
 
     bool save_config_locked() const;
     bool save_playlists_locked() const;
+    bool save_favorites_locked() const;
 };
 
 }  // namespace aether

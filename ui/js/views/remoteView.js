@@ -1,4 +1,4 @@
-import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, isTrackFavorite, state } from "../state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -13,10 +13,13 @@ function renderDownloadButton(track) {
   const alreadySaved = state.savedVideoIds.has(track.videoId);
 
   if (alreadySaved || job?.status === "completed") {
-    return `<button class="btn btn-secondary btn-sm dl-btn done" data-video-id="${escapeHtml(track.videoId)}" disabled>Guardado &#10003;</button>`;
+    return `<button class="btn btn-secondary btn-sm dl-btn done" data-video-id="${escapeHtml(track.videoId)}" disabled>Descargado &#10003;</button>`;
   }
   if (job?.status === "queued") {
     return `<button class="btn btn-secondary btn-sm dl-btn" disabled>En cola...</button>`;
+  }
+  if (job?.status === "waiting") {
+    return `<button class="btn btn-secondary btn-sm dl-btn" disabled>Pausa ${escapeHtml(job.eta || "...")}</button>`;
   }
   if (job?.status === "downloading") {
     const pct = Math.round(job.progress || 0);
@@ -26,9 +29,9 @@ function renderDownloadButton(track) {
     return `<button class="btn btn-secondary btn-sm dl-btn" disabled>Procesando...</button>`;
   }
   if (job?.status === "error") {
-    return `<button class="btn btn-secondary btn-sm dl-btn error" data-video-id="${escapeHtml(track.videoId)}" title="${escapeHtml(job.error || "Error al descargar")}">Reintentar</button>`;
+    return `<button class="btn btn-secondary btn-sm dl-btn error" data-video-id="${escapeHtml(track.videoId)}">Reintentar</button>`;
   }
-  return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Guardar en biblioteca</button>`;
+  return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Descargar</button>`;
 }
 
 export function renderRemoteView(container, actions) {
@@ -39,18 +42,158 @@ export function renderRemoteView(container, actions) {
     ? "Actualizando en tiempo real..."
     : resolved && resolved.toLowerCase() !== q.toLowerCase()
       ? `Mostrando resultados destacados para "${resolved}"`
-      : "Reproducción directa en streaming y descarga individual selectiva";
+      : "Géneros, estados de ánimo y listas reales de YouTube Music";
 
   const hero = `
     <div class="view-hero">
       <div>
         <h1>Explorar</h1>
-        <p>${q ? `${subLabel}` : "Escribe arriba para buscar artistas y canciones al instante"}</p>
+        <p>${q ? subLabel : "Descubre música por estado de ánimo, género o escribe arriba para buscar"}</p>
       </div>
     </div>
   `;
 
   let bodyHtml = "";
+
+  if (!q) {
+    if (state.exploreLoading && state.exploreMoods.length === 0 && state.exploreGenres.length === 0) {
+      bodyHtml += `
+        <div class="empty-state">
+          <h2>Cargando categorías de descubrimiento...</h2>
+          <p>Obteniendo estados de ánimo, géneros y selecciones curadas.</p>
+        </div>
+      `;
+    } else if (state.exploreMoods.length === 0 && state.exploreGenres.length === 0) {
+      bodyHtml += `
+        <div class="empty-state">
+          <h2>Explorar géneros y ambientes</h2>
+          <p>No se pudieron cargar las categorías en este momento.</p>
+          <button id="explore-retry-btn" class="btn btn-secondary btn-sm">Reintentar</button>
+        </div>
+      `;
+    } else {
+      const renderChipGroup = (label, items) => {
+        if (!items || items.length === 0) return "";
+        const chips = items
+          .map((item) => {
+            const active = item.params === state.exploreActiveParams;
+            return `<button class="explore-chip ${active ? "active" : ""}" data-cat-params="${escapeHtml(item.params)}" data-cat-title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</button>`;
+          })
+          .join("");
+        return `
+          <div class="explore-group">
+            <div class="home-section-label">${label}</div>
+            <div class="explore-chips">${chips}</div>
+          </div>
+        `;
+      };
+
+      if (!state.exploreActiveParams) {
+        const renderShowcaseGroup = (label, items, hueOffset) => {
+          if (!items || items.length === 0) return "";
+          const cards = items
+            .map((item, idx) => {
+              const hue = (hueOffset + idx * 24) % 360;
+              const thumbUrl = item.thumbnailUrl ? buildThumbUrl(item.thumbnailUrl) : "";
+              const artHtml = thumbUrl
+                ? `<div class="explore-cat-art remote-img-box is-skeleton"><img data-remote-img="1" src="${escapeHtml(thumbUrl)}" alt="" /></div>`
+                : `<div class="explore-cat-art remote-img-box is-fallback is-loaded"><img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" /></div>`;
+              return `
+                <button
+                  class="explore-cat-card"
+                  type="button"
+                  style="--cat-hue:${hue};"
+                  data-cat-params="${escapeHtml(item.params)}"
+                  data-cat-title="${escapeHtml(item.title)}"
+                >
+                  <span class="explore-cat-title">${escapeHtml(item.title)}</span>
+                  ${artHtml}
+                </button>
+              `;
+            })
+            .join("");
+          return `
+            <div class="explore-group">
+              <div class="home-section-label">${label}</div>
+              <div class="explore-cat-grid">${cards}</div>
+            </div>
+          `;
+        };
+
+        bodyHtml += renderShowcaseGroup("Estados de ánimo y momentos", state.exploreMoods, 258);
+        bodyHtml += renderShowcaseGroup("Explorar por género", state.exploreGenres, 196);
+      } else {
+        bodyHtml += `
+          <div class="explore-filter-bar">
+            <button id="explore-clear-filter" class="btn btn-ghost btn-sm" type="button">
+              &larr; Ver todos los géneros y momentos
+            </button>
+          </div>
+        `;
+        bodyHtml += renderChipGroup("Estados de ánimo y momentos", state.exploreMoods);
+        bodyHtml += renderChipGroup("Géneros", state.exploreGenres);
+
+        const activeTitle = state.exploreActiveTitle || "Selecciones destacadas";
+        if (state.exploreLoading && state.explorePlaylists.length === 0) {
+          bodyHtml += `
+            <div class="explore-group">
+              <div class="home-section-label">${escapeHtml(activeTitle)}</div>
+              <p class="explore-hint">Cargando playlists...</p>
+            </div>
+          `;
+        } else if (state.explorePlaylists.length > 0) {
+          const plCards = state.explorePlaylists
+            .map((pl, idx) => {
+              const thumb = pl.thumbnailUrl ? buildThumbUrl(pl.thumbnailUrl) : "";
+              return `
+                <button class="album-card explore-pl-card" data-exp-idx="${idx}">
+                  <div class="album-cover-wrap">
+                    <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
+                      ${thumb ? `<img data-remote-img="1" src="${escapeHtml(thumb)}" alt="${escapeHtml(pl.title)}" />` : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`}
+                    </div>
+                    <span class="rec-play-pill" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="album-title">${escapeHtml(pl.title)}</div>
+                  <div class="album-sub">${escapeHtml(pl.description || "Selección curada")}</div>
+                </button>
+              `;
+            })
+            .join("");
+          bodyHtml += `
+            <div class="explore-group">
+              <div class="home-section-label">${escapeHtml(activeTitle)}</div>
+              <div class="explore-playlists-grid">${plCards}</div>
+            </div>
+          `;
+        }
+      }
+    }
+
+    container.innerHTML = hero + bodyHtml;
+    bindRemoteImages(container);
+    container.querySelector("#explore-retry-btn")?.addEventListener("click", () => {
+      actions.loadExploreDiscovery(true);
+    });
+    container.querySelector("#explore-clear-filter")?.addEventListener("click", () => {
+      actions.clearExploreCategory();
+    });
+    container.querySelectorAll(".explore-chip, .explore-cat-card").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        actions.selectExploreCategory(chip.dataset.catParams, chip.dataset.catTitle);
+      });
+    });
+    container.querySelectorAll(".explore-pl-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const pl = state.explorePlaylists[Number(card.dataset.expIdx)];
+        if (pl) actions.playExplorePlaylist(pl);
+      });
+    });
+    return;
+  }
 
   if (state.remoteError) {
     bodyHtml += `
@@ -117,6 +260,9 @@ export function renderRemoteView(container, actions) {
             <td>${formatTime(track.durationSec)}</td>
             <td>
               <div class="row-actions">
+                <button class="btn-track-like btn-local-like${isTrackFavorite(track) ? " liked" : ""}" data-local-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
                 <button class="btn btn-ghost btn-sm btn-local-enqueue" data-local-idx="${idx}">+ Cola</button>
                 <button class="btn btn-ghost btn-sm btn-local-pl" data-local-idx="${idx}">+ Playlist</button>
               </div>
@@ -175,8 +321,11 @@ export function renderRemoteView(container, actions) {
             <td>${formatTime(track.durationSec)}</td>
             <td>
               <div class="row-actions">
-                <button class="btn btn-ghost btn-sm btn-remote-enqueue" data-idx="${idx}" title="Añadir a la cola">+ Cola</button>
-                <button class="btn btn-ghost btn-sm btn-remote-pl" data-idx="${idx}" title="Añadir a playlist">+ Playlist</button>
+                <button class="btn-track-like btn-remote-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
+                <button class="btn btn-ghost btn-sm btn-remote-enqueue" data-idx="${idx}">+ Cola</button>
+                <button class="btn btn-ghost btn-sm btn-remote-pl" data-idx="${idx}">+ Playlist</button>
                 ${renderDownloadButton(track)}
               </div>
             </td>
@@ -239,6 +388,14 @@ export function renderRemoteView(container, actions) {
     });
   });
 
+  container.querySelectorAll(".btn-local-like").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const t = localMatches[Number(btn.dataset.localIdx)];
+      if (t) actions.toggleFavorite(t);
+    });
+  });
+
   container.querySelectorAll(".btn-local-enqueue").forEach((btn) => {
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -260,6 +417,14 @@ export function renderRemoteView(container, actions) {
       if (ev.target.closest("button")) return;
       const idx = Number(row.dataset.idx);
       actions.playList(state.remoteResults, idx, `Búsqueda: ${state.remoteQuery}`);
+    });
+  });
+
+  container.querySelectorAll(".btn-remote-like").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const track = state.remoteResults[Number(btn.dataset.idx)];
+      if (track) actions.toggleFavorite(track);
     });
   });
 

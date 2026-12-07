@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.3.0",
+    [string]$Version = "1.1.0",
     [switch]$Rebuild
 )
 

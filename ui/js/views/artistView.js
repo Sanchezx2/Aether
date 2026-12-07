@@ -1,4 +1,4 @@
-import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, isArtistFollowed, isTrackFavorite, state } from "../state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -13,10 +13,13 @@ function renderDownloadButton(track) {
   const alreadySaved = state.savedVideoIds.has(track.videoId);
 
   if (alreadySaved || job?.status === "completed") {
-    return `<button class="btn btn-secondary btn-sm dl-btn done" data-video-id="${escapeHtml(track.videoId)}" disabled>Guardado &#10003;</button>`;
+    return `<button class="btn btn-secondary btn-sm dl-btn done" data-video-id="${escapeHtml(track.videoId)}" disabled>Descargado &#10003;</button>`;
   }
   if (job?.status === "queued") {
     return `<button class="btn btn-secondary btn-sm dl-btn" disabled>En cola...</button>`;
+  }
+  if (job?.status === "waiting") {
+    return `<button class="btn btn-secondary btn-sm dl-btn" disabled>Pausa ${escapeHtml(job.eta || "...")}</button>`;
   }
   if (job?.status === "downloading") {
     return `<button class="btn btn-secondary btn-sm dl-btn" disabled>Descargando ${Math.round(job.progress || 0)}%</button>`;
@@ -27,7 +30,7 @@ function renderDownloadButton(track) {
   if (job?.status === "error") {
     return `<button class="btn btn-secondary btn-sm dl-btn error" data-video-id="${escapeHtml(track.videoId)}">Reintentar</button>`;
   }
-  return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Guardar</button>`;
+  return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Descargar</button>`;
 }
 
 export function renderArtistView(container, actions) {
@@ -72,6 +75,7 @@ export function renderArtistView(container, actions) {
   const albums = Array.isArray(profile.albums) ? profile.albums : [];
   const current = getCurrentTrack();
   const avatarUrl = artist.thumbnailUrl ? buildThumbUrl(artist.thumbnailUrl) : "";
+  const followed = isArtistFollowed(artist);
 
   const metaParts = [];
   if (artist.subscribers) metaParts.push(`${artist.subscribers} suscriptores`);
@@ -94,6 +98,9 @@ export function renderArtistView(container, actions) {
         <div class="hero-actions" style="margin-top:12px;">
           <button id="artist-play-all" class="btn btn-primary" ${songs.length === 0 ? "disabled" : ""}>
             Reproducir
+          </button>
+          <button id="artist-follow-btn" class="btn btn-secondary btn-follow${followed ? " following" : ""}" aria-pressed="${followed ? "true" : "false"}">
+            ${followed ? "Siguiendo &#10003;" : "Seguir"}
           </button>
         </div>
       </div>
@@ -122,6 +129,9 @@ export function renderArtistView(container, actions) {
             <td>${formatTime(track.durationSec)}</td>
             <td>
               <div class="row-actions">
+                <button class="btn-track-like btn-artist-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
                 <button class="btn btn-ghost btn-sm btn-artist-enqueue" data-idx="${idx}">+ Cola</button>
                 <button class="btn btn-ghost btn-sm btn-artist-pl" data-idx="${idx}">+ Playlist</button>
                 ${renderDownloadButton(track)}
@@ -158,15 +168,17 @@ export function renderArtistView(container, actions) {
         const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
         const sub = [alb.year, alb.type].filter(Boolean).join(" · ");
         return `
-          <button class="album-card" data-alb-idx="${idx}" title="Escuchar ${escapeHtml(alb.title)}">
-            <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
-              ${
-                thumb
-                  ? `<img data-remote-img="1" src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />`
-                  : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
-              }
+          <button class="album-card" data-alb-idx="${idx}">
+            <div class="album-cover-wrap">
+              <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
+                ${
+                  thumb
+                    ? `<img data-remote-img="1" src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />`
+                    : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
+                }
+              </div>
               <span class="rec-play-pill" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                   <path d="M8 5v14l11-7z" />
                 </svg>
               </span>
@@ -195,10 +207,26 @@ export function renderArtistView(container, actions) {
     }
   });
 
+  container.querySelector("#artist-follow-btn")?.addEventListener("click", () => {
+    actions.toggleFollowArtist({
+      name: artist.name,
+      browseId: artist.browseId || "",
+      thumbnailUrl: artist.thumbnailUrl || "",
+    });
+  });
+
   container.querySelectorAll(".artist-song-row").forEach((row) => {
     row.addEventListener("click", (ev) => {
       if (ev.target.closest("button")) return;
       actions.playList(songs, Number(row.dataset.idx), artist.name);
+    });
+  });
+
+  container.querySelectorAll(".btn-artist-like").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const t = songs[Number(btn.dataset.idx)];
+      if (t) actions.toggleFavorite(t);
     });
   });
 

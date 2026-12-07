@@ -6,6 +6,7 @@
 #include <dwmapi.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <atomic>
 #include <thread>
 #include <utility>
@@ -440,6 +441,115 @@ bool WebViewWindow::is_maximized() const {
     return IsZoomed(static_cast<HWND>(hwnd_)) != FALSE;
 }
 
+bool WebViewWindow::set_mini_mode(bool enabled) {
+    if (!hwnd_) return false;
+    HWND hwnd = static_cast<HWND>(hwnd_);
+    if (mini_mode_ == enabled) {
+        return mini_mode_;
+    }
+
+    if (enabled) {
+        pre_mini_maximized_ = (IsZoomed(hwnd) != FALSE);
+        WINDOWPLACEMENT wp{};
+        wp.length = sizeof(wp);
+        if (GetWindowPlacement(hwnd, &wp)) {
+            pre_mini_rect_[0] = wp.rcNormalPosition.left;
+            pre_mini_rect_[1] = wp.rcNormalPosition.top;
+            pre_mini_rect_[2] = wp.rcNormalPosition.right;
+            pre_mini_rect_[3] = wp.rcNormalPosition.bottom;
+        }
+        mini_mode_ = true;
+        mini_expanded_ = false;
+        if (pre_mini_maximized_) {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        const int w = 288;
+        const int h = 46;
+        int x = 500;
+        int y = 12;
+        if (GetMonitorInfoW(mon, &mi)) {
+            int work_w = static_cast<int>(mi.rcWork.right - mi.rcWork.left);
+            x = static_cast<int>(mi.rcWork.left) + std::max(0, (work_w - w) / 2);
+            y = static_cast<int>(mi.rcWork.top) + 10;
+        }
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            x,
+            y,
+            w,
+            h,
+            SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    } else {
+        mini_expanded_ = false;
+        mini_mode_ = false;
+        int rw = std::max(920, pre_mini_rect_[2] - pre_mini_rect_[0]);
+        int rh = std::max(620, pre_mini_rect_[3] - pre_mini_rect_[1]);
+        SetWindowPos(
+            hwnd,
+            HWND_NOTOPMOST,
+            pre_mini_rect_[0],
+            pre_mini_rect_[1],
+            rw,
+            rh,
+            SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        if (pre_mini_maximized_) {
+            ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+    }
+
+    resize_webview();
+    last_maximized_ = (IsZoomed(hwnd) != FALSE);
+    JsonObject st;
+    st["maximized"] = last_maximized_;
+    st["miniMode"] = mini_mode_;
+    st["miniExpanded"] = mini_expanded_;
+    post_event("window.state", JsonValue(std::move(st)));
+    return mini_mode_;
+}
+
+bool WebViewWindow::set_mini_expanded(bool expanded) {
+    if (!hwnd_ || !mini_mode_) return false;
+    if (mini_expanded_ == expanded) return mini_expanded_;
+
+    HWND hwnd = static_cast<HWND>(hwnd_);
+    mini_expanded_ = expanded;
+
+    RECT cur{};
+    GetWindowRect(hwnd, &cur);
+    int cx = (static_cast<int>(cur.left) + static_cast<int>(cur.right)) / 2;
+    int y = static_cast<int>(cur.top);
+    const int w = expanded ? 428 : 288;
+    const int h = expanded ? 118 : 46;
+
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    int x = cx - w / 2;
+    if (GetMonitorInfoW(mon, &mi)) {
+        int wl = static_cast<int>(mi.rcWork.left);
+        int wr = static_cast<int>(mi.rcWork.right);
+        int wt = static_cast<int>(mi.rcWork.top);
+        int wb = static_cast<int>(mi.rcWork.bottom);
+        x = std::clamp(x, wl + 8, std::max(wl + 8, wr - w - 8));
+        y = std::clamp(y, wt + 4, std::max(wt + 4, wb - h - 4));
+    }
+
+    SetWindowPos(
+        hwnd,
+        HWND_TOPMOST,
+        x,
+        y,
+        w,
+        h,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    resize_webview();
+    return mini_expanded_;
+}
+
 LRESULT CALLBACK WebViewWindow::window_proc_static(void* hwnd_raw, unsigned int msg, unsigned long long wparam, long long lparam) {
     HWND hwnd = static_cast<HWND>(hwnd_raw);
     WebViewWindow* self = nullptr;
@@ -461,6 +571,9 @@ LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned lo
     switch (msg) {
         case WM_NCCALCSIZE: {
             if (wparam == TRUE) {
+                if (mini_mode_) {
+                    return 0;
+                }
                 auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
                 const int frame_x = GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
                 const int frame_y = GetSystemMetrics(SM_CYFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
@@ -483,6 +596,7 @@ LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned lo
                 last_maximized_ = max_now;
                 JsonObject st;
                 st["maximized"] = max_now;
+                st["miniMode"] = mini_mode_;
                 post_event("window.state", JsonValue(std::move(st)));
             }
             return 0;
@@ -493,8 +607,13 @@ LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned lo
             return 0;
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
-            mmi->ptMinTrackSize.x = 920;
-            mmi->ptMinTrackSize.y = 620;
+            if (mini_mode_) {
+                mmi->ptMinTrackSize.x = 240;
+                mmi->ptMinTrackSize.y = 40;
+            } else {
+                mmi->ptMinTrackSize.x = 920;
+                mmi->ptMinTrackSize.y = 620;
+            }
             return 0;
         }
         case WM_AETHER_DISPATCH_EVENT:

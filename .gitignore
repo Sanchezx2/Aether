@@ -39,6 +39,7 @@ engine-python/vendor/
 *.tmp
 config.json
 playlists.json
+favorites.json
 remote-cache.json
 
 # IDE / OS metadata

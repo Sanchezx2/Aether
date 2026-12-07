@@ -1,7 +1,41 @@
 import { bridge } from "./bridge.js";
-import { buildMediaUrl, formatTime, getCurrentTrack, notify, state } from "./state.js";
+import {
+  buildMediaUrl,
+  formatTime,
+  getCurrentTrack,
+  isCleanTrackVersion,
+  isTrackFavorite,
+  notify,
+  state,
+} from "./state.js";
 import { applyTrackBackdrop } from "./theme.js";
 import { syncLyricsProgress } from "./views/nowPlayingView.js";
+
+function sanitizeQueueTracks(tracks, startIndex = -1) {
+  const source = Array.isArray(tracks) ? tracks.map((t) => ({ ...t })) : [];
+  if (source.length <= 1) {
+    return { list: source, idx: Math.max(0, startIndex) };
+  }
+  const anchorTrack = startIndex >= 0 && startIndex < source.length ? source[startIndex] : null;
+  const filtered = [];
+  let newStartIdx = 0;
+  for (let i = 0; i < source.length; i += 1) {
+    const tr = source[i];
+    const isAnchor = i === startIndex;
+    if (!isAnchor && isCleanTrackVersion(tr)) {
+      continue;
+    }
+    if (isAnchor) {
+      newStartIdx = filtered.length;
+    }
+    filtered.push(tr);
+  }
+  const finalList = filtered.length > 0 ? filtered : source;
+  const finalIdx = anchorTrack
+    ? Math.max(0, Math.min(newStartIdx, finalList.length - 1))
+    : Math.max(0, Math.min(startIndex, finalList.length - 1));
+  return { list: finalList, idx: finalIdx };
+}
 
 class AetherPlayer {
   constructor() {
@@ -118,6 +152,7 @@ class AetherPlayer {
     }
     state.isPlaying = false;
     this._syncPlayButtons();
+    this._setBuffering(false);
     document.getElementById("time-current").textContent = "0:00";
     document.getElementById("time-total").textContent = "0:00";
     document.getElementById("seek-slider").value = "0";
@@ -134,8 +169,9 @@ class AetherPlayer {
 
   playTrackList(tracks, startIndex = 0, contextTitle = "Cola de reproducción") {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
-    state.queue = tracks.map((t) => ({ ...t }));
-    state.queueIndex = Math.max(0, Math.min(startIndex, state.queue.length - 1));
+    const { list, idx } = sanitizeQueueTracks(tracks, startIndex);
+    state.queue = list;
+    state.queueIndex = idx;
     state.queueContextTitle = contextTitle;
     this._loadAndPlayCurrent();
     notify("queue");
@@ -155,8 +191,9 @@ class AetherPlayer {
 
   appendTracksToQueue(tracks) {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
-    for (const t of tracks) {
-      state.queue.push({ ...t });
+    const { list } = sanitizeQueueTracks(tracks, -1);
+    for (const t of list) {
+      state.queue.push(t);
     }
     notify("queue");
   }
@@ -368,27 +405,32 @@ class AetherPlayer {
 
   _syncNowPlaying() {
     const track = getCurrentTrack();
+    const shellEl = document.getElementById("app");
     const titleEl = document.getElementById("player-title");
     const artistEl = document.getElementById("player-artist");
-    const badgeEl = document.getElementById("player-format-badge");
-    const saveBtn = document.getElementById("btn-player-save");
-    const addPlBtn = document.getElementById("btn-player-add-pl");
+    const likeBtn = document.getElementById("btn-player-like");
+
+    shellEl?.classList.toggle("no-track", !track);
 
     if (!track) {
-      titleEl.textContent = "Ninguna pista activa";
-      artistEl.textContent = "Selecciona una canción o escribe arriba para buscar";
-      badgeEl.classList.add("hidden");
-      saveBtn?.classList.add("hidden");
-      addPlBtn?.classList.add("hidden");
+      if (titleEl) titleEl.textContent = "";
+      if (artistEl) artistEl.textContent = "";
+      if (likeBtn) {
+        likeBtn.classList.remove("liked");
+        likeBtn.setAttribute("aria-pressed", "false");
+      }
       return;
     }
 
-    titleEl.textContent = track.title || track.fileName || "Pista sin título";
-    artistEl.textContent = `${track.artist || "Artista desconocido"} · ${track.album || ""}`;
-    badgeEl.textContent = track.isRemote ? "STREAM" : (track.format || "").toUpperCase();
-    badgeEl.classList.remove("hidden");
-    addPlBtn?.classList.remove("hidden");
-    saveBtn?.classList.toggle("hidden", !track.isRemote);
+    if (titleEl) titleEl.textContent = track.title || track.fileName || "Pista sin título";
+    if (artistEl) {
+      artistEl.textContent = track.artist || "Artista desconocido";
+    }
+    if (likeBtn) {
+      const liked = isTrackFavorite(track);
+      likeBtn.classList.toggle("liked", liked);
+      likeBtn.setAttribute("aria-pressed", String(liked));
+    }
   }
 
   _syncPlayButtons() {

@@ -1,670 +1,748 @@
 #include <windows.h>
-#include <dwmapi.h>
+#include <gdiplus.h>
+#include <objbase.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shellapi.h>
-#include <tlhelp32.h>
+#include <commdlg.h>
 
-#include "resource.h"
-
-#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "lily_art.hpp"
+#include "resource.h"
+
 namespace {
 
-constexpr UINT WM_INSTALL_PROGRESS = WM_APP + 1;
-constexpr UINT WM_INSTALL_DONE = WM_APP + 2;
+constexpr int kWinW = 580;
+constexpr int kWinH = 360;
+constexpr UINT_PTR kAnimTimerId = 1;
+constexpr UINT WM_APP_INSTALL_PROGRESS = WM_APP + 10;
+constexpr UINT WM_APP_INSTALL_DONE = WM_APP + 11;
 
-constexpr int ID_BTN_PRIMARY = 1001;
-constexpr int ID_BTN_SECONDARY = 1002;
+constexpr int IDC_EDIT_DIR = 1001;
+constexpr int IDC_BTN_BROWSE = 1002;
+constexpr int IDC_CHK_DESKTOP = 1003;
+constexpr int IDC_CHK_LAUNCH = 1004;
+constexpr int IDC_BTN_ACTION = 1005;
+constexpr int IDC_BTN_CANCEL = 1006;
+constexpr int IDC_BTN_CLOSE = 1007;
 
-#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
-constexpr DWORD kDwmUseImmersiveDarkMode = 20;
-#else
-constexpr DWORD kDwmUseImmersiveDarkMode = DWMWA_USE_IMMERSIVE_DARK_MODE;
-#endif
-constexpr DWORD kDwmWindowCornerPreference = 33;
-constexpr DWORD kDwmWcpRound = 2;
-
-constexpr COLORREF kBgColor = RGB(16, 17, 26);
-constexpr COLORREF kTrackColor = RGB(36, 38, 56);
-constexpr COLORREF kAccentColor = RGB(167, 139, 250);
-constexpr COLORREF kAccentHoverColor = RGB(196, 181, 253);
-constexpr COLORREF kSecBtnColor = RGB(40, 42, 60);
-constexpr COLORREF kTextPrimary = RGB(255, 255, 255);
-constexpr COLORREF kTextSecondary = RGB(184, 188, 210);
-constexpr COLORREF kTextMuted = RGB(132, 136, 160);
-constexpr COLORREF kDarkBtnText = RGB(10, 12, 20);
-
-enum class InstallPhase {
-    Ready,
-    Installing,
-    Finished,
-    Failed,
+struct InstallConfig {
+    std::wstring install_dir;
+    bool create_desktop_shortcut = true;
+    bool launch_after = true;
+    bool silent = false;
 };
 
-struct UiState {
-    std::mutex mutex;
-    int progress = 0;
-    std::wstring status = L"Listo para instalar Aether en tu perfil de usuario.";
-    std::wstring error;
-    InstallPhase phase = InstallPhase::Ready;
+struct ProgressPayload {
+    int percent;
+    std::wstring message;
 };
 
-UiState g_state;
+struct DonePayload {
+    bool success;
+    std::wstring message;
+};
+
 HWND g_hwnd = nullptr;
-HWND g_btn_primary = nullptr;
-HWND g_btn_secondary = nullptr;
-HFONT g_font_title = nullptr;
-HFONT g_font_body = nullptr;
-HFONT g_font_small = nullptr;
-HFONT g_font_btn = nullptr;
-std::filesystem::path g_install_dir;
-std::thread g_worker;
+HWND g_editDir = nullptr;
+HWND g_btnBrowse = nullptr;
+HWND g_chkDesktop = nullptr;
+HWND g_chkLaunch = nullptr;
+HWND g_btnAction = nullptr;
+HWND g_btnCancel = nullptr;
+HWND g_btnClose = nullptr;
 
-std::wstring get_known_folder_path(REFKNOWNFOLDERID fid, const wchar_t* env_fallback) {
+HFONT g_fontBody = nullptr;
+HFONT g_fontSmall = nullptr;
+HBRUSH g_panelBrush = nullptr;
+HBRUSH g_inputBrush = nullptr;
+
+int g_progress = 0;
+std::wstring g_statusText = L"Listo para instalar en tu equipo";
+std::wstring g_installedDir;
+bool g_installing = false;
+bool g_installSuccess = false;
+std::atomic<bool> g_cancelRequested{false};
+std::chrono::steady_clock::time_point g_animStart = std::chrono::steady_clock::now();
+
+std::wstring get_known_folder_path(REFKNOWNFOLDERID id) {
     PWSTR raw = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(fid, KF_FLAG_CREATE, nullptr, &raw)) && raw) {
-        std::wstring result(raw);
+    std::wstring out;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &raw)) && raw) {
+        out = raw;
         CoTaskMemFree(raw);
-        return result;
     }
-    if (env_fallback) {
-        wchar_t buf[32768]{};
-        DWORD len = GetEnvironmentVariableW(env_fallback, buf, static_cast<DWORD>(std::size(buf)));
-        if (len > 0 && len < std::size(buf)) {
-            return std::wstring(buf, len);
+    return out;
+}
+
+std::wstring default_install_dir() {
+    wchar_t localApp[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH) > 0) {
+        return std::wstring(localApp) + L"\\Programs\\Aether";
+    }
+    std::wstring kf = get_known_folder_path(FOLDERID_LocalAppData);
+    if (!kf.empty()) {
+        return kf + L"\\Programs\\Aether";
+    }
+    return L"C:\\Aether";
+}
+
+bool ensure_directory_recursive(const std::wstring& dir) {
+    if (dir.empty()) return false;
+    DWORD attrs = GetFileAttributesW(dir.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+        return true;
+    }
+    size_t pos = 0;
+    if (dir.size() >= 2 && dir[1] == L':') {
+        pos = 3;
+    }
+    while ((pos = dir.find(L'\\', pos)) != std::wstring::npos) {
+        std::wstring sub = dir.substr(0, pos);
+        if (!sub.empty()) {
+            CreateDirectoryW(sub.c_str(), nullptr);
         }
+        ++pos;
     }
-    return {};
+    if (CreateDirectoryW(dir.c_str(), nullptr)) {
+        return true;
+    }
+    attrs = GetFileAttributesW(dir.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-std::filesystem::path resolve_install_dir() {
-    std::wstring local = get_known_folder_path(FOLDERID_LocalAppData, L"LOCALAPPDATA");
-    if (local.empty()) {
-        local = get_known_folder_path(FOLDERID_Profile, L"USERPROFILE");
+void delete_directory_recursive(const std::wstring& dir) {
+    WIN32_FIND_DATAW fd = {};
+    std::wstring pattern = dir + L"\\*";
+    HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+    if (hFind == INVALID_HANDLE_VALUE) {
+        RemoveDirectoryW(dir.c_str());
+        return;
     }
-    return std::filesystem::path(local) / L"Programs" / L"Aether";
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) {
+            continue;
+        }
+        std::wstring full = dir + L"\\" + fd.cFileName;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            delete_directory_recursive(full);
+        } else {
+            SetFileAttributesW(full.c_str(), FILE_ATTRIBUTE_NORMAL);
+            DeleteFileW(full.c_str());
+        }
+    } while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+    RemoveDirectoryW(dir.c_str());
 }
 
-void update_progress(int pct, const std::wstring& status) {
-    {
-        std::lock_guard lock(g_state.mutex);
-        g_state.progress = std::clamp(pct, 0, 100);
-        g_state.status = status;
-    }
-    if (g_hwnd) {
-        PostMessageW(g_hwnd, WM_INSTALL_PROGRESS, 0, 0);
-    }
-}
+bool copy_directory_recursive(const std::wstring& src, const std::wstring& dst) {
+    if (!ensure_directory_recursive(dst)) return false;
+    WIN32_FIND_DATAW fd = {};
+    std::wstring pattern = src + L"\\*";
+    HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return false;
 
-void stop_running_aether_in_dir(const std::filesystem::path& target_dir) {
-    std::error_code ec;
-    auto can_target = std::filesystem::weakly_canonical(target_dir, ec);
-    std::wstring prefix = can_target.wstring();
-    for (auto& ch : prefix) ch = towlower(ch);
-    if (!prefix.empty() && prefix.back() != L'\\') prefix.push_back(L'\\');
-
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return;
-
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            if (_wcsicmp(pe.szExeFile, L"aether.exe") != 0 &&
-                _wcsicmp(pe.szExeFile, L"python.exe") != 0) {
-                continue;
+    bool ok = true;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) {
+            continue;
+        }
+        std::wstring s = src + L"\\" + fd.cFileName;
+        std::wstring d = dst + L"\\" + fd.cFileName;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (!copy_directory_recursive(s, d)) {
+                ok = false;
+                break;
             }
-            HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID);
-            if (!proc) continue;
-
-            wchar_t path_buf[32768]{};
-            DWORD size = static_cast<DWORD>(std::size(path_buf));
-            if (QueryFullProcessImageNameW(proc, 0, path_buf, &size)) {
-                std::wstring p(path_buf, size);
-                for (auto& ch : p) ch = towlower(ch);
-                if (p.rfind(prefix, 0) == 0) {
-                    TerminateProcess(proc, 0);
-                    WaitForSingleObject(proc, 2000);
-                }
+        } else {
+            SetFileAttributesW(d.c_str(), FILE_ATTRIBUTE_NORMAL);
+            if (!CopyFileW(s.c_str(), d.c_str(), FALSE)) {
+                ok = false;
+                break;
             }
-            CloseHandle(proc);
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
+        }
+    } while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+    return ok;
 }
 
-bool run_hidden_command(std::wstring cmd_line) {
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    std::vector<wchar_t> buf(cmd_line.begin(), cmd_line.end());
+bool run_hidden_command(const std::wstring& cmdLine, DWORD* outExitCode = nullptr) {
+    std::vector<wchar_t> buf(cmdLine.begin(), cmdLine.end());
     buf.push_back(L'\0');
 
-    BOOL ok = CreateProcessW(
-        nullptr,
-        buf.data(),
-        nullptr,
-        nullptr,
-        FALSE,
-        CREATE_NO_WINDOW,
-        nullptr,
-        nullptr,
-        &si,
-        &pi);
-    if (!ok) return false;
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
 
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        return false;
+    }
     WaitForSingleObject(pi.hProcess, 120000);
-    DWORD exit_code = 1;
-    GetExitCodeProcess(pi.hProcess, &exit_code);
+    DWORD exitCode = 1;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    return exit_code == 0;
+    if (outExitCode) *outExitCode = exitCode;
+    return exitCode == 0;
 }
 
-bool create_shortcut(const std::filesystem::path& lnk_path,
-                     const std::filesystem::path& target_exe,
-                     const std::filesystem::path& working_dir,
-                     const std::filesystem::path& icon_path) {
-    IShellLinkW* psl = nullptr;
-    HRESULT hr = CoCreateInstance(
-        CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
-        IID_IShellLinkW, reinterpret_cast<void**>(&psl));
-    if (FAILED(hr) || !psl) return false;
+void stop_running_aether() {
+    run_hidden_command(L"taskkill /F /IM aether.exe /T");
+    Sleep(250);
+}
 
-    psl->SetPath(target_exe.c_str());
-    psl->SetWorkingDirectory(working_dir.c_str());
-    psl->SetDescription(L"Aether — Reproductor de música híbrido");
-    if (std::filesystem::exists(icon_path)) {
-        psl->SetIconLocation(icon_path.c_str(), 0);
-    } else {
-        psl->SetIconLocation(target_exe.c_str(), 0);
+bool extract_zip_resource(const std::wstring& outZipPath) {
+    HRSRC hRes = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_AETHER_PAYLOAD), RT_RCDATA);
+    if (!hRes) return false;
+    HGLOBAL hMem = LoadResource(nullptr, hRes);
+    if (!hMem) return false;
+    DWORD sz = SizeofResource(nullptr, hRes);
+    const void* ptr = LockResource(hMem);
+    if (!ptr || sz == 0) return false;
+
+    HANDLE hFile = CreateFileW(outZipPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) return false;
+
+    DWORD written = 0;
+    BOOL ok = WriteFile(hFile, ptr, sz, &written, nullptr);
+    CloseHandle(hFile);
+    return ok && written == sz;
+}
+
+bool create_shortcut(
+    const std::wstring& linkPath,
+    const std::wstring& targetPath,
+    const std::wstring& workDir,
+    const std::wstring& iconPath,
+    const std::wstring& description)
+{
+    IShellLinkW* psl = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&psl)))) {
+        return false;
+    }
+    psl->SetPath(targetPath.c_str());
+    psl->SetWorkingDirectory(workDir.c_str());
+    psl->SetDescription(description.c_str());
+    if (!iconPath.empty()) {
+        psl->SetIconLocation(iconPath.c_str(), 0);
     }
 
     IPersistFile* ppf = nullptr;
-    hr = psl->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&ppf));
     bool saved = false;
-    if (SUCCEEDED(hr) && ppf) {
-        std::error_code ec;
-        std::filesystem::create_directories(lnk_path.parent_path(), ec);
-        saved = SUCCEEDED(ppf->Save(lnk_path.c_str(), TRUE));
+    if (SUCCEEDED(psl->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&ppf)))) {
+        saved = SUCCEEDED(ppf->Save(linkPath.c_str(), TRUE));
         ppf->Release();
     }
     psl->Release();
     return saved;
 }
 
-bool perform_install(std::wstring& err_out) {
-    HRESULT com_hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+void write_reg_sz(HKEY hKey, const wchar_t* name, const std::wstring& val) {
+    RegSetValueExW(
+        hKey,
+        name,
+        0,
+        REG_SZ,
+        reinterpret_cast<const BYTE*>(val.c_str()),
+        static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
+}
 
-    auto cleanup_com = [&]() {
-        if (SUCCEEDED(com_hr)) {
+void write_reg_dword(HKEY hKey, const wchar_t* name, DWORD val) {
+    RegSetValueExW(hKey, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof(val));
+}
+
+void register_windows_uninstall_entry(const std::wstring& installDir) {
+    HKEY hKey = nullptr;
+    const wchar_t* subKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Aether";
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, subKey, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
+        return;
+    }
+    const std::wstring exePath = installDir + L"\\aether.exe";
+    const std::wstring iconPath = installDir + L"\\aether.ico";
+    const std::wstring uninstExe = installDir + L"\\uninstallaether.exe";
+
+    write_reg_sz(hKey, L"DisplayName", L"Aether");
+    write_reg_sz(hKey, L"DisplayVersion", L"1.1.0");
+    write_reg_sz(hKey, L"Publisher", L"Carlos");
+    write_reg_sz(hKey, L"DisplayIcon", GetFileAttributesW(iconPath.c_str()) != INVALID_FILE_ATTRIBUTES ? iconPath : exePath);
+    write_reg_sz(hKey, L"InstallLocation", installDir);
+    write_reg_sz(hKey, L"UninstallString", L"\"" + uninstExe + L"\"");
+    write_reg_sz(hKey, L"QuietUninstallString", L"\"" + uninstExe + L"\" --silent");
+    write_reg_dword(hKey, L"NoModify", 1);
+    write_reg_dword(hKey, L"NoRepair", 1);
+    RegCloseKey(hKey);
+}
+
+void post_progress(HWND hwnd, int percent, const std::wstring& msg) {
+    if (!hwnd) return;
+    auto* payload = new ProgressPayload{percent, msg};
+    PostMessageW(hwnd, WM_APP_INSTALL_PROGRESS, 0, reinterpret_cast<LPARAM>(payload));
+}
+
+void visual_pause(bool silent, DWORD ms) {
+    if (!silent) {
+        Sleep(ms);
+    }
+}
+
+bool perform_install(const InstallConfig& cfg, HWND hwnd, std::wstring& outError) {
+    if (cfg.install_dir.empty()) {
+        outError = L"La ruta de instalación no es válida.";
+        return false;
+    }
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    post_progress(hwnd, 8, L"Verificando sistema y cerrando instancias previas...");
+    stop_running_aether();
+    visual_pause(cfg.silent, 380);
+    if (g_cancelRequested.load()) {
+        CoUninitialize();
+        outError = L"Instalación cancelada.";
+        return false;
+    }
+
+    post_progress(hwnd, 18, L"Instalando virus... (es broma, limpiando versión anterior)");
+    wchar_t tempBase[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tempBase);
+    std::wstring workRoot = std::wstring(tempBase) + L"aether-setup-" + std::to_wstring(GetCurrentProcessId());
+    std::wstring zipPath = workRoot + L"\\payload.zip";
+    std::wstring stageDir = workRoot + L"\\stage";
+    delete_directory_recursive(workRoot);
+    if (!ensure_directory_recursive(stageDir)) {
+        CoUninitialize();
+        outError = L"No se pudo crear la carpeta temporal de instalación.";
+        return false;
+    }
+    visual_pause(cfg.silent, 420);
+
+    post_progress(hwnd, 34, L"Extrayendo núcleo C++20 y motor de audio...");
+    if (!extract_zip_resource(zipPath)) {
+        delete_directory_recursive(workRoot);
+        CoUninitialize();
+        outError = L"No se pudo leer el paquete interno de Aether.";
+        return false;
+    }
+
+    std::wstring tarCmd = L"tar -xf \"" + zipPath + L"\" -C \"" + stageDir + L"\"";
+    if (!run_hidden_command(tarCmd)) {
+        std::wstring psCmd =
+            L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "
+            L"\"Expand-Archive -LiteralPath '" + zipPath + L"' -DestinationPath '" + stageDir + L"' -Force\"";
+        if (!run_hidden_command(psCmd)) {
+            delete_directory_recursive(workRoot);
             CoUninitialize();
-        }
-    };
-
-    const auto target_dir = resolve_install_dir();
-    if (target_dir.empty()) {
-        err_out = L"No se pudo determinar la carpeta de instalación local.";
-        cleanup_com();
-        return false;
-    }
-
-    update_progress(10, L"Preparando carpeta de destino...");
-    stop_running_aether_in_dir(target_dir);
-
-    std::error_code ec;
-    std::filesystem::create_directories(target_dir, ec);
-    if (ec) {
-        err_out = L"No se pudo crear la carpeta de instalación.";
-        cleanup_com();
-        return false;
-    }
-
-    update_progress(22, L"Limpiando instalación previa si existe...");
-    std::filesystem::remove_all(target_dir / L"ui", ec);
-    std::filesystem::remove_all(target_dir / L"engine-python", ec);
-
-    update_progress(35, L"Extrayendo archivos de Aether...");
-    HINSTANCE hinst = GetModuleHandleW(nullptr);
-    HRSRC res = FindResourceW(hinst, MAKEINTRESOURCEW(IDR_AETHER_PAYLOAD), RT_RCDATA);
-    if (!res) {
-        err_out = L"Falta el paquete embebido de Aether en el instalador.";
-        cleanup_com();
-        return false;
-    }
-    HGLOBAL loaded = LoadResource(hinst, res);
-    DWORD res_size = SizeofResource(hinst, res);
-    const void* res_data = loaded ? LockResource(loaded) : nullptr;
-    if (!res_data || res_size == 0) {
-        err_out = L"No se pudo leer el paquete embebido del instalador.";
-        cleanup_com();
-        return false;
-    }
-
-    wchar_t temp_dir_buf[MAX_PATH]{};
-    GetTempPathW(MAX_PATH, temp_dir_buf);
-    const auto zip_path = std::filesystem::path(temp_dir_buf) /
-                          (L"aether-payload-" + std::to_wstring(GetCurrentProcessId()) + L".zip");
-
-    {
-        std::ofstream out(zip_path, std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) {
-            err_out = L"No se pudo escribir el archivo temporal de instalación.";
-            cleanup_com();
-            return false;
-        }
-        out.write(static_cast<const char*>(res_data), static_cast<std::streamsize>(res_size));
-        if (!out.good()) {
-            err_out = L"Error escribiendo el archivo temporal de instalación.";
-            cleanup_com();
+            outError = L"Falló la descompresión del paquete de Aether.";
             return false;
         }
     }
+    visual_pause(cfg.silent, 360);
 
-    update_progress(60, L"Instalando en %LocalAppData%\\Programs\\Aether...");
-    std::wstring tar_cmd = L"tar.exe -xf \"" + zip_path.wstring() + L"\" -C \"" + target_dir.wstring() + L"\"";
-    bool extracted = run_hidden_command(tar_cmd);
-    if (!extracted) {
-        std::wstring ps_cmd =
-            L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "
-            L"\"Expand-Archive -LiteralPath '" + zip_path.wstring() +
-            L"' -DestinationPath '" + target_dir.wstring() + L"' -Force\"";
-        extracted = run_hidden_command(ps_cmd);
-    }
-
-    std::filesystem::remove(zip_path, ec);
-
-    const auto exe_path = target_dir / L"aether.exe";
-    if (!extracted || !std::filesystem::exists(exe_path, ec)) {
-        err_out = L"No se pudieron descomprimir los archivos en la carpeta de destino.";
-        cleanup_com();
+    post_progress(hwnd, 52, L"Encriptando System32... (tranquilo, solo copiando tu música)");
+    ensure_directory_recursive(cfg.install_dir);
+    if (!copy_directory_recursive(stageDir, cfg.install_dir)) {
+        delete_directory_recursive(workRoot);
+        CoUninitialize();
+        outError = L"No se pudieron copiar los archivos a la carpeta seleccionada.";
         return false;
     }
+    delete_directory_recursive(workRoot);
+    visual_pause(cfg.silent, 460);
 
-    update_progress(88, L"Creando accesos directos...");
-    const auto icon_path = target_dir / L"aether.ico";
-    std::wstring desktop = get_known_folder_path(FOLDERID_Desktop, nullptr);
-    if (!desktop.empty()) {
-        create_shortcut(std::filesystem::path(desktop) / L"Aether.lnk", exe_path, target_dir, icon_path);
+    post_progress(hwnd, 68, L"Eliminando datos del sistema... (mentira, preparando interfaz morada)");
+    const std::wstring exePath = cfg.install_dir + L"\\aether.exe";
+    const std::wstring loaderPath = cfg.install_dir + L"\\WebView2Loader.dll";
+    if (GetFileAttributesW(exePath.c_str()) == INVALID_FILE_ATTRIBUTES ||
+        GetFileAttributesW(loaderPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        CoUninitialize();
+        outError = L"Faltan archivos esenciales después de copiar.";
+        return false;
     }
-    std::wstring programs = get_known_folder_path(FOLDERID_Programs, nullptr);
+    visual_pause(cfg.silent, 440);
+
+    post_progress(hwnd, 82, L"Creando accesos directos...");
+    const std::wstring iconPath = cfg.install_dir + L"\\aether.ico";
+    const std::wstring shortcutIcon =
+        (GetFileAttributesW(iconPath.c_str()) != INVALID_FILE_ATTRIBUTES) ? iconPath : exePath;
+
+    if (cfg.create_desktop_shortcut) {
+        std::wstring desktop = get_known_folder_path(FOLDERID_Desktop);
+        if (!desktop.empty()) {
+            create_shortcut(desktop + L"\\Aether.lnk", exePath, cfg.install_dir, shortcutIcon, L"Reproductor de música Aether");
+        }
+    }
+
+    std::wstring programs = get_known_folder_path(FOLDERID_Programs);
     if (!programs.empty()) {
-        create_shortcut(std::filesystem::path(programs) / L"Aether.lnk", exe_path, target_dir, icon_path);
+        std::wstring menuDir = programs + L"\\Aether";
+        ensure_directory_recursive(menuDir);
+        create_shortcut(menuDir + L"\\Aether.lnk", exePath, cfg.install_dir, shortcutIcon, L"Reproductor de música Aether");
+        const std::wstring uninstExe = cfg.install_dir + L"\\uninstallaether.exe";
+        if (GetFileAttributesW(uninstExe.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            create_shortcut(menuDir + L"\\Desinstalar Aether.lnk", uninstExe, cfg.install_dir, shortcutIcon, L"Desinstalar Aether");
+        }
     }
+    visual_pause(cfg.silent, 360);
 
-    update_progress(100, L"Aether instalado correctamente.");
-    cleanup_com();
+    post_progress(hwnd, 93, L"Robando tus contraseñas... (es broma, registrando Aether en Windows)");
+    register_windows_uninstall_entry(cfg.install_dir);
+    visual_pause(cfg.silent, 440);
+
+    post_progress(hwnd, 100, L"¡Aether está listo! Que disfrutes de tu música.");
+    CoUninitialize();
     return true;
 }
 
-void sync_buttons() {
-    InstallPhase phase;
-    {
-        std::lock_guard lock(g_state.mutex);
-        phase = g_state.phase;
-    }
-    if (!g_btn_primary || !g_btn_secondary) return;
+void browse_folder() {
+    wchar_t current[MAX_PATH] = {};
+    GetWindowTextW(g_editDir, current, MAX_PATH);
 
-    if (phase == InstallPhase::Ready) {
-        SetWindowTextW(g_btn_primary, L"Instalar");
-        EnableWindow(g_btn_primary, TRUE);
-        SetWindowTextW(g_btn_secondary, L"Cancelar");
-        EnableWindow(g_btn_secondary, TRUE);
-    } else if (phase == InstallPhase::Installing) {
-        SetWindowTextW(g_btn_primary, L"Instalando...");
-        EnableWindow(g_btn_primary, FALSE);
-        SetWindowTextW(g_btn_secondary, L"Cancelar");
-        EnableWindow(g_btn_secondary, FALSE);
-    } else if (phase == InstallPhase::Finished) {
-        SetWindowTextW(g_btn_primary, L"Abrir Aether");
-        EnableWindow(g_btn_primary, TRUE);
-        SetWindowTextW(g_btn_secondary, L"Cerrar");
-        EnableWindow(g_btn_secondary, TRUE);
-    } else {
-        SetWindowTextW(g_btn_primary, L"Reintentar");
-        EnableWindow(g_btn_primary, TRUE);
-        SetWindowTextW(g_btn_secondary, L"Cerrar");
-        EnableWindow(g_btn_secondary, TRUE);
-    }
-}
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = g_hwnd;
+    bi.lpszTitle = L"Elige la carpeta donde instalar Aether:";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
 
-void start_install_worker() {
-    {
-        std::lock_guard lock(g_state.mutex);
-        if (g_state.phase == InstallPhase::Installing) return;
-        g_state.phase = InstallPhase::Installing;
-        g_state.progress = 4;
-        g_state.error.clear();
-        g_state.status = L"Iniciando instalación...";
-    }
-    sync_buttons();
-    InvalidateRect(g_hwnd, nullptr, FALSE);
-
-    if (g_worker.joinable()) {
-        g_worker.join();
-    }
-    g_worker = std::thread([]() {
-        std::wstring err;
-        bool ok = perform_install(err);
-        {
-            std::lock_guard lock(g_state.mutex);
-            if (ok) {
-                g_state.phase = InstallPhase::Finished;
-                g_state.progress = 100;
-                g_state.status = L"Aether instalado y listo en tu Escritorio.";
-            } else {
-                g_state.phase = InstallPhase::Failed;
-                g_state.error = err;
-                g_state.status = err;
+    LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
+    if (pidl) {
+        wchar_t selected[MAX_PATH] = {};
+        if (SHGetPathFromIDListW(pidl, selected)) {
+            std::wstring path = selected;
+            if (path.size() < 7 || _wcsicmp(path.substr(path.size() - 6).c_str(), L"Aether") != 0) {
+                if (path.back() != L'\\') path += L'\\';
+                path += L"Aether";
             }
+            SetWindowTextW(g_editDir, path.c_str());
         }
-        if (g_hwnd) {
-            PostMessageW(g_hwnd, WM_INSTALL_DONE, ok ? 1 : 0, 0);
-        }
-    });
+        CoTaskMemFree(pidl);
+    }
 }
 
-void draw_owner_button(const DRAWITEMSTRUCT* dis, bool primary) {
-    HDC hdc = dis->hDC;
-    RECT rc = dis->rcItem;
-    bool disabled = (dis->itemState & ODS_DISABLED) != 0;
-    bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+void launch_installed_aether(const std::wstring& dir) {
+    if (dir.empty()) return;
+    std::wstring exe = dir + L"\\aether.exe";
+    ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL);
+}
 
-    COLORREF bg = primary
-                      ? (disabled ? RGB(105, 92, 148) : (pressed ? kAccentHoverColor : kAccentColor))
-                      : kSecBtnColor;
-    COLORREF fg = primary ? kDarkBtnText : kTextPrimary;
+void start_installation() {
+    if (g_installing || g_installSuccess) return;
 
-    HBRUSH fill = CreateSolidBrush(bg);
-    HPEN pen = CreatePen(PS_SOLID, 1, bg);
-    HGDIOBJ old_brush = SelectObject(hdc, fill);
-    HGDIOBJ old_pen = SelectObject(hdc, pen);
-    RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, 16, 16);
-    SelectObject(hdc, old_brush);
-    SelectObject(hdc, old_pen);
-    DeleteObject(fill);
-    DeleteObject(pen);
+    wchar_t dirBuf[MAX_PATH] = {};
+    GetWindowTextW(g_editDir, dirBuf, MAX_PATH);
+    InstallConfig cfg;
+    cfg.install_dir = dirBuf;
+    while (!cfg.install_dir.empty() && (cfg.install_dir.back() == L' ' || cfg.install_dir.back() == L'\\')) {
+        cfg.install_dir.pop_back();
+    }
+    if (cfg.install_dir.size() == 2 && cfg.install_dir[1] == L':') {
+        cfg.install_dir += L'\\';
+    }
+    cfg.create_desktop_shortcut = (SendMessageW(g_chkDesktop, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    cfg.launch_after = (SendMessageW(g_chkLaunch, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    cfg.silent = false;
 
-    wchar_t text[128]{};
-    GetWindowTextW(dis->hwndItem, text, 128);
-    SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, disabled && !primary ? kTextMuted : fg);
-    HGDIOBJ old_font = SelectObject(hdc, g_font_btn);
-    DrawTextW(hdc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(hdc, old_font);
+    g_installing = true;
+    g_cancelRequested = false;
+    g_installedDir = cfg.install_dir;
+    EnableWindow(g_editDir, FALSE);
+    EnableWindow(g_btnBrowse, FALSE);
+    EnableWindow(g_chkDesktop, FALSE);
+    EnableWindow(g_chkLaunch, FALSE);
+    EnableWindow(g_btnAction, FALSE);
+    EnableWindow(g_btnCancel, FALSE);
+
+    HWND targetHwnd = g_hwnd;
+    std::thread([cfg, targetHwnd]() {
+        std::wstring err;
+        bool ok = perform_install(cfg, targetHwnd, err);
+        auto* done = new DonePayload{ok, ok ? L"Instalación completada con éxito." : err};
+        PostMessageW(targetHwnd, WM_APP_INSTALL_DONE, 0, reinterpret_cast<LPARAM>(done));
+    }).detach();
 }
 
 void paint_window(HWND hwnd) {
-    PAINTSTRUCT ps{};
+    PAINTSTRUCT ps = {};
     HDC hdc = BeginPaint(hwnd, &ps);
-    RECT rc{};
-    GetClientRect(hwnd, &rc);
 
-    HDC mem = CreateCompatibleDC(hdc);
-    HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
-    HGDIOBJ old_bmp = SelectObject(mem, bmp);
+    HDC memDc = CreateCompatibleDC(hdc);
+    HBITMAP memBmp = CreateCompatibleBitmap(hdc, kWinW, kWinH);
+    HGDIOBJ oldBmp = SelectObject(memDc, memBmp);
 
-    HBRUSH bg_brush = CreateSolidBrush(kBgColor);
-    FillRect(mem, &rc, bg_brush);
-    DeleteObject(bg_brush);
-
-    int progress = 0;
-    std::wstring status;
     {
-        std::lock_guard lock(g_state.mutex);
-        progress = g_state.progress;
-        status = g_state.status;
+        Gdiplus::Graphics g(memDc);
+        float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_animStart).count();
+        aether_art::paint_aether_canvas_background(g, kWinW, kWinH, elapsed);
+
+        // Soft glass panel framing the interactive form
+        Gdiplus::GraphicsPath card;
+        aether_art::draw_rounded_rect_path(card, 24.0f, 88.0f, 532.0f, 206.0f, 16.0f);
+        Gdiplus::SolidBrush cardBg(Gdiplus::Color(224, 19, 18, 34));
+        g.FillPath(&cardBg, &card);
+        Gdiplus::Pen cardPen(Gdiplus::Color(70, 167, 139, 250), 1.0f);
+        g.DrawPath(&cardPen, &card);
+
+        Gdiplus::FontFamily fam(L"Segoe UI");
+        Gdiplus::Font titleFont(&fam, 20.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
+        Gdiplus::Font subFont(&fam, 9.8f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
+        Gdiplus::Font labelFont(&fam, 9.2f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
+        Gdiplus::Font statusFont(&fam, 9.2f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
+
+        Gdiplus::SolidBrush whiteBrush(Gdiplus::Color(255, 246, 244, 255));
+        Gdiplus::SolidBrush mutedBrush(Gdiplus::Color(255, 188, 180, 224));
+        Gdiplus::SolidBrush accentBrush(Gdiplus::Color(255, 196, 181, 253));
+
+        g.DrawString(L"Aether", -1, &titleFont, Gdiplus::PointF(26.0f, 20.0f), &whiteBrush);
+        g.DrawString(L"Instalador oficial · Reproductor de música de escritorio", -1, &subFont, Gdiplus::PointF(28.0f, 54.0f), &mutedBrush);
+        g.DrawString(L"Carpeta de destino", -1, &labelFont, Gdiplus::PointF(42.0f, 104.0f), &accentBrush);
+
+        // Progress bar + humorous status line
+        aether_art::paint_aether_progress_bar(g, 42, 232, 496, 10, g_progress);
+
+        Gdiplus::RectF statusRect(42.0f, 250.0f, 446.0f, 26.0f);
+        Gdiplus::StringFormat sf;
+        sf.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+        g.DrawString(g_statusText.c_str(), -1, &statusFont, statusRect, &sf, &mutedBrush);
+
+        std::wstring pctText = std::to_wstring(g_progress) + L"%";
+        Gdiplus::RectF pctRect(488.0f, 250.0f, 50.0f, 24.0f);
+        Gdiplus::StringFormat rf;
+        rf.SetAlignment(Gdiplus::StringAlignmentFar);
+        g.DrawString(pctText.c_str(), -1, &labelFont, pctRect, &rf, &accentBrush);
     }
 
-    SetBkMode(mem, TRANSPARENT);
+    BitBlt(hdc, 0, 0, kWinW, kWinH, memDc, 0, 0, SRCCOPY);
+    SelectObject(memDc, oldBmp);
+    DeleteObject(memBmp);
+    DeleteDC(memDc);
 
-    // Title
-    RECT r_title{28, 22, rc.right - 28, 60};
-    SelectObject(mem, g_font_title);
-    SetTextColor(mem, kTextPrimary);
-    DrawTextW(mem, L"Aether", -1, &r_title, DT_LEFT | DT_SINGLELINE);
-
-    // Subtitle
-    RECT r_sub{28, 60, rc.right - 28, 84};
-    SelectObject(mem, g_font_body);
-    SetTextColor(mem, kTextSecondary);
-    DrawTextW(mem, L"Instalador de escritorio · Reproductor híbrido local y en streaming", -1, &r_sub, DT_LEFT | DT_SINGLELINE);
-
-    // Destination path
-    RECT r_dest{28, 92, rc.right - 28, 114};
-    SelectObject(mem, g_font_small);
-    SetTextColor(mem, kTextMuted);
-    std::wstring dest_label = L"Destino: " + g_install_dir.wstring();
-    DrawTextW(mem, dest_label.c_str(), -1, &r_dest, DT_LEFT | DT_SINGLELINE | DT_PATH_ELLIPSIS);
-
-    // Status text + %
-    RECT r_status{28, 134, rc.right - 90, 158};
-    SelectObject(mem, g_font_body);
-    SetTextColor(mem, kTextPrimary);
-    DrawTextW(mem, status.c_str(), -1, &r_status, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-
-    RECT r_pct{rc.right - 84, 134, rc.right - 28, 158};
-    std::wstring pct_str = std::to_wstring(progress) + L"%";
-    SetTextColor(mem, kAccentColor);
-    DrawTextW(mem, pct_str.c_str(), -1, &r_pct, DT_RIGHT | DT_SINGLELINE);
-
-    // Smooth dark progress track & fill
-    RECT track{28, 166, rc.right - 28, 176};
-    HBRUSH tr_brush = CreateSolidBrush(kTrackColor);
-    HPEN tr_pen = CreatePen(PS_SOLID, 1, kTrackColor);
-    SelectObject(mem, tr_brush);
-    SelectObject(mem, tr_pen);
-    RoundRect(mem, track.left, track.top, track.right, track.bottom, 8, 8);
-    DeleteObject(tr_brush);
-    DeleteObject(tr_pen);
-
-    if (progress > 0) {
-        int fill_w = ((track.right - track.left) * progress) / 100;
-        if (fill_w < 8) fill_w = 8;
-        RECT fill_rc{track.left, track.top, std::min<LONG>(track.right, track.left + fill_w), track.bottom};
-        HBRUSH fl_brush = CreateSolidBrush(kAccentColor);
-        HPEN fl_pen = CreatePen(PS_SOLID, 1, kAccentColor);
-        SelectObject(mem, fl_brush);
-        SelectObject(mem, fl_pen);
-        RoundRect(mem, fill_rc.left, fill_rc.top, fill_rc.right, fill_rc.bottom, 8, 8);
-        DeleteObject(fl_brush);
-        DeleteObject(fl_pen);
-    }
-
-    BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, old_bmp);
-    DeleteObject(bmp);
-    DeleteDC(mem);
     EndPaint(hwnd, &ps);
 }
 
-LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            RECT rc{};
-            GetClientRect(hwnd, &rc);
-            g_btn_secondary = CreateWindowExW(
-                0, L"BUTTON", L"Cancelar",
-                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                rc.right - 252, rc.bottom - 54, 102, 34,
-                hwnd, reinterpret_cast<HMENU>(ID_BTN_SECONDARY), GetModuleHandleW(nullptr), nullptr);
-            g_btn_primary = CreateWindowExW(
-                0, L"BUTTON", L"Instalar",
-                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                rc.right - 140, rc.bottom - 54, 112, 34,
-                hwnd, reinterpret_cast<HMENU>(ID_BTN_PRIMARY), GetModuleHandleW(nullptr), nullptr);
-            sync_buttons();
+            g_fontBody = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            g_fontSmall = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            g_panelBrush = CreateSolidBrush(RGB(19, 18, 34));
+            g_inputBrush = CreateSolidBrush(RGB(28, 26, 48));
+
+            std::wstring initDir = default_install_dir();
+            g_btnClose = CreateWindowW(L"BUTTON", L"×", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, kWinW - 44, 16, 28, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CLOSE), nullptr, nullptr);
+            g_editDir = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", initDir.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 42, 128, 368, 28, hwnd, reinterpret_cast<HMENU>(IDC_EDIT_DIR), nullptr, nullptr);
+            g_btnBrowse = CreateWindowW(L"BUTTON", L"Cambiar...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 420, 128, 118, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
+
+            g_chkDesktop = CreateWindowW(L"BUTTON", L"Acceso directo en el Escritorio", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 170, 260, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_DESKTOP), nullptr, nullptr);
+            g_chkLaunch = CreateWindowW(L"BUTTON", L"Abrir Aether al finalizar", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 198, 240, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_LAUNCH), nullptr, nullptr);
+            SendMessageW(g_chkDesktop, BM_SETCHECK, BST_CHECKED, 0);
+            SendMessageW(g_chkLaunch, BM_SETCHECK, BST_CHECKED, 0);
+
+            g_btnCancel = CreateWindowW(L"BUTTON", L"Cancelar", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 304, 308, 114, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CANCEL), nullptr, nullptr);
+            g_btnAction = CreateWindowW(L"BUTTON", L"Instalar Aether", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 428, 308, 128, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_ACTION), nullptr, nullptr);
+
+            SendMessageW(g_editDir, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontBody), TRUE);
+            SendMessageW(g_chkDesktop, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontSmall), TRUE);
+            SendMessageW(g_chkLaunch, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontSmall), TRUE);
+
+            SetTimer(hwnd, kAnimTimerId, 33, nullptr);
             return 0;
         }
-        case WM_DRAWITEM: {
-            const auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lparam);
-            if (dis && dis->CtlID == ID_BTN_PRIMARY) {
-                draw_owner_button(dis, true);
-                return TRUE;
-            }
-            if (dis && dis->CtlID == ID_BTN_SECONDARY) {
-                draw_owner_button(dis, false);
-                return TRUE;
-            }
-            break;
-        }
-        case WM_COMMAND: {
-            int cid = LOWORD(wparam);
-            if (cid == ID_BTN_PRIMARY) {
-                InstallPhase phase;
-                {
-                    std::lock_guard lock(g_state.mutex);
-                    phase = g_state.phase;
+        case WM_NCHITTEST: {
+            LRESULT hit = DefWindowProcW(hwnd, msg, wParam, lParam);
+            if (hit == HTCLIENT) {
+                POINT pt{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+                ScreenToClient(hwnd, &pt);
+                if (pt.y < 84 && pt.x < kWinW - 56) {
+                    return HTCAPTION;
                 }
-                if (phase == InstallPhase::Ready || phase == InstallPhase::Failed) {
-                    start_install_worker();
-                } else if (phase == InstallPhase::Finished) {
-                    const auto exe = g_install_dir / L"aether.exe";
-                    ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, g_install_dir.c_str(), SW_SHOWMAXIMIZED);
-                    DestroyWindow(hwnd);
-                }
-                return 0;
             }
-            if (cid == ID_BTN_SECONDARY) {
-                DestroyWindow(hwnd);
-                return 0;
-            }
-            break;
+            return hit;
         }
-        case WM_INSTALL_PROGRESS:
-            InvalidateRect(hwnd, nullptr, FALSE);
+        case WM_TIMER:
+            if (wParam == kAnimTimerId) {
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             return 0;
-        case WM_INSTALL_DONE:
-            sync_buttons();
-            InvalidateRect(hwnd, nullptr, FALSE);
-            return 0;
+        case WM_ERASEBKGND:
+            return 1;
         case WM_PAINT:
             paint_window(hwnd);
             return 0;
-        case WM_CLOSE: {
-            InstallPhase phase;
-            {
-                std::lock_guard lock(g_state.mutex);
-                phase = g_state.phase;
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN: {
+            HDC hdc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(hdc, RGB(228, 224, 248));
+            SetBkColor(hdc, RGB(19, 18, 34));
+            return reinterpret_cast<LRESULT>(g_panelBrush);
+        }
+        case WM_CTLCOLOREDIT: {
+            HDC hdc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(hdc, RGB(244, 242, 255));
+            SetBkColor(hdc, RGB(28, 26, 48));
+            return reinterpret_cast<LRESULT>(g_inputBrush);
+        }
+        case WM_DRAWITEM: {
+            auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+            if (dis->CtlID == IDC_BTN_ACTION) {
+                aether_art::paint_owner_button(dis, true);
+                return TRUE;
             }
-            if (phase == InstallPhase::Installing) {
-                return 0;
+            if (dis->CtlID == IDC_BTN_CLOSE) {
+                aether_art::paint_owner_button(dis, false, true);
+                return TRUE;
             }
-            DestroyWindow(hwnd);
+            aether_art::paint_owner_button(dis, false);
+            return TRUE;
+        }
+        case WM_COMMAND: {
+            int id = LOWORD(wParam);
+            if (id == IDC_BTN_BROWSE) {
+                browse_folder();
+            } else if (id == IDC_BTN_ACTION) {
+                if (g_installSuccess) {
+                    if (SendMessageW(g_chkLaunch, BM_GETCHECK, 0, 0) == BST_CHECKED) {
+                        launch_installed_aether(g_installedDir);
+                    }
+                    DestroyWindow(hwnd);
+                } else {
+                    start_installation();
+                }
+            } else if (id == IDC_BTN_CANCEL || id == IDC_BTN_CLOSE) {
+                if (!g_installing) {
+                    DestroyWindow(hwnd);
+                }
+            }
+            return 0;
+        }
+        case WM_APP_INSTALL_PROGRESS: {
+            auto* p = reinterpret_cast<ProgressPayload*>(lParam);
+            if (p) {
+                g_progress = p->percent;
+                g_statusText = p->message;
+                delete p;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_APP_INSTALL_DONE: {
+            auto* d = reinterpret_cast<DonePayload*>(lParam);
+            g_installing = false;
+            if (d) {
+                if (d->success) {
+                    g_installSuccess = true;
+                    g_progress = 100;
+                    g_statusText = L"¡Aether está listo! Pulsa Finalizar para empezar.";
+                    SetWindowTextW(g_btnAction, L"Finalizar");
+                    SetWindowTextW(g_btnCancel, L"Cerrar");
+                    EnableWindow(g_btnAction, TRUE);
+                    EnableWindow(g_btnCancel, TRUE);
+                    EnableWindow(g_chkLaunch, TRUE);
+                } else {
+                    g_statusText = L"Error: " + d->message;
+                    EnableWindow(g_editDir, TRUE);
+                    EnableWindow(g_btnBrowse, TRUE);
+                    EnableWindow(g_chkDesktop, TRUE);
+                    EnableWindow(g_chkLaunch, TRUE);
+                    EnableWindow(g_btnAction, TRUE);
+                    EnableWindow(g_btnCancel, TRUE);
+                    MessageBoxW(hwnd, d->message.c_str(), L"Error de instalación", MB_OK | MB_ICONERROR);
+                }
+                delete d;
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
         case WM_DESTROY:
-            if (g_worker.joinable()) {
-                g_worker.join();
-            }
+            KillTimer(hwnd, kAnimTimerId);
+            if (g_fontBody) DeleteObject(g_fontBody);
+            if (g_fontSmall) DeleteObject(g_fontSmall);
+            if (g_panelBrush) DeleteObject(g_panelBrush);
+            if (g_inputBrush) DeleteObject(g_inputBrush);
             PostQuitMessage(0);
             return 0;
         default:
-            break;
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
-    return DefWindowProcW(hwnd, msg, wparam, lparam);
-}
-
-bool has_silent_flag() {
-    int argc = 0;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    bool silent = false;
-    if (argv) {
-        for (int i = 1; i < argc; ++i) {
-            if (_wcsicmp(argv[i], L"--silent") == 0 || _wcsicmp(argv[i], L"/S") == 0) {
-                silent = true;
-                break;
-            }
-        }
-        LocalFree(argv);
-    }
-    return silent;
 }
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int) {
-    g_install_dir = resolve_install_dir();
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
-    if (has_silent_flag()) {
+    bool silent = false;
+    std::wstring customDir;
+    for (int i = 1; i < argc; ++i) {
+        std::wstring arg = argv[i];
+        if (arg == L"--silent" || arg == L"/S" || arg == L"/s") {
+            silent = true;
+        } else if (arg.rfind(L"--dir=", 0) == 0) {
+            customDir = arg.substr(6);
+        }
+    }
+    if (argv) LocalFree(argv);
+
+    if (silent) {
+        InstallConfig cfg;
+        cfg.install_dir = customDir.empty() ? default_install_dir() : customDir;
+        cfg.create_desktop_shortcut = false;
+        cfg.launch_after = false;
+        cfg.silent = true;
         std::wstring err;
-        return perform_install(err) ? 0 : 1;
+        return perform_install(cfg, nullptr, err) ? 0 : 1;
     }
 
-    g_font_title = CreateFontW(30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                               DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_font_body = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                              DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_font_small = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                               DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_font_btn = CreateFontW(15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                             DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    Gdiplus::GdiplusStartupInput gdiInput;
+    ULONG_PTR gdiToken = 0;
+    Gdiplus::GdiplusStartup(&gdiToken, &gdiInput, nullptr);
 
-    HICON icon_big = static_cast<HICON>(LoadImageW(
-        hinst, MAKEINTRESOURCEW(IDI_AETHER_ICON), IMAGE_ICON,
-        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
-    HICON icon_small = static_cast<HICON>(LoadImageW(
-        hinst, MAKEINTRESOURCEW(IDI_AETHER_ICON), IMAGE_ICON,
-        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
-
-    WNDCLASSEXW wc{};
+    WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = wnd_proc;
-    wc.hInstance = hinst;
-    wc.hIcon = icon_big;
-    wc.hIconSm = icon_small;
+    wc.hInstance = hInst;
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_AETHER_ICON));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(kBgColor);
+    wc.hbrBackground = nullptr;
     wc.lpszClassName = L"AetherInstallerClass";
     RegisterClassExW(&wc);
 
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    const int win_w = 520;
-    const int win_h = 286;
-    const int pos_x = work.left + ((work.right - work.left) - win_w) / 2;
-    const int pos_y = work.top + ((work.bottom - work.top) - win_h) / 2;
+    int sx = (GetSystemMetrics(SM_CXSCREEN) - kWinW) / 2;
+    int sy = (GetSystemMetrics(SM_CYSCREEN) - kWinH) / 2;
 
     g_hwnd = CreateWindowExW(
-        0,
+        WS_EX_APPWINDOW,
         wc.lpszClassName,
-        L"Instalar Aether",
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        pos_x, pos_y, win_w, win_h,
-        nullptr, nullptr, hinst, nullptr);
+        L"Instalador de Aether",
+        WS_POPUP | WS_CLIPCHILDREN | WS_SYSMENU,
+        sx,
+        sy,
+        kWinW,
+        kWinH,
+        nullptr,
+        nullptr,
+        hInst,
+        nullptr);
 
-    if (!g_hwnd) return 1;
+    if (g_hwnd && !customDir.empty()) {
+        SetWindowTextW(g_editDir, customDir.c_str());
+    }
 
-    BOOL dark_mode = TRUE;
-    DwmSetWindowAttribute(g_hwnd, kDwmUseImmersiveDarkMode, &dark_mode, sizeof(dark_mode));
-    DWORD corner = kDwmWcpRound;
-    DwmSetWindowAttribute(g_hwnd, kDwmWindowCornerPreference, &corner, sizeof(corner));
-
-    ShowWindow(g_hwnd, SW_SHOW);
+    ShowWindow(g_hwnd, nCmdShow);
     UpdateWindow(g_hwnd);
 
-    MSG msg{};
+    MSG msg = {};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
 
-    DeleteObject(g_font_title);
-    DeleteObject(g_font_body);
-    DeleteObject(g_font_small);
-    DeleteObject(g_font_btn);
-    return 0;
+    Gdiplus::GdiplusShutdown(gdiToken);
+    return static_cast<int>(msg.wParam);
 }

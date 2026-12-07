@@ -8,6 +8,15 @@ export const DEFAULT_SEED_ARTISTS = [
   "Dua Lipa",
   "Meduza",
   "Blackpink",
+  "Coldplay",
+  "Billie Eilish",
+  "OneRepublic",
+  "Sabrina Carpenter",
+  "Post Malone",
+  "Linkin Park",
+  "David Guetta",
+  "Daft Punk",
+  "Lady Gaga",
 ];
 
 export const DEFAULT_RECOMMENDATIONS = [
@@ -15,7 +24,7 @@ export const DEFAULT_RECOMMENDATIONS = [
     id: "classical",
     title: "Música Clásica",
     subtitle: "Violín, piano y obras maestras",
-    query: "Classical Violin",
+    query: "Classical Violin & Symphony",
   },
   {
     id: "classic-rock",
@@ -23,6 +32,74 @@ export const DEFAULT_RECOMMENDATIONS = [
     subtitle: "Himnos atemporales del rock",
     query: "Classic Rock Greatest Hits",
   },
+  {
+    id: "pop-hits",
+    title: "Pop Internacional",
+    subtitle: "Éxitos globales del momento",
+    query: "Global Pop Hits",
+  },
+  {
+    id: "electronic-house",
+    title: "Electrónica y House",
+    subtitle: "Ritmos nocturnos y synth",
+    query: "Melodic House Electronic",
+  },
+  {
+    id: "hiphop-rnb",
+    title: "Hip-Hop y R&B",
+    subtitle: "Beats modernos y R&B actual",
+    query: "Modern R&B Hip Hop",
+  },
+  {
+    id: "indie-alt",
+    title: "Indie y Alternativo",
+    subtitle: "Guitarras modernas y escenas indie",
+    query: "Indie Alternative Essential",
+  },
+  {
+    id: "soundtracks",
+    title: "Bandas Sonoras",
+    subtitle: "Temas épicos de cine",
+    query: "Epic Film Scores Orchestra",
+  },
+  {
+    id: "latin-urban",
+    title: "Latino y Urbano",
+    subtitle: "Ritmos latinos y éxitos urbanos",
+    query: "Latin Pop Urban Hits",
+  },
+  {
+    id: "synthwave",
+    title: "Synthwave y Retro",
+    subtitle: "Sintetizadores ochenteros y neón",
+    query: "80s Synthwave Retrowave",
+  },
+  {
+    id: "acoustic-folk",
+    title: "Acústico y Folk",
+    subtitle: "Guitarras cálidas y sesiones íntimas",
+    query: "Acoustic Folk Unplugged",
+  },
+  {
+    id: "soul-jazz",
+    title: "Soul y Jazz Moderno",
+    subtitle: "Groove suave, saxo y neo-soul",
+    query: "Neo Soul Modern Jazz",
+  },
+  {
+    id: "metal-rock",
+    title: "Metal y Hard Rock",
+    subtitle: "Riffs potentes y guitarras pesadas",
+    query: "Modern Hard Rock Metal",
+  },
+];
+
+export const THEME_PRESETS = [
+  { id: "aether-violet", label: "Violeta Aether", swatch: "#a78bfa" },
+  { id: "midnight-blue", label: "Azul Medianoche", swatch: "#60a5fa" },
+  { id: "emerald-noir", label: "Esmeralda Nocturna", swatch: "#34d399" },
+  { id: "crimson-dusk", label: "Carmesí", swatch: "#fb7185" },
+  { id: "obsidian-mono", label: "Obsidiana", swatch: "#e2e8f0" },
 ];
 
 export const state = {
@@ -31,9 +108,9 @@ export const state = {
   tracksById: new Map(),
   playlists: [],
 
-  activeView: "now-playing", // now-playing | remote | library | playlists | playlist-detail
+  activeView: "home", // home | now-playing | remote | library | playlists | playlist-detail | favorites | artist | settings
   activePlaylistId: null,
-  navHistory: [{ view: "now-playing", playlistId: null }],
+  navHistory: [{ view: "home", playlistId: null }],
   navHistoryIndex: 0,
 
   nowPlayingTab: "upnext", // upnext | lyrics | similar
@@ -54,6 +131,14 @@ export const state = {
   remoteLoading: false,
   remoteError: "",
 
+  exploreMoods: [],
+  exploreGenres: [],
+  explorePlaylists: [],
+  exploreActiveParams: "",
+  exploreActiveTitle: "",
+  exploreLoading: false,
+  exploreLoaded: false,
+
   activeArtistProfile: null,
   artistProfileLoading: false,
   artistProfileError: "",
@@ -70,14 +155,29 @@ export const state = {
 
   downloads: new Map(), // videoId -> DownloadJob
   savedVideoIds: new Set(),
+  favorites: [],
+  favoriteKeys: new Set(),
 
   recentArtists: [],
+  followedArtists: [],
+  dismissedArtists: [],
+  dismissedCards: [],
   artistSpotlights: new Map(), // lowerName -> { name, query, thumbnailUrl }
   homeArtistsLoading: false,
   homeArtistsFetched: false,
   homeRecsFetched: false,
+  homeFollowedPage: 0,
+  homeRecArtistsPage: 0,
   loadingArtistName: "",
   launchAtStartup: false,
+
+  theme: "aether-violet",
+  downloadPauseSec: 5,
+  miniMode: false,
+  miniExpanded: false,
+  immersiveMode: false,
+  sidebarArtistsCollapsed: false,
+  sidebarPlaylistsCollapsed: false,
 
   queue: [],
   queueIndex: -1,
@@ -123,6 +223,50 @@ export function setTracks(tracks, folder) {
 export function setPlaylists(playlists) {
   state.playlists = Array.isArray(playlists) ? playlists : [];
   notify("playlists");
+}
+
+export function setFavorites(items) {
+  state.favorites = Array.isArray(items) ? items : [];
+  state.favoriteKeys = new Set(state.favorites.map((item) => getTrackKey(item)).filter(Boolean));
+  notify("favorites");
+}
+
+export function isTrackFavorite(track) {
+  const key = getTrackKey(track);
+  return Boolean(key && state.favoriteKeys.has(key));
+}
+
+export function setFollowedArtists(items, shouldNotify = true) {
+  const cleaned = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(items) ? items : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const name = String(raw.name || "").trim();
+    if (!name || name.length > 80) continue;
+    const browseId = String(raw.browseId || "").trim();
+    const thumbnailUrl = String(raw.thumbnailUrl || "").trim();
+    const dedup = browseId ? `id:${browseId.toLowerCase()}` : `name:${name.toLowerCase()}`;
+    if (seen.has(dedup)) continue;
+    seen.add(dedup);
+    cleaned.push({ name, browseId, thumbnailUrl });
+    if (cleaned.length >= 32) break;
+  }
+  state.followedArtists = cleaned;
+  if (shouldNotify) {
+    notify("followed-artists");
+  }
+}
+
+export function isArtistFollowed(artist) {
+  if (!artist) return false;
+  const bid = String(artist.browseId || "").trim().toLowerCase();
+  const name = String(artist.name || "").trim().toLowerCase();
+  return state.followedArtists.some((item) => {
+    const ib = String(item.browseId || "").trim().toLowerCase();
+    const iname = String(item.name || "").trim().toLowerCase();
+    if (bid && ib) return bid === ib;
+    return Boolean(name && iname === name);
+  });
 }
 
 export function serializeTrackItem(track) {
@@ -267,40 +411,138 @@ export function bindRemoteImages(root) {
   });
 }
 
+const GENERIC_ARTIST_CHANNEL_RE =
+  /(?:relajante|tranquil[oa]|\bsuave\b|\bchill(?:out)?\b|\blofi\b|\blo-fi\b|\bcoffee\b|\bcafe\b|\bcafeteria\b|\brainy\b|\brain\b|\bsleep\b|\bdormir\b|\bstudy\b|\bestudiar\b|\bambient\b|\bmeditation\b|\bmeditacion\b|\byoga\b|\bspa\b|\bmusic zone\b|\bjazz club\b|\bsmooth jazz\b|\bbossa\b|\blounge\b|\bwhite noise\b|\bnature sounds\b|\bbackground music\b|\bpiano music\b|\binstrumental\b|\bgreatest hits\b|\btop hits\b|\bbest of\b|\bcompilation\b|\bplaylist\b|\bradio\b|\bsoundscapes?\b|\bsoothing\b|\bcalm music\b|\bpeaceful\b|\bmusica\b|\bcanciones\b|\bsonidos\b|\bkaraoke\b|\btribute\b|\bcover band\b|\bnightcore\b|\bslowed\b|\b8d audio\b|\bbgm\b|\bsounds of\b|\bbeats to\b|^artista\s|^music\s|^relaxing\s|^jazz\s|^piano\s)/i;
+
+export function isRealArtistName(raw) {
+  const s = String(raw || "").trim();
+  if (s.length < 2 || s.length > 44) return false;
+  if (s.split(/\s+/).length > 5) return false;
+  const asciiLower = s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (
+    asciiLower === "artista desconocido" ||
+    asciiLower === "unknown artist" ||
+    asciiLower === "various artists" ||
+    asciiLower === "varios artistas" ||
+    asciiLower === "top music" ||
+    asciiLower === "topic" ||
+    asciiLower === "soundtrack"
+  ) {
+    return false;
+  }
+  return !GENERIC_ARTIST_CHANNEL_RE.test(asciiLower);
+}
+
+const CLEAN_VERSION_RE =
+  /(?:[\(\[\-]\s*(?:clean|edited|censored|radio\s*edit)\s*[\)\]]?|\b(?:clean\s+(?:version|edit|radio|mix|ver\.?)|edited\s+version|radio\s+edit|censored(?:\s+version)?|version\s+(?:limpia|censurada)|edicion\s+limpia|sin\s+groserias)\b)/i;
+
+export function isCleanTrackVersion(track) {
+  if (!track || typeof track !== "object") return false;
+  for (const part of [track.title, track.album]) {
+    const norm = String(part || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+    if (norm && CLEAN_VERSION_RE.test(norm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function setDismissedItems(artists, cards, shouldNotify = true) {
+  const norm = (arr) => [
+    ...new Set(
+      (Array.isArray(arr) ? arr : [])
+        .map((v) => String(v || "").trim().toLowerCase())
+        .filter((v) => v && v.length <= 80)
+    ),
+  ].slice(0, 128);
+  state.dismissedArtists = norm(artists);
+  state.dismissedCards = norm(cards);
+  if (shouldNotify) {
+    notify("dismissed");
+  }
+}
+
+export function isArtistDismissed(name) {
+  const key = String(name || "").trim().toLowerCase();
+  return Boolean(key && state.dismissedArtists.includes(key));
+}
+
+export function isCardDismissed(cardId) {
+  const key = String(cardId || "").trim().toLowerCase();
+  return Boolean(key && state.dismissedCards.includes(key));
+}
+
 export function extractPrimaryArtist(raw) {
   let s = String(raw || "").trim();
   if (!s) return "";
   s = s.split(/\s*(?:,|&|\bfeat\.?|\bft\.?|;|\bx\b)\s*/i)[0]?.trim() || "";
-  if (s.length < 2 || s.length > 60) return "";
-  const lower = s.toLowerCase();
-  if (
-    lower === "artista desconocido" ||
-    lower === "unknown artist" ||
-    lower === "various artists" ||
-    lower === "varios artistas"
-  ) {
-    return "";
-  }
-  return s;
+  return isRealArtistName(s) ? s : "";
 }
 
-export function getRecommendedArtists(limit = 9) {
+export function getHomeFollowedArtists() {
+  return (state.followedArtists || [])
+    .map((item) => {
+      const name = String(item?.name || "").trim();
+      if (!name) return null;
+      const meta = state.artistSpotlights.get(name.toLowerCase());
+      return {
+        name: meta?.name || name,
+        query: name,
+        browseId: item.browseId || meta?.browseId || "",
+        thumbnailUrl: item.thumbnailUrl || meta?.thumbnailUrl || "",
+      };
+    })
+    .filter(Boolean);
+}
+
+export function getHomeRecommendedArtists(limit = 18) {
+  const followedNames = new Set(
+    (state.followedArtists || []).map((a) => String(a?.name || "").trim().toLowerCase()).filter(Boolean)
+  );
+  const followedIds = new Set(
+    (state.followedArtists || []).map((a) => String(a?.browseId || "").trim().toLowerCase()).filter(Boolean)
+  );
+
   const result = [];
   const seen = new Set();
   const candidates = [...(state.recentArtists || []), ...DEFAULT_SEED_ARTISTS];
   for (const raw of candidates) {
     const name = String(raw || "").trim();
-    if (!name) continue;
+    if (!name || !isRealArtistName(name) || isArtistDismissed(name)) continue;
     const key = name.toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key) || followedNames.has(key)) continue;
     seen.add(key);
     const meta = state.artistSpotlights.get(key);
+    const bid = String(meta?.browseId || "").trim();
+    if (bid && followedIds.has(bid.toLowerCase())) continue;
+    const resolvedName = meta?.name || name;
+    if (!isRealArtistName(resolvedName) || isArtistDismissed(resolvedName)) continue;
     result.push({
-      name: meta?.name || name,
+      name: resolvedName,
       query: name,
-      browseId: meta?.browseId || "",
+      browseId: bid,
       thumbnailUrl: meta?.thumbnailUrl || "",
     });
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+export function getRecommendedArtists(limit = 18) {
+  const result = [];
+  const seen = new Set();
+  for (const item of [...getHomeFollowedArtists(), ...getHomeRecommendedArtists(limit)]) {
+    const key = item.query.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
     if (result.length >= limit) break;
   }
   return result;

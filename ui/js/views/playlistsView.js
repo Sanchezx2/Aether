@@ -1,4 +1,4 @@
-import { buildThumbUrl, formatTime, getCurrentTrack, resolvePlaylistTracks, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, resolvePlaylistTracks, state } from "../state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -6,6 +6,14 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function getPlaylistCoverUrl(pl, resolvedTracks) {
+  if (pl?.coverImage) {
+    return pl.coverImage.startsWith("data:") ? pl.coverImage : buildThumbUrl(pl.coverImage);
+  }
+  const firstRemote = (resolvedTracks || []).find((t) => t?.thumbnailUrl);
+  return firstRemote?.thumbnailUrl ? buildThumbUrl(firstRemote.thumbnailUrl) : "";
 }
 
 export function renderPlaylistsView(container, actions) {
@@ -18,16 +26,32 @@ export function renderPlaylistsView(container, actions) {
 
     const resolvedTracks = resolvePlaylistTracks(pl);
     const current = getCurrentTrack();
+    const heroCoverUrl = getPlaylistCoverUrl(pl, resolvedTracks);
 
     const hero = `
       <div class="view-hero">
-        <div>
-          <h1>${escapeHtml(pl.name)}</h1>
-          <p>${escapeHtml(pl.description || "Playlist híbrida guardada en JSON")} · ${resolvedTracks.length} pistas</p>
+        <div class="pl-hero-left">
+          <div class="pl-hero-cover">
+            ${
+              heroCoverUrl
+                ? `<img src="${escapeHtml(heroCoverUrl)}" alt="${escapeHtml(pl.name)}" />`
+                : `<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>`
+            }
+          </div>
+          <div>
+            <h1>${escapeHtml(pl.name)}</h1>
+            <p>${escapeHtml(pl.description || "Playlist personal")} · ${resolvedTracks.length} ${resolvedTracks.length === 1 ? "pista" : "pistas"}</p>
+          </div>
         </div>
         <div class="hero-actions">
           <button id="pl-play-all" class="btn btn-primary" ${resolvedTracks.length === 0 ? "disabled" : ""}>Reproducir</button>
-          <button id="pl-rename" class="btn btn-secondary">Renombrar</button>
+          <button id="pl-settings-btn" class="btn btn-secondary" aria-label="Ajustes de playlist">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+            <span>Ajustes</span>
+          </button>
           <button id="pl-delete" class="btn btn-danger">Eliminar</button>
         </div>
       </div>
@@ -104,7 +128,7 @@ export function renderPlaylistsView(container, actions) {
       });
     }
 
-    container.querySelector("#pl-rename")?.addEventListener("click", () => actions.openRenamePlaylistModal(pl));
+    container.querySelector("#pl-settings-btn")?.addEventListener("click", () => actions.openPlaylistSettingsModal(pl));
     container.querySelector("#pl-delete")?.addEventListener("click", () => actions.deletePlaylist(pl));
     return;
   }
@@ -136,18 +160,24 @@ export function renderPlaylistsView(container, actions) {
 
   const cards = state.playlists
     .map((pl) => {
+      const resolvedTracks = resolvePlaylistTracks(pl);
       const count = Array.isArray(pl.items) && pl.items.length > 0 ? pl.items.length : (pl.trackIds?.length || 0);
+      const coverUrl = getPlaylistCoverUrl(pl, resolvedTracks);
       return `
         <article class="playlist-card" data-pl-id="${escapeHtml(pl.id)}">
           <div class="playlist-cover">
-            <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M9 18V5l12-2v13" />
-              <circle cx="6" cy="18" r="3" />
-              <circle cx="18" cy="16" r="3" />
-            </svg>
+            ${
+              coverUrl
+                ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(pl.name)}" />`
+                : `<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>`
+            }
           </div>
           <h3>${escapeHtml(pl.name)}</h3>
-          <p>${count} pistas · ${escapeHtml(pl.description || "Playlist híbrida")}</p>
+          <p>${count} ${count === 1 ? "pista" : "pistas"} · ${escapeHtml(pl.description || "Playlist personal")}</p>
           <div class="hero-actions">
             <button class="btn btn-secondary btn-sm btn-open-pl" data-pl-id="${escapeHtml(pl.id)}">Abrir</button>
             <button class="btn btn-ghost btn-sm btn-del-pl" data-pl-id="${escapeHtml(pl.id)}">Eliminar</button>
@@ -158,6 +188,7 @@ export function renderPlaylistsView(container, actions) {
     .join("");
 
   container.innerHTML = hero + `<div class="playlists-grid">${cards}</div>`;
+  bindRemoteImages(container);
 
   container.querySelector("#pl-new-btn")?.addEventListener("click", () => actions.openCreatePlaylistModal());
   container.querySelectorAll(".btn-open-pl").forEach((btn) => {

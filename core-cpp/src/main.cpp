@@ -181,11 +181,16 @@ int run_self_test(const aether::AppPaths& paths,
         {"trk-local-selftest", "yt-_8Gyye3NQRs"},
         hybrid_items);
 
+    aether::JsonObject cover_patch;
+    cover_patch["coverImage"] = "https://lh3.googleusercontent.com/test_cover=w360-h360";
+    config_store.update_playlist(created.id, cover_patch);
+
     aether::ConfigStore reloaded(paths);
     reloaded.load();
     bool found_hybrid = false;
     for (const auto& pl : reloaded.list_playlists()) {
-        if (pl.id == created.id && pl.items.size() == 2 && pl.track_ids.size() == 2) {
+        if (pl.id == created.id && pl.items.size() == 2 && pl.track_ids.size() == 2 &&
+            pl.cover_image == "https://lh3.googleusercontent.com/test_cover=w360-h360") {
             found_hybrid = true;
             break;
         }
@@ -225,6 +230,89 @@ int run_self_test(const aether::AppPaths& paths,
         return 1;
     }
     std::cout << "[SELF-TEST] PASS: recentArtists persistence roundtrip\n";
+
+    // followedArtists persistence roundtrip (non-destructive)
+    const auto original_followed = config_store.get_config().followed_artists;
+    aether::JsonArray followed_test;
+    aether::JsonObject followed_probe;
+    followed_probe["name"] = "The Weeknd";
+    followed_probe["browseId"] = "UC_selftest_weeknd";
+    followed_test.emplace_back(std::move(followed_probe));
+    aether::JsonObject followed_patch;
+    followed_patch["followedArtists"] = aether::JsonValue(std::move(followed_test));
+    const auto orig_cfg = config_store.get_config();
+    const auto orig_theme = orig_cfg.theme;
+    const int orig_pause = orig_cfg.download_pause_sec;
+    aether::JsonArray orig_dis_art;
+    for (const auto& s : orig_cfg.dismissed_artists) orig_dis_art.emplace_back(s);
+    aether::JsonArray orig_dis_cards;
+    for (const auto& s : orig_cfg.dismissed_cards) orig_dis_cards.emplace_back(s);
+
+    followed_patch["theme"] = "midnight-blue";
+    followed_patch["downloadPauseSec"] = 9;
+    aether::JsonArray test_dis_art;
+    test_dis_art.emplace_back("rainy jazz club");
+    followed_patch["dismissedArtists"] = aether::JsonValue(std::move(test_dis_art));
+    aether::JsonArray test_dis_cards;
+    test_dis_cards.emplace_back("classical");
+    followed_patch["dismissedCards"] = aether::JsonValue(std::move(test_dis_cards));
+    config_store.update_config(followed_patch);
+
+    aether::ConfigStore reloaded_followed_cfg(paths);
+    reloaded_followed_cfg.load();
+    const auto loaded_cfg_check = reloaded_followed_cfg.get_config();
+    const auto loaded_followed = loaded_cfg_check.followed_artists;
+
+    aether::JsonObject restore_followed_patch;
+    restore_followed_patch["followedArtists"] = aether::JsonValue(original_followed);
+    restore_followed_patch["theme"] = orig_theme;
+    restore_followed_patch["downloadPauseSec"] = orig_pause;
+    restore_followed_patch["dismissedArtists"] = aether::JsonValue(std::move(orig_dis_art));
+    restore_followed_patch["dismissedCards"] = aether::JsonValue(std::move(orig_dis_cards));
+    config_store.update_config(restore_followed_patch);
+
+    bool found_followed = !loaded_followed.empty();
+    if (found_followed) {
+        const auto* n = loaded_followed[0].get("name");
+        found_followed = n && n->is_string() && n->as_string() == "The Weeknd";
+    }
+    if (!found_followed || loaded_cfg_check.theme != "midnight-blue" || loaded_cfg_check.download_pause_sec != 9 ||
+        loaded_cfg_check.dismissed_artists.empty() || loaded_cfg_check.dismissed_artists[0] != "rainy jazz club" ||
+        loaded_cfg_check.dismissed_cards.empty() || loaded_cfg_check.dismissed_cards[0] != "classical") {
+        std::cerr << "[SELF-TEST] FAIL: followedArtists / Block4 config persistence roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: followedArtists & Block4 config persistence roundtrip\n";
+
+    // favorites.json persistence roundtrip (non-destructive)
+    aether::JsonObject fav_probe;
+    fav_probe["id"] = "yt-__selftestfav";
+    fav_probe["videoId"] = "__selftestfav";
+    fav_probe["title"] = "SelfTest Favorite";
+    fav_probe["artist"] = "Aether";
+    fav_probe["isRemote"] = true;
+    const aether::JsonValue fav_val(fav_probe);
+    bool fav_liked = false;
+    config_store.toggle_favorite(fav_val, fav_liked);
+
+    aether::ConfigStore reloaded_fav(paths);
+    reloaded_fav.load();
+    bool found_fav = false;
+    for (const auto& entry : reloaded_fav.list_favorites()) {
+        if (const auto* vid = entry.get("videoId"); vid && vid->is_string() && vid->as_string() == "__selftestfav") {
+            found_fav = true;
+            break;
+        }
+    }
+    if (fav_liked) {
+        bool dummy = false;
+        config_store.toggle_favorite(fav_val, dummy);
+    }
+    if (!found_fav) {
+        std::cerr << "[SELF-TEST] FAIL: favorites.json persistence roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: favorites.json persistence roundtrip\n";
 
     // HKCU\...\Run\Aether startup registry roundtrip (non-destructive)
     const bool orig_startup = aether::is_run_at_startup_enabled();
@@ -306,6 +394,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             .close = [&window]() { window.close_window(); },
             .begin_drag = [&window]() { window.begin_drag(); },
             .is_maximized = [&window]() { return window.is_maximized(); },
+            .set_mini_mode = [&window](bool enabled) { return window.set_mini_mode(enabled); },
+            .is_mini_mode = [&window]() { return window.is_mini_mode(); },
+            .set_mini_expanded = [&window](bool expanded) { return window.set_mini_expanded(expanded); },
         });
         engine.set_event_emitter([&window](const std::string& ev, const aether::JsonValue& payload) {
             window.post_event(ev, payload);

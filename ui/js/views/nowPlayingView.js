@@ -1,10 +1,9 @@
 import {
-  bindRemoteImages,
   buildThumbUrl,
   formatTime,
   getCurrentTrack,
-  getRecommendedArtists,
   getTrackKey,
+  isTrackFavorite,
   state,
 } from "../state.js";
 import { getTrackCoverUrl } from "../theme.js";
@@ -84,10 +83,13 @@ function renderDownloadAction(track) {
   const saved = state.savedVideoIds.has(track.videoId);
 
   if (saved || job?.status === "completed") {
-    return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn done" disabled>Guardado &#10003;</button>`;
+    return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn done" disabled>Descargado &#10003;</button>`;
   }
   if (job?.status === "queued") {
     return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn" disabled>En cola...</button>`;
+  }
+  if (job?.status === "waiting") {
+    return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn" disabled>Pausa ${escapeHtml(job.eta || "...")}</button>`;
   }
   if (job?.status === "downloading") {
     return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn" disabled>Descargando ${Math.round(job.progress || 0)}%</button>`;
@@ -96,122 +98,9 @@ function renderDownloadAction(track) {
     return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn" disabled>Procesando...</button>`;
   }
   if (job?.status === "error") {
-    return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn error">Reintentar guardado</button>`;
+    return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn error">Reintentar descarga</button>`;
   }
-  return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn">Guardar en biblioteca</button>`;
-}
-
-function getTimeGreeting() {
-  const hour = new Date().getHours();
-  if (hour >= 6 && hour < 13) return "Buenos días";
-  if (hour >= 13 && hour < 21) return "Buenas tardes";
-  return "Buenas noches";
-}
-
-function renderCalmStartScreen() {
-  const artists = getRecommendedArtists(9);
-  const cardsHtml = artists
-    .map((artist) => {
-      const thumbUrl = artist.thumbnailUrl ? buildThumbUrl(artist.thumbnailUrl) : "";
-      const isLoading = state.loadingArtistName && state.loadingArtistName.toLowerCase() === artist.query.toLowerCase();
-      let mediaHtml = "";
-      let boxState = "is-skeleton";
-      if (thumbUrl) {
-        mediaHtml = `<img data-remote-img="1" src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(artist.name)}" />`;
-      } else if (state.homeArtistsFetched) {
-        boxState = "is-fallback is-loaded";
-        mediaHtml = `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`;
-      }
-      return `
-        <div
-          class="artist-card ${isLoading ? "is-loading" : ""}"
-          role="button"
-          tabindex="0"
-          data-artist-name="${escapeHtml(artist.query)}"
-          data-artist-id="${escapeHtml(artist.browseId || "")}"
-          title="${escapeHtml(artist.name)}"
-        >
-          <div class="artist-avatar remote-img-box ${boxState}">
-            ${mediaHtml}
-            <button
-              class="artist-play-badge"
-              type="button"
-              data-play-artist="${escapeHtml(artist.query)}"
-              title="Reproducir ${escapeHtml(artist.name)}"
-              aria-label="Reproducir ${escapeHtml(artist.name)}"
-            >
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </button>
-          </div>
-          <span class="artist-name">${escapeHtml(artist.name)}</span>
-        </div>
-      `;
-    })
-    .join("");
-
-  const recsHtml = (state.recommendations || [])
-    .map((rec) => {
-      const thumbUrl = rec.thumbnailUrl ? buildThumbUrl(rec.thumbnailUrl) : "";
-      const isLoading = state.loadingRecommendationId === rec.id;
-      let mediaHtml = "";
-      let boxState = "is-skeleton";
-      if (thumbUrl) {
-        mediaHtml = `<img data-remote-img="1" src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(rec.title)}" />`;
-      } else if (state.homeRecsFetched) {
-        boxState = "is-fallback is-loaded";
-        mediaHtml = `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`;
-      }
-      return `
-        <button
-          class="rec-card ${isLoading ? "is-loading" : ""}"
-          data-rec-id="${escapeHtml(rec.id)}"
-          title="Escuchar ${escapeHtml(rec.title)}"
-        >
-          <div class="rec-cover remote-img-box ${boxState}">
-            ${mediaHtml}
-            <span class="rec-play-pill" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </span>
-          </div>
-          <div class="rec-meta">
-            <div class="rec-title">${escapeHtml(rec.title)}</div>
-            <div class="rec-sub">${escapeHtml(rec.subtitle)}</div>
-          </div>
-        </button>
-      `;
-    })
-    .join("");
-
-  return `
-    <div class="home-calm-stage">
-      <header class="home-welcome">
-        <h1 class="home-greeting">${getTimeGreeting()}</h1>
-        <p class="home-welcome-sub">Tu música, lista para sonar</p>
-      </header>
-
-      <div class="home-air-spacer" aria-hidden="true"></div>
-
-      <div class="home-lower-dock">
-        <section class="home-section">
-          <div class="home-section-label">Artistas para ti</div>
-          <div class="artist-grid">
-            ${cardsHtml}
-          </div>
-        </section>
-
-        <section class="home-section">
-          <div class="home-section-label">Recomendaciones</div>
-          <div class="rec-grid">
-            ${recsHtml}
-          </div>
-        </section>
-      </div>
-    </div>
-  `;
+  return `<button id="np-save-track" class="btn btn-secondary btn-sm dl-btn">Descargar</button>`;
 }
 
 function renderLeftStage(current) {
@@ -245,6 +134,7 @@ function renderLeftStage(current) {
        </svg>`;
 
   const badge = current.isRemote ? "STREAM REMOTO" : (current.format || "LOCAL").toUpperCase();
+  const liked = isTrackFavorite(current);
 
   return `
     <div class="np-stage">
@@ -255,6 +145,10 @@ function renderLeftStage(current) {
       </div>
       <div class="np-stage-actions">
         <span class="format-badge">${escapeHtml(badge)}</span>
+        <button id="np-like-track" class="btn btn-secondary btn-sm np-like-btn${liked ? " liked" : ""}" aria-pressed="${liked ? "true" : "false"}">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="${liked ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          <span>${liked ? "En Favoritos" : "Me gusta"}</span>
+        </button>
         <button id="np-add-playlist" class="btn btn-ghost btn-sm">+ Playlist</button>
         ${renderDownloadAction(current)}
       </div>
@@ -263,9 +157,9 @@ function renderLeftStage(current) {
 }
 
 function renderUpNextTab(current) {
-  const headerBtn = current?.isRemote
-    ? renderDownloadAction(current)
-    : `<button id="np-save-queue-pl" class="btn btn-secondary btn-sm" ${state.queue.length === 0 ? "disabled" : ""}>Guardar playlist</button>`;
+  const headerBtn = state.queue.length > 0
+    ? `<button id="np-save-queue-pl" class="btn btn-secondary btn-sm">Guardar playlist</button>`
+    : "";
 
   const header = `
     <div class="np-queue-subcard">
@@ -279,7 +173,6 @@ function renderUpNextTab(current) {
             class="switch-btn"
             role="switch"
             aria-checked="${state.autoplay ? "true" : "false"}"
-            title="Reproducir pistas similares automáticamente al terminar la cola"
           ></button>
         </label>
       </div>
@@ -322,7 +215,7 @@ function renderUpNextTab(current) {
             <div class="np-track-sub">${escapeHtml(track.artist)}${track.isRemote ? " · Remoto" : ""}</div>
           </div>
           <span class="np-track-dur">${formatTime(track.durationSec)}</span>
-          <button class="icon-btn np-remove-q" data-q-idx="${idx}" title="Quitar de la cola">&times;</button>
+          <button class="icon-btn np-remove-q" data-q-idx="${idx}" aria-label="Quitar de la cola">&times;</button>
         </div>
       `;
     })
@@ -435,41 +328,6 @@ function renderSimilarTab(current) {
 export function renderNowPlayingView(container, actions) {
   const current = getCurrentTrack();
 
-  if (!current) {
-    container.innerHTML = renderCalmStartScreen();
-    bindRemoteImages(container);
-    container.querySelectorAll(".artist-play-badge").forEach((playBtn) => {
-      playBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const name = playBtn.dataset.playArtist;
-        if (name) actions.playArtist(name);
-      });
-    });
-    container.querySelectorAll(".artist-card").forEach((card) => {
-      card.addEventListener("click", (ev) => {
-        if (ev.target.closest(".artist-play-badge")) return;
-        const name = card.dataset.artistName;
-        const browseId = card.dataset.artistId || "";
-        if (name) actions.openArtistProfile({ name, browseId });
-      });
-      card.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          const name = card.dataset.artistName;
-          const browseId = card.dataset.artistId || "";
-          if (name) actions.openArtistProfile({ name, browseId });
-        }
-      });
-    });
-    container.querySelectorAll(".rec-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const rec = (state.recommendations || []).find((r) => r.id === card.dataset.recId);
-        if (rec) actions.playRecommendation(rec);
-      });
-    });
-    return;
-  }
-
   let tabBody = "";
   if (state.nowPlayingTab === "lyrics") {
     tabBody = renderLyricsTab(current);
@@ -479,20 +337,55 @@ export function renderNowPlayingView(container, actions) {
     tabBody = renderUpNextTab(current);
   }
 
-  container.innerHTML = `
-    <div class="now-playing-grid">
-      ${renderLeftStage(current)}
-      <section class="np-glass-panel" aria-label="Panel de reproducción">
-        <div class="np-tabs" role="tablist">
-          <button class="np-tab ${state.nowPlayingTab === "upnext" ? "active" : ""}" data-np-tab="upnext">A continuación</button>
-          <button class="np-tab ${state.nowPlayingTab === "lyrics" ? "active" : ""}" data-np-tab="lyrics">Letra</button>
-          <button class="np-tab ${state.nowPlayingTab === "similar" ? "active" : ""}" data-np-tab="similar">Similares</button>
-        </div>
-        ${tabBody}
-      </section>
+  const immersiveLabel = state.immersiveMode ? "Salir de pantalla completa (Esc)" : "Pantalla completa";
+  const topbarHtml = `
+    <div class="np-topbar">
+      <button id="np-back-btn" class="btn btn-ghost btn-sm" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+        <span>Volver</span>
+      </button>
+      <button id="np-immersive-btn" class="btn btn-ghost btn-sm" type="button" aria-pressed="${state.immersiveMode ? "true" : "false"}">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9">
+          ${
+            state.immersiveMode
+              ? `<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />`
+              : `<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />`
+          }
+        </svg>
+        <span>${immersiveLabel}</span>
+      </button>
     </div>
   `;
 
+  container.innerHTML = `
+    <div class="np-shell">
+      ${topbarHtml}
+      <div class="now-playing-grid">
+        ${renderLeftStage(current)}
+        <section class="np-glass-panel" aria-label="Panel de reproducción">
+          <div class="np-tabs" role="tablist">
+            <button class="np-tab ${state.nowPlayingTab === "upnext" ? "active" : ""}" data-np-tab="upnext">A continuación</button>
+            <button class="np-tab ${state.nowPlayingTab === "lyrics" ? "active" : ""}" data-np-tab="lyrics">Letra</button>
+            <button class="np-tab ${state.nowPlayingTab === "similar" ? "active" : ""}" data-np-tab="similar">Similares</button>
+          </div>
+          ${tabBody}
+        </section>
+      </div>
+    </div>
+  `;
+
+  container.querySelector("#np-back-btn")?.addEventListener("click", actions.goBackOrHome);
+  container.querySelector("#np-immersive-btn")?.addEventListener("click", actions.toggleImmersiveMode);
+  container.querySelector("#np-empty-explore")?.addEventListener("click", () => actions.navigate("remote"));
+  container.querySelector("#np-empty-play-lib")?.addEventListener("click", () => {
+    if (state.tracks.length > 0) actions.playList(state.tracks, 0, "Biblioteca local");
+  });
+
+  container.querySelector("#np-like-track")?.addEventListener("click", () => {
+    if (current) actions.toggleFavorite(current);
+  });
   container.querySelector("#np-add-playlist")?.addEventListener("click", () => {
     if (current) actions.openAddToPlaylistModal(current);
   });

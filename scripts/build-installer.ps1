@@ -94,16 +94,13 @@ if ($PyExe) {
     Get-ChildItem -Path $VendorDst -Recurse -File -Include "*.pyc","*.pyo" -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
-# Hygiene check before compressing payload
+# Hygiene check before compiling payload
 $AudioFiles = Get-ChildItem -Path $StageDir -Recurse -Include "*.mp3","*.m4a","*.flac","*.ogg","*.wav" -ErrorAction SilentlyContinue
 if ($AudioFiles) {
     throw "Installer stage contains audio files: $($AudioFiles.FullName -join ', ')"
 }
 
-Write-Host "[Aether] Packing installer payload ($PayloadZip)..."
-Compress-Archive -Path "$StageDir\*" -DestinationPath $PayloadZip -Force
-
-# 4. Compile installaether.exe with embedded ZIP payload & icon
+# 4. Locate compiler & resource tools
 $Gxx = Get-Command "g++" -ErrorAction SilentlyContinue
 if (-not $Gxx -and (Test-Path "C:\msys64\ucrt64\bin\g++.exe")) {
     $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
@@ -111,28 +108,51 @@ if (-not $Gxx -and (Test-Path "C:\msys64\ucrt64\bin\g++.exe")) {
 }
 $Windres = Get-Command "windres" -ErrorAction SilentlyContinue
 if (-not $Windres -and (Test-Path "C:\msys64\ucrt64\bin\windres.exe")) {
-    $Windres = Get-Command "C:\msys64\ucrt64\bin\windres.exe"
+    $Windres = "C:\msys64\ucrt64\bin\windres.exe"
 }
 if (-not $Gxx -or -not $Windres) {
     throw "g++ or windres not found in PATH / C:\msys64\ucrt64\bin."
 }
+$GxxExe = if ($Gxx -is [string]) { $Gxx } else { $Gxx.Source }
+$WindresExe = if ($Windres -is [string]) { $Windres } else { $Windres.Source }
 
 $InstallerDir = Join-Path $RootDir "installer"
+$UninstRc = Join-Path $InstallerDir "uninstall.rc"
+$UninstCpp = Join-Path $InstallerDir "uninstallaether.cpp"
+$UninstResObj = Join-Path $BuildDir "uninstall_res.o"
+$UninstExe = Join-Path $BuildDir "uninstallaether.exe"
+
+Write-Host "[Aether] Compiling uninstallaether.exe..."
+& $WindresExe "-I$InstallerDir" $UninstRc -O coff -o $UninstResObj
+if ($LASTEXITCODE -ne 0) {
+    throw "windres failed for uninstall.rc with exit code $LASTEXITCODE"
+}
+& $GxxExe "-std=c++20" "-O2" "-Wall" "-Wextra" "-municode" "-mwindows" "-DUNICODE" "-D_UNICODE" `
+    "-I$InstallerDir" $UninstCpp $UninstResObj "-o" $UninstExe `
+    "-lgdiplus" "-lole32" "-luuid" "-lshell32" "-lgdi32" "-luser32" "-ladvapi32" "-static" "-static-libgcc" "-static-libstdc++"
+if ($LASTEXITCODE -ne 0) {
+    throw "Uninstaller compilation failed with exit code $LASTEXITCODE"
+}
+Copy-Item $UninstExe (Join-Path $StageDir "uninstallaether.exe") -Force
+
+Write-Host "[Aether] Packing installer payload ($PayloadZip)..."
+Compress-Archive -Path "$StageDir\*" -DestinationPath $PayloadZip -Force
+
 $InstRc = Join-Path $InstallerDir "installer.rc"
 $InstCpp = Join-Path $InstallerDir "installaether.cpp"
 $InstResObj = Join-Path $BuildDir "installer_res.o"
 $OutInstaller = Join-Path $DistDir "installaether.exe"
 
 Write-Host "[Aether] Embedding payload & icon via windres..."
-& $Windres.Source "-I$InstallerDir" $InstRc -O coff -o $InstResObj
+& $WindresExe "-I$InstallerDir" $InstRc -O coff -o $InstResObj
 if ($LASTEXITCODE -ne 0) {
     throw "windres failed with exit code $LASTEXITCODE"
 }
 
 Write-Host "[Aether] Compiling dist\installaether.exe..."
-& $Gxx.Source "-std=c++20" "-O2" "-Wall" "-Wextra" "-municode" "-mwindows" "-DUNICODE" "-D_UNICODE" `
+& $GxxExe "-std=c++20" "-O2" "-Wall" "-Wextra" "-municode" "-mwindows" "-DUNICODE" "-D_UNICODE" `
     "-I$InstallerDir" $InstCpp $InstResObj "-o" $OutInstaller `
-    "-lole32" "-luuid" "-lshell32" "-ldwmapi" "-lgdi32" "-luser32" "-static" "-static-libgcc" "-static-libstdc++"
+    "-lgdiplus" "-lole32" "-luuid" "-lshell32" "-lcomdlg32" "-lgdi32" "-luser32" "-ladvapi32" "-static" "-static-libgcc" "-static-libstdc++"
 if ($LASTEXITCODE -ne 0) {
     throw "Installer compilation failed with exit code $LASTEXITCODE"
 }

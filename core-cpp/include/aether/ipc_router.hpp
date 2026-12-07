@@ -20,6 +20,9 @@ public:
         std::function<void()> close;
         std::function<void()> begin_drag;
         std::function<bool()> is_maximized;
+        std::function<bool(bool)> set_mini_mode;
+        std::function<bool()> is_mini_mode;
+        std::function<bool(bool)> set_mini_expanded;
     };
 
     IpcRouter(AppPaths paths,

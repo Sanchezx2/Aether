@@ -1,6 +1,6 @@
 [project]
 name = "aether-engine"
-version = "0.2.0"
+version = "1.1.0"
 description = "Auxiliar automation and remote audio engine for Project Aether."
 requires-python = ">=3.11"
 dependencies = [

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
 import ssl
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections import OrderedDict
@@ -14,6 +16,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+try:
+    import requests  # type: ignore
+    from requests.adapters import HTTPAdapter  # type: ignore
+except Exception:
+    requests = None  # type: ignore
+    HTTPAdapter = None  # type: ignore
 
 from . import __version__
 from .remote_provider import HybridRemoteProvider, validate_thumbnail_url, validate_video_id
@@ -32,30 +41,115 @@ def _build_ssl_context() -> ssl.SSLContext:
 _SSL_CONTEXT = _build_ssl_context()
 
 
-class _ThumbnailCache:
-    """Thread-safe bounded in-memory LRU cache for proxied remote thumbnails."""
+def _default_thumb_cache_dir() -> Path:
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    base = Path(local_app_data) / "Aether" if local_app_data else (Path.home() / ".aether")
+    return base / "thumb-cache"
 
-    def __init__(self, max_entries: int = 128, max_bytes_per_entry: int = 5 * 1024 * 1024) -> None:
+
+class _ThumbnailCache:
+    """Thread-safe 2-tier (RAM LRU + disk) cache for proxied remote thumbnails."""
+
+    DISK_TTL_SEC = 7 * 24 * 3600
+    DISK_MAX_ENTRIES = 280
+
+    def __init__(self, max_entries: int = 160, max_bytes_per_entry: int = 5 * 1024 * 1024) -> None:
         self._lock = threading.Lock()
         self._entries: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
         self._max_entries = max_entries
         self._max_bytes = max_bytes_per_entry
+        self._disk_dir = _default_thumb_cache_dir()
+        self._disk_writes = 0
+
+    @staticmethod
+    def _key_hash(url: str) -> str:
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+    def _put_memory(self, url: str, content_type: str, data: bytes) -> None:
+        self._entries[url] = (content_type, data)
+        self._entries.move_to_end(url)
+        while len(self._entries) > self._max_entries:
+            self._entries.popitem(last=False)
+
+    def _prune_disk_if_needed(self) -> None:
+        try:
+            bins = list(self._disk_dir.glob("*.bin"))
+            if len(bins) <= self.DISK_MAX_ENTRIES:
+                return
+            bins.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            for old_bin in bins[220:]:
+                old_ct = old_bin.with_suffix(".ct")
+                old_bin.unlink(missing_ok=True)
+                old_ct.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     def get(self, url: str) -> tuple[str, bytes] | None:
         with self._lock:
             item = self._entries.get(url)
             if item is not None:
                 self._entries.move_to_end(url)
-            return item
+                return item
+
+        digest = self._key_hash(url)
+        bin_path = self._disk_dir / f"{digest}.bin"
+        ct_path = self._disk_dir / f"{digest}.ct"
+        try:
+            if not bin_path.is_file():
+                return None
+            stat = bin_path.stat()
+            if (time.time() - stat.st_mtime) > self.DISK_TTL_SEC:
+                bin_path.unlink(missing_ok=True)
+                ct_path.unlink(missing_ok=True)
+                return None
+            data = bin_path.read_bytes()
+            if not data or len(data) > self._max_bytes:
+                return None
+            ctype = "image/jpeg"
+            if ct_path.is_file():
+                raw_ct = ct_path.read_text(encoding="utf-8").strip()
+                if raw_ct:
+                    ctype = raw_ct
+            with self._lock:
+                self._put_memory(url, ctype, data)
+            return ctype, data
+        except Exception:
+            return None
 
     def put(self, url: str, content_type: str, data: bytes) -> None:
-        if len(data) > self._max_bytes:
+        if not data or len(data) > self._max_bytes:
             return
         with self._lock:
-            self._entries[url] = (content_type, data)
-            self._entries.move_to_end(url)
-            while len(self._entries) > self._max_entries:
-                self._entries.popitem(last=False)
+            self._put_memory(url, content_type, data)
+
+        digest = self._key_hash(url)
+        try:
+            self._disk_dir.mkdir(parents=True, exist_ok=True)
+            bin_path = self._disk_dir / f"{digest}.bin"
+            ct_path = self._disk_dir / f"{digest}.ct"
+            tmp_bin = self._disk_dir / f"{digest}.bin.tmp"
+            tmp_ct = self._disk_dir / f"{digest}.ct.tmp"
+            tmp_bin.write_bytes(data)
+            tmp_bin.replace(bin_path)
+            tmp_ct.write_text(content_type or "image/jpeg", encoding="utf-8")
+            tmp_ct.replace(ct_path)
+            self._disk_writes += 1
+            if self._disk_writes % 24 == 0:
+                self._prune_disk_if_needed()
+        except Exception:
+            pass
+
+
+def _build_thumb_session() -> Any:
+    if requests is None:
+        return None
+    session = requests.Session()
+    session.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Aether/0.2"})
+    if HTTPAdapter is not None:
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+    return session
 
 
 class EngineHTTPServer(ThreadingHTTPServer):
@@ -72,6 +166,7 @@ class EngineHTTPServer(ThreadingHTTPServer):
         self.updater = updater
         self.remote_provider = HybridRemoteProvider()
         self.thumb_cache = _ThumbnailCache()
+        self.thumb_session = _build_thumb_session()
         super().__init__(server_address, EngineRequestHandler)
 
 
@@ -213,12 +308,25 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
             self._send_bytes(HTTPStatus.OK, cached[0], cached[1], cache_control="public, max-age=3600")
             return
 
-        req = urllib.request.Request(
-            target_url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Aether/0.2"},
-        )
+        thumb_session = getattr(self.server, "thumb_session", None)
         try:
-            with urllib.request.urlopen(req, timeout=8.0, context=_SSL_CONTEXT) as resp:
+            if thumb_session is not None:
+                resp = thumb_session.get(target_url, timeout=6.0)
+                resp.raise_for_status()
+                data = resp.content
+                if len(data) > 5 * 1024 * 1024:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "thumbnail_too_large"})
+                    return
+                ctype = resp.headers.get("Content-Type") or "image/jpeg"
+                cache.put(target_url, ctype, data)
+                self._send_bytes(HTTPStatus.OK, ctype, data, cache_control="public, max-age=3600")
+                return
+
+            req = urllib.request.Request(
+                target_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Aether/0.2"},
+            )
+            with urllib.request.urlopen(req, timeout=6.0, context=_SSL_CONTEXT) as resp:
                 data = resp.read(5 * 1024 * 1024 + 1)
                 if len(data) > 5 * 1024 * 1024:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "thumbnail_too_large"})
@@ -350,6 +458,30 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "album_failed", "message": str(exc)})
             return
 
+        if path == "/remote/explore":
+            try:
+                data = provider.get_explore_discovery()
+                self._send_json(HTTPStatus.OK, {"ok": True, **data})
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "explore_failed", "message": str(exc)})
+            return
+
+        if path == "/remote/mood-playlists":
+            qs = parse_qs(parsed.query)
+            mood_params = (qs.get("params") or [""])[0]
+            mood_title = (qs.get("title") or [""])[0]
+            limit_raw = (qs.get("limit") or ["12"])[0]
+            try:
+                limit = int(limit_raw)
+            except ValueError:
+                limit = 12
+            try:
+                data = provider.get_mood_playlists(params=mood_params, title=mood_title, limit=limit)
+                self._send_json(HTTPStatus.OK, {"ok": True, **data})
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "mood_playlists_failed", "message": str(exc)})
+            return
+
         if path == "/remote/playlist":
             qs = parse_qs(parsed.query)
             playlist_id = (qs.get("playlistId") or [""])[0]
@@ -475,6 +607,8 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
             target_dir = str(body.get("targetDir") or "")
             title = str(body.get("title") or "")
             artist = str(body.get("artist") or "")
+            raw_pause = body.get("pauseSec", 5)
+            pause_sec = int(raw_pause) if isinstance(raw_pause, (int, float)) else 5
             if not target_dir:
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
@@ -487,6 +621,7 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
                     target_dir=target_dir,
                     title=title,
                     artist=artist,
+                    pause_sec=pause_sec,
                 )
                 self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "job": job.to_dict()})
             except ValueError as exc:

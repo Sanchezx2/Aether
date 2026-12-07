@@ -72,7 +72,7 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
     if (method == "app.info") {
         JsonObject info;
         info["name"] = "Aether";
-        info["version"] = "0.1.0-phase1";
+        info["version"] = "1.1.0";
         info["phase"] = 1;
         info["mediaBaseUrl"] = media_base_url_;
         info["sessionToken"] = session_token_;
@@ -82,6 +82,7 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         info["launchAtStartup"] = is_run_at_startup_enabled();
         JsonObject win_info;
         win_info["maximized"] = window_cbs_.is_maximized ? window_cbs_.is_maximized() : false;
+        win_info["miniMode"] = window_cbs_.is_mini_mode ? window_cbs_.is_mini_mode() : false;
         info["window"] = JsonValue(std::move(win_info));
         return make_ok(JsonValue(std::move(info)));
     }
@@ -225,6 +226,35 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         JsonObject res;
         res["deleted"] = true;
         res["id"] = id;
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "favorites.list") {
+        JsonObject res;
+        res["favorites"] = JsonValue(config_.list_favorites());
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "favorites.toggle") {
+        auto it = params.find("item");
+        if (it == params.end() || !it->second.is_object()) {
+            return make_error("invalid_params", "Falta el objeto 'item' de la pista.");
+        }
+        bool liked = false;
+        JsonArray next = config_.toggle_favorite(it->second, liked);
+        JsonObject res;
+        res["liked"] = liked;
+        res["favorites"] = JsonValue(std::move(next));
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "favorites.remove") {
+        std::string key;
+        if (auto it = params.find("key"); it != params.end() && it->second.is_string()) {
+            key = it->second.as_string();
+        }
+        JsonObject res;
+        res["favorites"] = JsonValue(config_.remove_favorite(key));
         return make_ok(JsonValue(std::move(res)));
     }
 
@@ -414,6 +444,53 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         return make_ok(std::move(*parsed));
     }
 
+    if (method == "remote.explore") {
+        int status = 0;
+        std::string resp;
+        if (!engine_.proxy_json("GET", "/remote/explore", "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_explore_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de exploración.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
+    if (method == "remote.moodPlaylists") {
+        std::string cat_params;
+        std::string cat_title;
+        int64_t limit = 12;
+        if (auto it = params.find("params"); it != params.end() && it->second.is_string()) {
+            cat_params = it->second.as_string();
+        }
+        if (auto it = params.find("title"); it != params.end() && it->second.is_string()) {
+            cat_title = it->second.as_string();
+        }
+        if (auto it = params.find("limit"); it != params.end() && it->second.is_number()) {
+            limit = it->second.as_int(12);
+        }
+        int status = 0;
+        std::string resp;
+        std::string path = "/remote/mood-playlists?params=" + url_encode(cat_params) +
+                           "&title=" + url_encode(cat_title) +
+                           "&limit=" + std::to_string(limit);
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
+            return make_error("engine_unavailable", "El motor Python aún no está listo.");
+        }
+        if (status < 200 || status >= 300) {
+            return make_error("remote_mood_playlists_failed", extract_engine_error(resp, status));
+        }
+        auto parsed = JsonValue::parse(resp);
+        if (!parsed) {
+            return make_error("bad_engine_response", "Respuesta inválida de playlists de género.");
+        }
+        return make_ok(std::move(*parsed));
+    }
+
     if (method == "remote.playlist") {
         std::string playlist_id;
         std::string query;
@@ -544,6 +621,7 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         JsonObject req_obj;
         req_obj["videoId"] = video_id;
         req_obj["targetDir"] = target_dir;
+        req_obj["pauseSec"] = config_.get_config().download_pause_sec;
         if (auto it = params.find("title"); it != params.end() && it->second.is_string()) {
             req_obj["title"] = it->second.as_string();
         }
@@ -613,6 +691,32 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
     if (method == "window.drag") {
         if (window_cbs_.begin_drag) window_cbs_.begin_drag();
         return make_ok(JsonValue(JsonObject{{"ok", true}}));
+    }
+
+    if (method == "window.setMiniMode") {
+        bool enabled = false;
+        if (auto it = params.find("enabled"); it != params.end() && it->second.is_bool()) {
+            enabled = it->second.as_bool(false);
+        } else if (window_cbs_.is_mini_mode) {
+            enabled = !window_cbs_.is_mini_mode();
+        }
+        bool mini_now = window_cbs_.set_mini_mode ? window_cbs_.set_mini_mode(enabled) : false;
+        bool max_now = window_cbs_.is_maximized ? window_cbs_.is_maximized() : false;
+        JsonObject res;
+        res["miniMode"] = mini_now;
+        res["maximized"] = max_now;
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "window.setMiniExpanded") {
+        bool expanded = false;
+        if (auto it = params.find("expanded"); it != params.end() && it->second.is_bool()) {
+            expanded = it->second.as_bool(false);
+        }
+        bool expanded_now = window_cbs_.set_mini_expanded ? window_cbs_.set_mini_expanded(expanded) : false;
+        JsonObject res;
+        res["miniExpanded"] = expanded_now;
+        return make_ok(JsonValue(std::move(res)));
     }
 
     if (method == "system.getStartup") {

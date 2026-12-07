@@ -102,6 +102,96 @@ std::vector<std::string> normalize_recent_artists(const JsonArray& raw) {
     return out;
 }
 
+JsonArray normalize_followed_artists(const JsonArray& raw) {
+    JsonArray out;
+    std::vector<std::string> seen_keys;
+    out.reserve(16);
+    seen_keys.reserve(16);
+    for (const auto& entry : raw) {
+        if (!entry.is_object()) {
+            continue;
+        }
+        const auto* name_v = entry.get("name");
+        if (!name_v || !name_v->is_string()) {
+            continue;
+        }
+        std::string name = trim_ascii(name_v->as_string());
+        if (name.empty() || name.size() > 80) {
+            continue;
+        }
+        std::string browse_id;
+        if (const auto* bid_v = entry.get("browseId"); bid_v && bid_v->is_string()) {
+            browse_id = trim_ascii(bid_v->as_string());
+        }
+        std::string thumb_url;
+        if (const auto* th_v = entry.get("thumbnailUrl"); th_v && th_v->is_string()) {
+            thumb_url = trim_ascii(th_v->as_string());
+        }
+        std::string dedup_key = !browse_id.empty()
+                                    ? ("id:" + ascii_lower(browse_id))
+                                    : ("name:" + ascii_lower(name));
+        if (std::find(seen_keys.begin(), seen_keys.end(), dedup_key) != seen_keys.end()) {
+            continue;
+        }
+        seen_keys.push_back(std::move(dedup_key));
+
+        JsonObject item;
+        item["name"] = name;
+        if (!browse_id.empty()) {
+            item["browseId"] = browse_id;
+        }
+        if (!thumb_url.empty()) {
+            item["thumbnailUrl"] = thumb_url;
+        }
+        out.emplace_back(std::move(item));
+        if (out.size() >= 32) {
+            break;
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> normalize_string_set(const JsonArray& raw, size_t max_items = 128) {
+    std::vector<std::string> out;
+    out.reserve(std::min<size_t>(raw.size(), max_items));
+    for (const auto& entry : raw) {
+        if (!entry.is_string()) {
+            continue;
+        }
+        std::string cleaned = ascii_lower(trim_ascii(entry.as_string()));
+        if (cleaned.empty() || cleaned.size() > 80) {
+            continue;
+        }
+        if (std::find(out.begin(), out.end(), cleaned) != out.end()) {
+            continue;
+        }
+        out.push_back(std::move(cleaned));
+        if (out.size() >= max_items) {
+            break;
+        }
+    }
+    return out;
+}
+
+std::string favorite_item_key(const JsonValue& item) {
+    if (!item.is_object()) {
+        return {};
+    }
+    bool is_remote = false;
+    if (const auto* r = item.get("isRemote"); r && r->is_bool()) {
+        is_remote = r->as_bool(false);
+    }
+    if (is_remote) {
+        if (const auto* vid = item.get("videoId"); vid && vid->is_string() && !vid->as_string().empty()) {
+            return "yt:" + vid->as_string();
+        }
+    }
+    if (const auto* id = item.get("id"); id && id->is_string() && !id->as_string().empty()) {
+        return (is_remote ? "yt:" : "loc:") + id->as_string();
+    }
+    return {};
+}
+
 }  // namespace
 
 JsonValue AppConfig::to_json() const {
@@ -113,12 +203,30 @@ JsonValue AppConfig::to_json() const {
     obj["repeatMode"] = repeat_mode;
     obj["autoUpdateYtDlp"] = auto_update_ytdlp;
     obj["updateTimeoutSec"] = update_timeout_sec;
+    obj["theme"] = theme;
+    obj["downloadPauseSec"] = download_pause_sec;
     JsonArray recent;
     recent.reserve(recent_artists.size());
     for (const auto& artist : recent_artists) {
         recent.emplace_back(artist);
     }
     obj["recentArtists"] = JsonValue(std::move(recent));
+    obj["followedArtists"] = JsonValue(followed_artists);
+
+    JsonArray d_artists;
+    d_artists.reserve(dismissed_artists.size());
+    for (const auto& a : dismissed_artists) {
+        d_artists.emplace_back(a);
+    }
+    obj["dismissedArtists"] = JsonValue(std::move(d_artists));
+
+    JsonArray d_cards;
+    d_cards.reserve(dismissed_cards.size());
+    for (const auto& c : dismissed_cards) {
+        d_cards.emplace_back(c);
+    }
+    obj["dismissedCards"] = JsonValue(std::move(d_cards));
+
     return JsonValue(std::move(obj));
 }
 
@@ -148,8 +256,27 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
     if (const auto* v = json.get("updateTimeoutSec"); v && v->is_number()) {
         cfg.update_timeout_sec = static_cast<int>(std::clamp(v->as_int(defaults.update_timeout_sec), int64_t{1}, int64_t{30}));
     }
+    if (const auto* v = json.get("theme"); v && v->is_string()) {
+        auto t = trim_ascii(v->as_string());
+        if (t == "aether-violet" || t == "midnight-blue" || t == "emerald-noir" ||
+            t == "crimson-dusk" || t == "obsidian-mono") {
+            cfg.theme = std::move(t);
+        }
+    }
+    if (const auto* v = json.get("downloadPauseSec"); v && v->is_number()) {
+        cfg.download_pause_sec = static_cast<int>(std::clamp(v->as_int(defaults.download_pause_sec), int64_t{0}, int64_t{30}));
+    }
     if (const auto* v = json.get("recentArtists"); v && v->is_array()) {
         cfg.recent_artists = normalize_recent_artists(*v->as_array());
+    }
+    if (const auto* v = json.get("followedArtists"); v && v->is_array()) {
+        cfg.followed_artists = normalize_followed_artists(*v->as_array());
+    }
+    if (const auto* v = json.get("dismissedArtists"); v && v->is_array()) {
+        cfg.dismissed_artists = normalize_string_set(*v->as_array(), 128);
+    }
+    if (const auto* v = json.get("dismissedCards"); v && v->is_array()) {
+        cfg.dismissed_cards = normalize_string_set(*v->as_array(), 128);
     }
     return cfg;
 }
@@ -159,6 +286,7 @@ JsonValue Playlist::to_json() const {
     obj["id"] = id;
     obj["name"] = name;
     obj["description"] = description;
+    obj["coverImage"] = cover_image;
     JsonArray ids;
     ids.reserve(track_ids.size());
     for (const auto& tid : track_ids) {
@@ -185,6 +313,12 @@ std::optional<Playlist> Playlist::from_json(const JsonValue& json) {
     pl.name = name_v->as_string();
     if (const auto* desc_v = json.get("description"); desc_v && desc_v->is_string()) {
         pl.description = desc_v->as_string();
+    }
+    if (const auto* cov_v = json.get("coverImage"); cov_v && cov_v->is_string()) {
+        const auto& cov = cov_v->as_string();
+        if (cov.size() <= 262144) {
+            pl.cover_image = cov;
+        }
     }
     if (const auto* tids_v = json.get("trackIds"); tids_v && tids_v->as_array()) {
         for (const auto& item : *tids_v->as_array()) {
@@ -259,6 +393,27 @@ void ConfigStore::load() {
     } else {
         save_playlists_locked();
     }
+
+    favorites_.clear();
+    if (auto raw_fav = read_text_file(paths_.favorites_file)) {
+        if (auto parsed_fav = JsonValue::parse(*raw_fav)) {
+            const JsonArray* arr = nullptr;
+            if (parsed_fav->is_array()) {
+                arr = parsed_fav->as_array();
+            } else if (const auto* f_field = parsed_fav->get("favorites"); f_field && f_field->is_array()) {
+                arr = f_field->as_array();
+            }
+            if (arr) {
+                for (const auto& entry : *arr) {
+                    if (entry.is_object() && !favorite_item_key(entry).empty()) {
+                        favorites_.push_back(entry);
+                    }
+                }
+            }
+        }
+    } else {
+        save_favorites_locked();
+    }
 }
 
 AppConfig ConfigStore::get_config() const {
@@ -315,6 +470,12 @@ std::optional<Playlist> ConfigStore::update_playlist(const std::string& id, cons
         if (auto it = patch.find("description"); it != patch.end() && it->second.is_string()) {
             pl.description = it->second.as_string();
         }
+        if (auto it = patch.find("coverImage"); it != patch.end() && it->second.is_string()) {
+            const auto& cov = it->second.as_string();
+            if (cov.size() <= 262144) {
+                pl.cover_image = cov;
+            }
+        }
         if (auto it = patch.find("trackIds"); it != patch.end() && it->second.is_array()) {
             pl.track_ids.clear();
             for (const auto& item : *it->second.as_array()) {
@@ -351,6 +512,47 @@ bool ConfigStore::delete_playlist(const std::string& id) {
     return true;
 }
 
+JsonArray ConfigStore::list_favorites() const {
+    std::lock_guard lock(mutex_);
+    return favorites_;
+}
+
+JsonArray ConfigStore::toggle_favorite(const JsonValue& item, bool& liked_out) {
+    std::lock_guard lock(mutex_);
+    const std::string key = favorite_item_key(item);
+    if (key.empty()) {
+        liked_out = false;
+        return favorites_;
+    }
+    auto it = std::find_if(favorites_.begin(), favorites_.end(), [&](const JsonValue& existing) {
+        return favorite_item_key(existing) == key;
+    });
+    if (it != favorites_.end()) {
+        favorites_.erase(it);
+        liked_out = false;
+    } else {
+        favorites_.insert(favorites_.begin(), item);
+        liked_out = true;
+    }
+    save_favorites_locked();
+    return favorites_;
+}
+
+JsonArray ConfigStore::remove_favorite(const std::string& key) {
+    std::lock_guard lock(mutex_);
+    if (key.empty()) {
+        return favorites_;
+    }
+    auto it = std::remove_if(favorites_.begin(), favorites_.end(), [&](const JsonValue& existing) {
+        return favorite_item_key(existing) == key;
+    });
+    if (it != favorites_.end()) {
+        favorites_.erase(it, favorites_.end());
+        save_favorites_locked();
+    }
+    return favorites_;
+}
+
 bool ConfigStore::save_config_locked() const {
     return write_text_file_atomic(paths_.config_file, config_.to_json().dump(true));
 }
@@ -365,6 +567,13 @@ bool ConfigStore::save_playlists_locked() const {
     root["version"] = 1;
     root["playlists"] = JsonValue(std::move(arr));
     return write_text_file_atomic(paths_.playlists_file, JsonValue(std::move(root)).dump(true));
+}
+
+bool ConfigStore::save_favorites_locked() const {
+    JsonObject root;
+    root["version"] = 1;
+    root["favorites"] = JsonValue(favorites_);
+    return write_text_file_atomic(paths_.favorites_file, JsonValue(std::move(root)).dump(true));
 }
 
 }  // namespace aether

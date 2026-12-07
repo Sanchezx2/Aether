@@ -34,6 +34,10 @@ public:
     void close_window();
     void begin_drag();
     bool is_maximized() const;
+    bool set_mini_mode(bool enabled);
+    bool is_mini_mode() const { return mini_mode_; }
+    bool set_mini_expanded(bool expanded);
+    bool is_mini_expanded() const { return mini_expanded_; }
 
 private:
     AppPaths paths_;
@@ -52,6 +56,10 @@ private:
     std::atomic<bool> webview_ready_{false};
     std::shared_ptr<std::atomic<bool>> alive_flag_{std::make_shared<std::atomic<bool>>(true)};
     bool last_maximized_{false};
+    bool mini_mode_{false};
+    bool mini_expanded_{false};
+    bool pre_mini_maximized_{false};
+    int pre_mini_rect_[4]{100, 100, 1380, 920};
 
     bool init_webview2();
     void resize_webview();

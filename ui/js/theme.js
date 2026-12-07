@@ -18,18 +18,77 @@ export function getTrackCoverUrl(track) {
   return buildThumbUrl(track.thumbnailUrl);
 }
 
-function setAmbientCss(baseColor, haloColor, c1, c2, coverUrl = "") {
+const DYNAMIC_CSS_PROPS = [
+  "--ambient-base",
+  "--ambient-halo",
+  "--ambient-c1",
+  "--ambient-c2",
+  "--ambient-opacity",
+  "--accent",
+  "--accent-hover",
+  "--accent-soft",
+  "--accent-glow",
+  "--surface-1",
+  "--surface-2",
+  "--surface-3",
+  "--bg-hover",
+  "--bg-active",
+  "--border-subtle",
+  "--border-strong",
+  "--capsule-bg",
+  "--cover-accent",
+  "--cover-accent-fg",
+  "--cover-surface",
+  "--cover-border",
+  "--cover-soft",
+  "--cover-glow",
+];
+
+function setAmbientCss(pal, coverUrl = "") {
   const root = document.documentElement.style;
-  root.setProperty("--ambient-base", baseColor);
-  root.setProperty("--ambient-halo", haloColor);
-  root.setProperty("--ambient-c1", c1);
-  root.setProperty("--ambient-c2", c2);
-  root.setProperty("--ambient-opacity", coverUrl ? "0.86" : "0");
+  if (!pal) {
+    for (const prop of DYNAMIC_CSS_PROPS) {
+      root.removeProperty(prop);
+    }
+  } else {
+    root.setProperty("--ambient-base", pal.base);
+    root.setProperty("--ambient-halo", pal.halo);
+    root.setProperty("--ambient-c1", pal.c1);
+    root.setProperty("--ambient-c2", pal.c2);
+    root.setProperty("--ambient-opacity", coverUrl ? "0.86" : "0");
+    if (pal.accent) root.setProperty("--accent", pal.accent);
+    if (pal.accentHover) root.setProperty("--accent-hover", pal.accentHover);
+    if (pal.accentSoft) root.setProperty("--accent-soft", pal.accentSoft);
+    if (pal.accentGlow) root.setProperty("--accent-glow", pal.accentGlow);
+    if (pal.surface1) root.setProperty("--surface-1", pal.surface1);
+    if (pal.surface2) {
+      root.setProperty("--surface-2", pal.surface2);
+      root.setProperty("--bg-hover", pal.surface2);
+    }
+    if (pal.surface3) {
+      root.setProperty("--surface-3", pal.surface3);
+      root.setProperty("--bg-active", pal.surface3);
+    }
+    if (pal.borderSubtle) root.setProperty("--border-subtle", pal.borderSubtle);
+    if (pal.borderStrong) root.setProperty("--border-strong", pal.borderStrong);
+    if (pal.coverSurface) root.setProperty("--capsule-bg", pal.coverSurface);
+    if (pal.coverAccent) root.setProperty("--cover-accent", pal.coverAccent);
+    if (pal.coverAccentFg) root.setProperty("--cover-accent-fg", pal.coverAccentFg);
+    if (pal.coverSurface) root.setProperty("--cover-surface", pal.coverSurface);
+    if (pal.coverBorder) root.setProperty("--cover-border", pal.coverBorder);
+    if (pal.coverSoft) root.setProperty("--cover-soft", pal.coverSoft);
+    if (pal.coverGlow) root.setProperty("--cover-glow", pal.coverGlow);
+  }
 
   const coverEl = document.getElementById("ambient-cover");
   if (coverEl) {
     coverEl.style.backgroundImage = coverUrl ? `url("${coverUrl}")` : "none";
   }
+}
+
+export function clearDynamicSongTheme() {
+  activeRequestId += 1;
+  setAmbientCss(null, "");
 }
 
 function rgbToHsl(r, g, b) {
@@ -49,15 +108,9 @@ function rgbToHsl(r, g, b) {
   return [h * 60, s, l];
 }
 
-function harmonizeRgb(r, g, b, targetLightness, alpha) {
+function harmonizeRgb(r, g, b, targetLightness, alpha, maxSat = 0.68, minSat = 0.24) {
   let [h, s] = rgbToHsl(r, g, b);
-  // Tame garish aqua/mint/cyan hues so they blend harmoniously with Aether's purple identity
-  if (h >= 130 && h <= 198) {
-    s = Math.min(s, 0.30);
-    h = h < 164 ? h - 18 : h + 38;
-  } else {
-    s = Math.max(0.18, Math.min(0.56, s));
-  }
+  s = Math.max(minSat, Math.min(maxSat, s));
   const lPct = Math.round(targetLightness * 100);
   const sPct = Math.round(s * 100);
   const hue = Math.round(((h % 360) + 360) % 360);
@@ -73,14 +126,29 @@ function hashPalette(seedText) {
     h ^= seedText.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  // Keep fallback hues within refined twilight indigo, violet, plum, and slate (232..308 deg)
   const hue1 = 232 + (Math.abs(h) % 76);
   const hue2 = 225 + ((hue1 + 34) % 80);
+  const accent = `hsl(${hue1}, 76%, 72%)`;
   return {
     base: `hsl(${hue1}, 30%, 11%)`,
     halo: `hsla(${hue1}, 56%, 52%, 0.34)`,
     c1: `hsla(${hue1}, 50%, 48%, 0.28)`,
     c2: `hsla(${hue2}, 46%, 44%, 0.24)`,
+    accent,
+    accentHover: `hsl(${hue1}, 80%, 80%)`,
+    accentSoft: `hsla(${hue1}, 65%, 64%, 0.20)`,
+    accentGlow: `hsla(${hue1}, 72%, 62%, 0.40)`,
+    surface1: `hsla(${hue1}, 42%, 64%, 0.08)`,
+    surface2: `hsla(${hue1}, 42%, 64%, 0.14)`,
+    surface3: `hsla(${hue1}, 46%, 64%, 0.22)`,
+    borderSubtle: `hsla(${hue1}, 48%, 74%, 0.14)`,
+    borderStrong: `hsla(${hue1}, 54%, 74%, 0.28)`,
+    coverAccent: accent,
+    coverAccentFg: "#090b12",
+    coverSurface: `hsla(${hue1}, 34%, 13%, 0.86)`,
+    coverBorder: `hsla(${hue1}, 70%, 72%, 0.34)`,
+    coverSoft: `hsla(${hue1}, 65%, 64%, 0.20)`,
+    coverGlow: `hsla(${hue1}, 72%, 62%, 0.40)`,
   };
 }
 
@@ -131,12 +199,28 @@ function extractDominantPalette(img) {
 
   const [r1, g1, b1] = avgRgb(sorted[0]);
   const [r2, g2, b2] = sorted.length > 1 ? avgRgb(sorted[1]) : [r1, g1, b1];
+  const accent = harmonizeRgb(r1, g1, b1, 0.72, 1, 0.72, 0.26);
 
   return {
-    base: harmonizeRgb(r1, g1, b1, 0.11, 1),
-    halo: harmonizeRgb(r1, g1, b1, 0.46, 0.42),
-    c1: harmonizeRgb(r1, g1, b1, 0.42, 0.34),
-    c2: harmonizeRgb(r2, g2, b2, 0.40, 0.28),
+    base: harmonizeRgb(r1, g1, b1, 0.11, 1, 0.48, 0.16),
+    halo: harmonizeRgb(r1, g1, b1, 0.46, 0.40, 0.64, 0.20),
+    c1: harmonizeRgb(r1, g1, b1, 0.42, 0.32, 0.60, 0.18),
+    c2: harmonizeRgb(r2, g2, b2, 0.40, 0.28, 0.58, 0.18),
+    accent,
+    accentHover: harmonizeRgb(r1, g1, b1, 0.81, 1, 0.74, 0.26),
+    accentSoft: harmonizeRgb(r1, g1, b1, 0.66, 0.19, 0.64, 0.22),
+    accentGlow: harmonizeRgb(r1, g1, b1, 0.62, 0.38, 0.68, 0.24),
+    surface1: harmonizeRgb(r1, g1, b1, 0.64, 0.08, 0.44, 0.16),
+    surface2: harmonizeRgb(r1, g1, b1, 0.64, 0.14, 0.44, 0.16),
+    surface3: harmonizeRgb(r1, g1, b1, 0.64, 0.22, 0.46, 0.18),
+    borderSubtle: harmonizeRgb(r1, g1, b1, 0.74, 0.14, 0.46, 0.16),
+    borderStrong: harmonizeRgb(r1, g1, b1, 0.74, 0.28, 0.52, 0.18),
+    coverAccent: accent,
+    coverAccentFg: "#090b12",
+    coverSurface: harmonizeRgb(r1, g1, b1, 0.13, 0.84, 0.38, 0.14),
+    coverBorder: harmonizeRgb(r1, g1, b1, 0.68, 0.34, 0.58, 0.18),
+    coverSoft: harmonizeRgb(r1, g1, b1, 0.64, 0.20, 0.60, 0.20),
+    coverGlow: harmonizeRgb(r1, g1, b1, 0.64, 0.40, 0.66, 0.22),
   };
 }
 
@@ -146,7 +230,7 @@ export function applyTrackBackdrop(track) {
 
   if (!track) {
     if (artEl) artEl.innerHTML = DEFAULT_DISC_SVG;
-    setAmbientCss(DEFAULT_BASE, DEFAULT_HALO, DEFAULT_C1, DEFAULT_C2, "");
+    setAmbientCss(null, "");
     return;
   }
 
@@ -154,7 +238,7 @@ export function applyTrackBackdrop(track) {
   if (!proxiedThumb) {
     if (artEl) artEl.innerHTML = DEFAULT_DISC_SVG;
     const pal = hashPalette(`${track.artist || ""}|${track.album || ""}|${track.title || ""}`);
-    setAmbientCss(pal.base, pal.halo, pal.c1, pal.c2, "");
+    setAmbientCss(pal, "");
     return;
   }
 
@@ -176,16 +260,16 @@ export function applyTrackBackdrop(track) {
     if (reqId !== activeRequestId) return;
     try {
       const pal = extractDominantPalette(probe) || hashPalette(`${track.artist || ""}|${track.title || ""}`);
-      setAmbientCss(pal.base, pal.halo, pal.c1, pal.c2, proxiedThumb);
+      setAmbientCss(pal, proxiedThumb);
     } catch {
       const pal = hashPalette(`${track.artist || ""}|${track.title || ""}`);
-      setAmbientCss(pal.base, pal.halo, pal.c1, pal.c2, proxiedThumb);
+      setAmbientCss(pal, proxiedThumb);
     }
   };
   probe.onerror = () => {
     if (reqId !== activeRequestId) return;
     const pal = hashPalette(`${track.artist || ""}|${track.title || ""}`);
-    setAmbientCss(pal.base, pal.halo, pal.c1, pal.c2, "");
+    setAmbientCss(pal, "");
   };
   probe.src = proxiedThumb;
 }

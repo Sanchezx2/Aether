@@ -7,7 +7,9 @@ import re
 import subprocess
 import threading
 import time
+import unicodedata
 import uuid
+from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -21,6 +23,12 @@ _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 _PROGRESS_RE = re.compile(
     r"\[download\]\s+(\d+(?:\.\d+)?)%(?:.*?at\s+([^\s]+))?(?:.*?ETA\s+([^\s]+))?"
 )
+_CLEAN_VERSION_RE = re.compile(
+    r"(?:[\(\[\-]\s*(?:clean|edited|censored|radio\s*edit)\s*[\)\]]?"
+    r"|\b(?:clean\s+(?:version|edit|radio|mix|ver\.?)|edited\s+version|radio\s+edit|"
+    r"censored(?:\s+version)?|version\s+(?:limpia|censurada)|edicion\s+limpia|sin\s+groserias)\b)"
+)
+_STRIP_BRACKETS_RE = re.compile(r"\s*[\(\[].*?[\)\]]")
 _ALLOWED_THUMB_DOMAINS = (
     "googleusercontent.com",
     "ggpht.com",
@@ -70,7 +78,7 @@ def _upgrade_thumbnail_url(url: str | None) -> str | None:
     elif cleaned.startswith("http://"):
         cleaned = "https://" + cleaned[7:]
     if "googleusercontent.com" in cleaned or "ggpht.com" in cleaned:
-        return re.sub(r"=w\d+-h\d+", "=w544-h544", cleaned)
+        return re.sub(r"=w\d+-h\d+", "=w360-h360", cleaned)
     return cleaned
 
 
@@ -101,6 +109,156 @@ def _default_disk_cache_path() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
     base = Path(local_app_data) / "Aether" if local_app_data else (Path.home() / ".aether")
     return base / "remote-cache.json"
+
+
+def _strip_accents_lower(text: str) -> str:
+    norm = unicodedata.normalize("NFD", text or "")
+    return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn").lower().strip()
+
+
+_EXCLUDED_EXPLORE_TERMS = (
+    "sleep",
+    "dormir",
+    "commute",
+    "trayecto",
+    "podcast",
+    "podcasts",
+    "kids",
+    "ninos",
+    "niños",
+    "family",
+    "familia",
+    "audiobook",
+    "audiobooks",
+    "audio books",
+    "audiolibro",
+    "hanukkah",
+    "christmas",
+    "navidad",
+    "ramadan",
+    "diwali",
+    "autumn",
+    "winter",
+    "summer",
+    "spring",
+    "pride",
+    "kwanzaa",
+    "black history",
+)
+
+_EXPLORE_MOOD_PRIORITY = {
+    "chill": 0,
+    "relajado": 0,
+    "energize": 1,
+    "energia": 1,
+    "feel good": 2,
+    "buen rollo": 2,
+    "focus": 3,
+    "concentracion": 3,
+    "workout": 4,
+    "entrenamiento": 4,
+    "party": 5,
+    "fiesta": 5,
+    "romance": 6,
+    "sad": 7,
+    "melancolia": 7,
+    "gaming": 8,
+}
+
+_EXPLORE_GENRE_PRIORITY = {
+    "pop": 0,
+    "rock": 1,
+    "hip-hop": 2,
+    "hip hop": 2,
+    "latin": 3,
+    "latino": 3,
+    "dance & electronic": 4,
+    "electronic": 4,
+    "electronica": 4,
+    "indie & alternative": 5,
+    "indie": 5,
+    "r&b & soul": 6,
+    "r&b": 6,
+    "jazz": 7,
+    "classical": 8,
+    "clasica": 8,
+    "metal": 9,
+    "folk & acoustic": 10,
+    "blues": 11,
+    "decades": 12,
+    "reggae": 13,
+    "soundtracks & musicals": 14,
+}
+
+_EXPLORE_LABEL_ES = {
+    "chill": "Relajado",
+    "energize": "Energía",
+    "feel good": "Buen rollo",
+    "focus": "Concentración",
+    "workout": "Entrenamiento",
+    "party": "Fiesta",
+    "romance": "Romance",
+    "sad": "Melancolía",
+    "gaming": "Gaming",
+    "pop": "Pop",
+    "rock": "Rock",
+    "hip-hop": "Hip-Hop",
+    "hip hop": "Hip-Hop",
+    "latin": "Latino",
+    "dance & electronic": "Electrónica",
+    "electronic": "Electrónica",
+    "indie & alternative": "Indie y Alternativo",
+    "r&b & soul": "R&B y Soul",
+    "jazz": "Jazz",
+    "classical": "Clásica",
+    "metal": "Metal",
+    "folk & acoustic": "Folk y Acústico",
+    "blues": "Blues",
+    "decades": "Décadas",
+    "reggae": "Reggae",
+    "soundtracks & musicals": "Bandas Sonoras",
+}
+
+
+def _is_excluded_explore_category(title: str) -> bool:
+    norm = _strip_accents_lower(title)
+    if not norm:
+        return True
+    return any(term in norm for term in _EXCLUDED_EXPLORE_TERMS)
+
+
+def _is_clean_or_censored_track(title: str, album: str = "") -> bool:
+    for part in (title, album):
+        s = _strip_accents_lower(part)
+        if s and _CLEAN_VERSION_RE.search(s):
+            return True
+    return False
+
+
+def _dedupe_tracks_prefer_explicit(tracks: list[Any]) -> list[Any]:
+    if not tracks:
+        return []
+    filtered = [t for t in tracks if not _is_clean_or_censored_track(t.title, t.album)]
+    pool = filtered if filtered else list(tracks)
+
+    deduped: list[Any] = []
+    index_by_key: dict[tuple[str, str], int] = {}
+    seen_vids: set[str] = set()
+    for tr in pool:
+        if tr.video_id in seen_vids:
+            continue
+        seen_vids.add(tr.video_id)
+        base_title = _strip_accents_lower(_STRIP_BRACKETS_RE.sub("", tr.title))
+        base_artist = _strip_accents_lower(tr.artist).split(",")[0].strip()
+        key = (base_title, base_artist)
+        if base_title and key in index_by_key:
+            prev_idx = index_by_key[key]
+            if tr.is_explicit and not deduped[prev_idx].is_explicit:
+                deduped[prev_idx] = tr
+            continue
+        index_by_key[key] = len(deduped)
+        deduped.append(tr)
+    return deduped
 
 
 def _parse_duration_seconds(raw: Any) -> int:
@@ -141,6 +299,7 @@ class RemoteTrack:
     thumbnail_url: str | None = None
     source: str = "ytmusic"
     is_remote: bool = True
+    is_explicit: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -153,6 +312,7 @@ class RemoteTrack:
             "thumbnailUrl": self.thumbnail_url,
             "source": self.source,
             "isRemote": self.is_remote,
+            "isExplicit": self.is_explicit,
         }
 
 
@@ -228,6 +388,7 @@ class HybridRemoteProvider:
     PROFILE_TTL_SEC = 30 * 60
     ALBUM_TTL_SEC = 30 * 60
     RECOMMENDATIONS_TTL_SEC = 6 * 60 * 60
+    EXPLORE_TTL_SEC = 12 * 60 * 60
     DISK_CACHE_TTL_SEC = 24 * 60 * 60
 
     _NOISY_EXPANSION_WORDS = (
@@ -272,11 +433,18 @@ class HybridRemoteProvider:
         self._artist_profile_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._album_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._recommendations_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._explore_cache: tuple[float, dict[str, Any]] | None = None
+        self._mood_playlists_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._disk_cache_path = _default_disk_cache_path()
         self._jobs_lock = threading.Lock()
         self._jobs: dict[str, DownloadJob] = {}
+        self._dl_queue: deque[tuple[str, str, int]] = deque()
+        self._dl_cond = threading.Condition()
+        self._dl_worker_started = False
+        self._last_dl_finished_mono = 0.0
         self._ytmusic_cls: Any = None
         self._has_ytmusicapi = False
+        self._thread_local = threading.local()
         try:
             from ytmusicapi import YTMusic  # type: ignore
 
@@ -285,6 +453,13 @@ class HybridRemoteProvider:
         except Exception:
             self._has_ytmusicapi = False
         self._load_disk_cache()
+
+    def _get_ytmusic(self) -> Any:
+        ytm = getattr(self._thread_local, "ytm", None)
+        if ytm is None and self._ytmusic_cls is not None:
+            ytm = self._ytmusic_cls()
+            self._thread_local.ytm = ytm
+        return ytm
 
     def _load_disk_cache(self) -> None:
         try:
@@ -313,6 +488,44 @@ class HybridRemoteProvider:
                             item = dict(entry)
                             item["thumbnailUrl"] = norm
                             self._recommendations_cache[key] = (now_mono, item)
+                explore_raw = raw.get("explore")
+                if (
+                    isinstance(explore_raw, dict)
+                    and explore_raw.get("version") == 2
+                    and (explore_raw.get("moods") or explore_raw.get("genres"))
+                ):
+                    def _clean_cached_cats(raw_list: Any) -> list[dict[str, Any]]:
+                        cleaned: list[dict[str, Any]] = []
+                        if not isinstance(raw_list, list):
+                            return cleaned
+                        for it in raw_list:
+                            if not isinstance(it, dict):
+                                continue
+                            t = str(it.get("title") or "").strip()
+                            p = str(it.get("params") or "").strip()
+                            sq = str(it.get("searchQuery") or t).strip()
+                            if not t or not p or _is_excluded_explore_category(sq) or _is_excluded_explore_category(t):
+                                continue
+                            thumb = _upgrade_thumbnail_url(it.get("thumbnailUrl"))
+                            cleaned.append({"title": t, "params": p, "searchQuery": sq, "thumbnailUrl": thumb})
+                        return cleaned
+
+                    moods_cached = _clean_cached_cats(explore_raw.get("moods"))[:8]
+                    genres_cached = _clean_cached_cats(explore_raw.get("genres"))[:12]
+                    all_cached = moods_cached + genres_cached
+                    has_covers = any(bool(it.get("thumbnailUrl")) for it in all_cached)
+                    if all_cached and has_covers:
+                        self._explore_cache = (
+                            now_mono,
+                            {
+                                "version": 2,
+                                "moods": moods_cached,
+                                "genres": genres_cached,
+                                "activeParams": "",
+                                "activeTitle": "",
+                                "playlists": [],
+                            },
+                        )
         except Exception:
             pass
 
@@ -321,10 +534,12 @@ class HybridRemoteProvider:
             with self._meta_cache_lock:
                 artists_dump = {k: v[1] for k, v in list(self._artist_cache.items())[:128]}
                 recs_dump = {k: v[1] for k, v in list(self._recommendations_cache.items())[:64]}
+                explore_dump = self._explore_cache[1] if self._explore_cache else None
             payload = {
                 "savedAt": time.time(),
                 "artists": artists_dump,
                 "recommendations": recs_dump,
+                "explore": explore_dump,
             }
             self._disk_cache_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._disk_cache_path.with_suffix(".json.tmp")
@@ -673,6 +888,7 @@ class HybridRemoteProvider:
                             duration_sec=int(dur or 0),
                             thumbnail_url=thumb_url,
                             source="ytmusic",
+                            is_explicit=bool(item.get("isExplicit")),
                         )
                     )
                     if len(tracks) >= bounded:
@@ -680,6 +896,7 @@ class HybridRemoteProvider:
             except Exception:
                 tracks = []
 
+        tracks = _dedupe_tracks_prefer_explicit(tracks)
         result = {
             "videoId": vid,
             "tracks": [t.to_dict() for t in tracks],
@@ -709,7 +926,7 @@ class HybridRemoteProvider:
 
         if self._has_ytmusicapi and self._ytmusic_cls is not None:
             try:
-                ytm = self._ytmusic_cls()
+                ytm = self._get_ytmusic()
                 artist_hits = ytm.search(cleaned, filter="artists", limit=1) or []
                 if artist_hits:
                     item = artist_hits[0]
@@ -772,7 +989,7 @@ class HybridRemoteProvider:
                 continue
             seen.add(lower)
             cleaned_names.append(cleaned)
-            if len(cleaned_names) >= 12:
+            if len(cleaned_names) >= 20:
                 break
 
         if not cleaned_names:
@@ -782,10 +999,10 @@ class HybridRemoteProvider:
             {"name": n, "query": n, "browseId": None, "subscribers": "", "thumbnailUrl": None}
             for n in cleaned_names
         ]
-        pool = ThreadPoolExecutor(max_workers=min(6, len(cleaned_names)))
+        pool = ThreadPoolExecutor(max_workers=min(10, len(cleaned_names)))
         try:
             future_to_idx = {pool.submit(self._resolve_single_artist, n): idx for idx, n in enumerate(cleaned_names)}
-            done, _ = wait(future_to_idx.keys(), timeout=9.0)
+            done, _ = wait(future_to_idx.keys(), timeout=12.0)
             any_fresh = False
             for fut in done:
                 idx = future_to_idx[fut]
@@ -899,6 +1116,7 @@ class HybridRemoteProvider:
         if len(desc) > 260:
             desc = desc[:257].rstrip() + "..."
 
+        songs = _dedupe_tracks_prefer_explicit(songs)
         payload = {
             "artist": {
                 "name": canonical_name,
@@ -956,9 +1174,11 @@ class HybridRemoteProvider:
                     duration_sec=tr.duration_sec,
                     thumbnail_url=tr.thumbnail_url or alb_thumb,
                     source="ytmusic",
+                    is_explicit=tr.is_explicit,
                 )
             )
 
+        tracks = _dedupe_tracks_prefer_explicit(tracks)
         payload = {
             "browseId": bid,
             "title": alb_title,
@@ -993,13 +1213,22 @@ class HybridRemoteProvider:
 
         if self._has_ytmusicapi and self._ytmusic_cls is not None:
             try:
-                ytm = self._ytmusic_cls()
+                ytm = self._get_ytmusic()
                 featured = ytm.search(query, filter="featured_playlists", limit=1) or []
                 if featured:
                     item = featured[0]
                     raw_bid = str(item.get("browseId") or "").strip()
                     playlist_id = raw_bid[2:] if raw_bid.startswith("VL") else raw_bid
                     thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
+
+                if not thumb_url:
+                    comm = ytm.search(query, filter="community_playlists", limit=1) or []
+                    if comm:
+                        item = comm[0]
+                        raw_bid = str(item.get("browseId") or item.get("playlistId") or "").strip()
+                        if not playlist_id and raw_bid:
+                            playlist_id = raw_bid[2:] if raw_bid.startswith("VL") else raw_bid
+                        thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
 
                 if not thumb_url:
                     albums = ytm.search(query, filter="albums", limit=1) or []
@@ -1029,7 +1258,7 @@ class HybridRemoteProvider:
         return dict(entry)
 
     def get_thematic_recommendations(self, items: list[dict[str, Any]]) -> dict[str, Any]:
-        specs = [item for item in items if isinstance(item, dict) and str(item.get("title") or "").strip()][:8]
+        specs = [item for item in items if isinstance(item, dict) and str(item.get("title") or "").strip()][:12]
         if not specs:
             return {"recommendations": []}
         resolved: list[dict[str, Any]] = [
@@ -1043,10 +1272,10 @@ class HybridRemoteProvider:
             }
             for spec in specs
         ]
-        pool = ThreadPoolExecutor(max_workers=min(4, len(specs)))
+        pool = ThreadPoolExecutor(max_workers=min(12, len(specs)))
         try:
             future_to_idx = {pool.submit(self._resolve_single_recommendation, spec): idx for idx, spec in enumerate(specs)}
-            done, _ = wait(future_to_idx.keys(), timeout=9.0)
+            done, _ = wait(future_to_idx.keys(), timeout=14.0)
             any_fresh = False
             for fut in done:
                 idx = future_to_idx[fut]
@@ -1074,7 +1303,7 @@ class HybridRemoteProvider:
         tracks: list[RemoteTrack] = []
         if pid and self._has_ytmusicapi and self._ytmusic_cls is not None:
             try:
-                ytm = self._ytmusic_cls()
+                ytm = self._get_ytmusic()
                 pl = ytm.get_playlist(pid, limit=bounded) or {}
                 for item in pl.get("tracks") or []:
                     mapped = self._map_ytmusic_song_item(item)
@@ -1089,7 +1318,212 @@ class HybridRemoteProvider:
             search_res = self.search(query.strip(), limit=bounded)
             return {"playlistId": pid, "tracks": search_res.get("results") or []}
 
+        tracks = _dedupe_tracks_prefer_explicit(tracks)
         return {"playlistId": pid, "tracks": [t.to_dict() for t in tracks]}
+
+    def get_mood_playlists(self, params: str, title: str = "", limit: int = 12) -> dict[str, Any]:
+        cleaned_params = str(params or "").strip()
+        cleaned_title = " ".join(str(title or "").split()).strip()
+        if not cleaned_params and not cleaned_title:
+            return {"params": "", "playlists": []}
+        bounded = max(1, min(int(limit), 24))
+        cache_key = f"{cleaned_params}:{cleaned_title.lower()}:{bounded}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._mood_playlists_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.EXPLORE_TTL_SEC:
+                return cached[1]
+
+        playlists: list[dict[str, Any]] = []
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            ytm = self._get_ytmusic()
+            if cleaned_params:
+                try:
+                    raw_items = ytm.get_mood_playlists(cleaned_params) or []
+                    for item in raw_items:
+                        if not isinstance(item, dict):
+                            continue
+                        pid = str(item.get("playlistId") or "").strip()
+                        pl_title = str(item.get("title") or "").strip()
+                        if not pid or not pl_title:
+                            continue
+                        playlists.append(
+                            {
+                                "playlistId": pid[2:] if pid.startswith("VL") else pid,
+                                "title": pl_title,
+                                "description": str(item.get("description") or "").strip(),
+                                "thumbnailUrl": _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail")),
+                            }
+                        )
+                        if len(playlists) >= bounded:
+                            break
+                except Exception:
+                    playlists = []
+
+            if not playlists and cleaned_title:
+                for search_filter in ("featured_playlists", "community_playlists"):
+                    try:
+                        found = ytm.search(cleaned_title, filter=search_filter, limit=bounded) or []
+                        for item in found:
+                            if not isinstance(item, dict):
+                                continue
+                            raw_bid = str(item.get("playlistId") or item.get("browseId") or "").strip()
+                            pl_title = str(item.get("title") or "").strip()
+                            if not raw_bid or not pl_title:
+                                continue
+                            playlists.append(
+                                {
+                                    "playlistId": raw_bid[2:] if raw_bid.startswith("VL") else raw_bid,
+                                    "title": pl_title,
+                                    "description": str(item.get("author") or cleaned_title).strip(),
+                                    "thumbnailUrl": _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail")),
+                                }
+                            )
+                            if len(playlists) >= bounded:
+                                break
+                        if playlists:
+                            break
+                    except Exception:
+                        continue
+
+        payload = {"params": cleaned_params, "playlists": playlists}
+        if playlists:
+            with self._meta_cache_lock:
+                if len(self._mood_playlists_cache) > 64:
+                    self._mood_playlists_cache.clear()
+                self._mood_playlists_cache[cache_key] = (now, payload)
+        return payload
+
+    def _resolve_explore_category_cover(self, item: dict[str, Any]) -> dict[str, Any]:
+        title = str(item.get("title") or "").strip()
+        params = str(item.get("params") or "").strip()
+        search_term = str(item.get("searchQuery") or title).strip()
+        thumb_url: str | None = _upgrade_thumbnail_url(item.get("thumbnailUrl"))
+        if not thumb_url and self._has_ytmusicapi and self._ytmusic_cls is not None:
+            ytm = self._get_ytmusic()
+            if search_term:
+                for search_filter in ("albums", "songs"):
+                    try:
+                        found = ytm.search(search_term, filter=search_filter, limit=2) or []
+                        for row in found:
+                            if isinstance(row, dict):
+                                cand = _best_thumbnail_url(row.get("thumbnails") or row.get("thumbnail"))
+                                if cand:
+                                    thumb_url = cand
+                                    break
+                        if thumb_url:
+                            break
+                    except Exception:
+                        continue
+            if not thumb_url:
+                try:
+                    res = self.get_mood_playlists(params, title=search_term, limit=2)
+                    for pl in res.get("playlists") or []:
+                        cand = _upgrade_thumbnail_url(pl.get("thumbnailUrl") if isinstance(pl, dict) else None)
+                        if cand:
+                            thumb_url = cand
+                            break
+                except Exception:
+                    pass
+        return {
+            "title": title,
+            "params": params,
+            "searchQuery": search_term,
+            "thumbnailUrl": thumb_url,
+        }
+
+    def get_explore_discovery(self) -> dict[str, Any]:
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            if (
+                self._explore_cache
+                and (now - self._explore_cache[0]) < self.EXPLORE_TTL_SEC
+                and self._explore_cache[1].get("version") == 2
+            ):
+                return self._explore_cache[1]
+
+        moods_pool: list[tuple[int, dict[str, Any]]] = []
+        genres_pool: list[tuple[int, dict[str, Any]]] = []
+        seen_titles: set[str] = set()
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            try:
+                ytm = self._get_ytmusic()
+                cats = ytm.get_mood_categories() or {}
+                for section_key, items in cats.items():
+                    if not isinstance(items, list):
+                        continue
+                    is_mood = "mood" in str(section_key).lower()
+                    priority_map = _EXPLORE_MOOD_PRIORITY if is_mood else _EXPLORE_GENRE_PRIORITY
+                    target_pool = moods_pool if is_mood else genres_pool
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        raw_title = str(item.get("title") or "").strip()
+                        p = str(item.get("params") or "").strip()
+                        norm = _strip_accents_lower(raw_title)
+                        if not raw_title or not p or norm in seen_titles or _is_excluded_explore_category(raw_title):
+                            continue
+                        seen_titles.add(norm)
+                        display_title = _EXPLORE_LABEL_ES.get(norm, raw_title)
+                        rank = priority_map.get(norm, 100 + len(target_pool))
+                        target_pool.append(
+                            (
+                                rank,
+                                {
+                                    "title": display_title,
+                                    "params": p,
+                                    "searchQuery": raw_title,
+                                    "thumbnailUrl": None,
+                                },
+                            )
+                        )
+            except Exception:
+                pass
+
+        moods_pool.sort(key=lambda pair: pair[0])
+        genres_pool.sort(key=lambda pair: pair[0])
+        moods: list[dict[str, Any]] = [pair[1] for pair in moods_pool[:8]]
+        genres: list[dict[str, Any]] = [pair[1] for pair in genres_pool[:12]]
+
+        combined = [("mood", idx, it) for idx, it in enumerate(moods)] + [
+            ("genre", idx, it) for idx, it in enumerate(genres)
+        ]
+        if combined:
+            pool = ThreadPoolExecutor(max_workers=min(10, len(combined)))
+            try:
+                future_map = {
+                    pool.submit(self._resolve_explore_category_cover, entry): (group, idx)
+                    for group, idx, entry in combined
+                }
+                done, _ = wait(future_map.keys(), timeout=12.0)
+                for fut in done:
+                    group, idx = future_map[fut]
+                    try:
+                        resolved_item = fut.result()
+                        if resolved_item and resolved_item.get("title"):
+                            if group == "mood":
+                                moods[idx] = resolved_item
+                            else:
+                                genres[idx] = resolved_item
+                    except Exception:
+                        pass
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        payload = {
+            "version": 2,
+            "moods": moods,
+            "genres": genres,
+            "activeParams": "",
+            "activeTitle": "",
+            "playlists": [],
+        }
+        if moods or genres:
+            with self._meta_cache_lock:
+                self._explore_cache = (now, payload)
+            self._save_disk_cache()
+        return payload
 
     def _map_ytmusic_song_item(self, item: dict[str, Any]) -> tuple[RemoteTrack, int] | None:
         video_id = item.get("videoId")
@@ -1124,11 +1558,12 @@ class HybridRemoteProvider:
             duration_sec=int(duration_sec or 0),
             thumbnail_url=thumb_url,
             source="ytmusic",
+            is_explicit=bool(item.get("isExplicit")),
         )
         return track, play_count
 
     def _search_ytmusic_ranked(self, query: str, limit: int) -> tuple[list[RemoteTrack], str]:
-        ytm = self._ytmusic_cls()
+        ytm = self._get_ytmusic()
         resolved_query = query
 
         try:
@@ -1171,17 +1606,18 @@ class HybridRemoteProvider:
             key=lambda entry: self._score_track(entry[0], entry[1], entry[2], q_lower, r_lower, entry[3]),
             reverse=True,
         )
-        return [entry[0] for entry in ranked[:limit]], resolved_query
+        deduped = _dedupe_tracks_prefer_explicit([entry[0] for entry in ranked])
+        return deduped[:limit], resolved_query
 
     def _search_ytmusic(self, query: str, limit: int) -> list[RemoteTrack]:
-        ytm = self._ytmusic_cls()
+        ytm = self._get_ytmusic()
         raw_items = ytm.search(query, filter="songs", limit=limit) or []
         tracks: list[RemoteTrack] = []
         for item in raw_items:
             mapped = self._map_ytmusic_song_item(item)
             if mapped is not None:
                 tracks.append(mapped[0])
-        return tracks
+        return _dedupe_tracks_prefer_explicit(tracks)
 
     def _search_yt_dlp(self, query: str, limit: int) -> list[RemoteTrack]:
         ytdlp = self.yt_dlp_path
@@ -1312,18 +1748,24 @@ class HybridRemoteProvider:
         target_dir: str,
         title: str = "",
         artist: str = "",
+        pause_sec: int = 5,
     ) -> DownloadJob:
         vid = validate_video_id(video_id)
         ytdlp = self.yt_dlp_path
         if not ytdlp:
             raise RuntimeError("yt-dlp no encontrado; no se puede descargar la pista.")
 
+        try:
+            bounded_pause = max(0, min(int(pause_sec), 30))
+        except (TypeError, ValueError):
+            bounded_pause = 5
+
         dest = Path(target_dir)
         dest.mkdir(parents=True, exist_ok=True)
 
         with self._jobs_lock:
             for existing in self._jobs.values():
-                if existing.video_id == vid and existing.status in ("queued", "downloading", "processing"):
+                if existing.video_id == vid and existing.status in ("queued", "waiting", "downloading", "processing"):
                     return existing
 
             job_id = f"dl-{uuid.uuid4().hex[:10]}"
@@ -1338,14 +1780,39 @@ class HybridRemoteProvider:
             )
             self._jobs[job_id] = job
 
-        thread = threading.Thread(
-            target=self._run_download_worker,
-            args=(job_id, ytdlp),
-            name=f"aether-dl-{vid}",
-            daemon=True,
-        )
-        thread.start()
+        with self._dl_cond:
+            self._dl_queue.append((job_id, ytdlp, bounded_pause))
+            if not self._dl_worker_started:
+                self._dl_worker_started = True
+                worker = threading.Thread(
+                    target=self._download_queue_loop,
+                    name="aether-dl-queue",
+                    daemon=True,
+                )
+                worker.start()
+            self._dl_cond.notify()
         return job
+
+    def _download_queue_loop(self) -> None:
+        while True:
+            with self._dl_cond:
+                while not self._dl_queue:
+                    self._dl_cond.wait()
+                job_id, ytdlp, pause_sec = self._dl_queue.popleft()
+
+            if self._last_dl_finished_mono > 0 and pause_sec > 0:
+                while True:
+                    elapsed = time.monotonic() - self._last_dl_finished_mono
+                    rem = pause_sec - elapsed
+                    if rem <= 0:
+                        break
+                    self._update_job(job_id, status="waiting", progress=0.0, eta=f"{math.ceil(rem)}s")
+                    time.sleep(min(0.5, rem))
+
+            try:
+                self._run_download_worker(job_id, ytdlp)
+            finally:
+                self._last_dl_finished_mono = time.monotonic()
 
     def get_download(self, job_id: str) -> DownloadJob | None:
         with self._jobs_lock:

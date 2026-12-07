@@ -69,6 +69,7 @@ AppPaths AppPaths::resolve() {
     paths.localappdata_dir = local_root / L"Aether";
     paths.config_file = paths.appdata_dir / L"config.json";
     paths.playlists_file = paths.appdata_dir / L"playlists.json";
+    paths.favorites_file = paths.appdata_dir / L"favorites.json";
     paths.webview_user_data_dir = paths.localappdata_dir / L"WebView2";
     paths.logs_dir = paths.localappdata_dir / L"logs";
 
