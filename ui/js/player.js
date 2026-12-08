@@ -6,6 +6,7 @@ import {
   isCleanTrackVersion,
   isTrackFavorite,
   notify,
+  rememberTrackDuration,
   state,
 } from "./state.js";
 import { applyTrackBackdrop } from "./theme.js";
@@ -90,9 +91,7 @@ class AetherPlayer {
     this.audio.addEventListener("loadedmetadata", () => {
       const track = getCurrentTrack();
       if (track && Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
-        track.durationSec = this.audio.duration;
-        const stored = state.tracksById.get(track.id);
-        if (stored) stored.durationSec = this.audio.duration;
+        rememberTrackDuration(track, this.audio.duration);
         notify("duration");
       }
       this._syncProgress();

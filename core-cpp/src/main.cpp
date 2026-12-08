@@ -202,6 +202,25 @@ int run_self_test(const aether::AppPaths& paths,
     }
     std::cout << "[SELF-TEST] PASS: Hybrid playlist persistence roundtrip (local + remote)\n";
 
+    // Playlist recent-play ordering persistence roundtrip (non-destructive)
+    auto pl_a = config_store.create_playlist("__aether_selftest_pl_a__", "Order A", {});
+    auto pl_b = config_store.create_playlist("__aether_selftest_pl_b__", "Order B", {});
+    config_store.mark_playlist_played(pl_b.id);
+
+    aether::ConfigStore reloaded_order(paths);
+    reloaded_order.load();
+    const auto ordered_lists = reloaded_order.list_playlists();
+    const bool order_ok = !ordered_lists.empty() &&
+                          ordered_lists.front().id == pl_b.id &&
+                          !ordered_lists.front().last_played_at.empty();
+    config_store.delete_playlist(pl_a.id);
+    config_store.delete_playlist(pl_b.id);
+    if (!order_ok) {
+        std::cerr << "[SELF-TEST] FAIL: Playlist recent-play ordering persistence roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: Playlist recent-play ordering persistence roundtrip\n";
+
     // recentArtists persistence roundtrip (non-destructive)
     const auto original_recent = config_store.get_config().recent_artists;
     aether::JsonArray orig_arr;
@@ -243,6 +262,7 @@ int run_self_test(const aether::AppPaths& paths,
     const auto orig_cfg = config_store.get_config();
     const auto orig_theme = orig_cfg.theme;
     const int orig_pause = orig_cfg.download_pause_sec;
+    const auto orig_mini_pos = orig_cfg.mini_position;
     aether::JsonArray orig_dis_art;
     for (const auto& s : orig_cfg.dismissed_artists) orig_dis_art.emplace_back(s);
     aether::JsonArray orig_dis_cards;
@@ -250,6 +270,7 @@ int run_self_test(const aether::AppPaths& paths,
 
     followed_patch["theme"] = "midnight-blue";
     followed_patch["downloadPauseSec"] = 9;
+    followed_patch["miniPosition"] = "right";
     aether::JsonArray test_dis_art;
     test_dis_art.emplace_back("rainy jazz club");
     followed_patch["dismissedArtists"] = aether::JsonValue(std::move(test_dis_art));
@@ -267,6 +288,7 @@ int run_self_test(const aether::AppPaths& paths,
     restore_followed_patch["followedArtists"] = aether::JsonValue(original_followed);
     restore_followed_patch["theme"] = orig_theme;
     restore_followed_patch["downloadPauseSec"] = orig_pause;
+    restore_followed_patch["miniPosition"] = orig_mini_pos;
     restore_followed_patch["dismissedArtists"] = aether::JsonValue(std::move(orig_dis_art));
     restore_followed_patch["dismissedCards"] = aether::JsonValue(std::move(orig_dis_cards));
     config_store.update_config(restore_followed_patch);
@@ -277,6 +299,7 @@ int run_self_test(const aether::AppPaths& paths,
         found_followed = n && n->is_string() && n->as_string() == "The Weeknd";
     }
     if (!found_followed || loaded_cfg_check.theme != "midnight-blue" || loaded_cfg_check.download_pause_sec != 9 ||
+        loaded_cfg_check.mini_position != "right" ||
         loaded_cfg_check.dismissed_artists.empty() || loaded_cfg_check.dismissed_artists[0] != "rainy jazz club" ||
         loaded_cfg_check.dismissed_cards.empty() || loaded_cfg_check.dismissed_cards[0] != "classical") {
         std::cerr << "[SELF-TEST] FAIL: followedArtists / Block4 config persistence roundtrip failed\n";
@@ -385,6 +408,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         exit_code = run_self_test(paths, config_store, library, media_server, engine, session_token);
     } else {
         aether::WebViewWindow window(paths, router, media_server.base_url() + "/", opts.dev_mode);
+        window.set_mini_position(cfg.mini_position);
         router.set_pick_folder_callback([&window]() {
             return window.pick_folder_dialog();
         });
@@ -397,6 +421,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             .set_mini_mode = [&window](bool enabled) { return window.set_mini_mode(enabled); },
             .is_mini_mode = [&window]() { return window.is_mini_mode(); },
             .set_mini_expanded = [&window](bool expanded) { return window.set_mini_expanded(expanded); },
+            .set_mini_position = [&window](const std::string& pos) { return window.set_mini_position(pos); },
+            .get_mini_position = [&window]() { return window.get_mini_position(); },
         });
         engine.set_event_emitter([&window](const std::string& ev, const aether::JsonValue& payload) {
             window.post_event(ev, payload);

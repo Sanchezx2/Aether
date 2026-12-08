@@ -13,9 +13,30 @@
   <!-- Generative Lily Boot Overlay (stops canvas loop and removes itself once ready) -->
   <div id="lily-boot-overlay" class="lily-boot-overlay" aria-live="polite">
     <canvas id="lily-canvas" class="lily-canvas" aria-hidden="true"></canvas>
+    <button id="lily-boot-close" class="win-ctrl-btn close lily-boot-close hidden" type="button" aria-label="Cerrar Aether">
+      <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+        <path d="M2.5 2.5 9.5 9.5M9.5 2.5 2.5 9.5" />
+      </svg>
+    </button>
     <div class="lily-boot-card">
       <img src="/assets/aether-logo.svg" alt="Aether" class="lily-boot-logo" />
-      <p id="lily-boot-status" class="lily-boot-status">Preparando motor de audio y yt-dlp...</p>
+      <p id="lily-boot-status" class="lily-boot-status">Comprobando conexión a internet...</p>
+      <div id="lily-offline-box" class="lily-offline-box hidden" role="alert">
+        <div class="lily-offline-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="2" y1="2" x2="22" y2="22" />
+            <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+            <path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
+            <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76" />
+            <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" />
+            <path d="M5 12.859a10 10 0 0 1 5.17-2.69" />
+            <line x1="12" y1="20" x2="12.01" y2="20" />
+          </svg>
+        </div>
+        <h2 id="lily-offline-title" class="lily-offline-title">No hay conexión a internet</h2>
+        <p id="lily-offline-desc" class="lily-offline-desc">Comprueba tu conexión a internet para continuar</p>
+        <button id="lily-retry-btn" class="btn btn-primary lily-retry-btn" type="button">Reintentar</button>
+      </div>
     </div>
   </div>
 
@@ -59,6 +80,14 @@
           </svg>
           <span>Favoritos</span>
         </button>
+        <button class="nav-item" data-view="pomodoro">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="13" r="8" />
+            <path d="M12 9v4l2.5 1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M9.5 2.5h5M12 2.5V5" stroke-linecap="round" />
+          </svg>
+          <span>Pomodoro</span>
+        </button>
       </nav>
 
       <div class="sidebar-collections">
@@ -99,10 +128,6 @@
       </div>
 
       <div class="sidebar-footer">
-        <button id="sidebar-pomodoro-pill" class="pomodoro-mini-pill hidden" type="button" aria-label="Abrir Pomodoro en Ajustes">
-          <span id="sidebar-pomodoro-mode">Enfoque</span>
-          <span id="sidebar-pomodoro-time" class="pomodoro-pill-time">25:00</span>
-        </button>
         <button class="nav-item" data-view="settings">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
             <circle cx="12" cy="12" r="3.2" />

@@ -1,3 +1,5 @@
+import { subscribePalette } from "./theme.js";
+
 /**
  * Generative botanical lily boot overlay.
  * Renders smoothly while yt-dlp and the Python engine initialize, then
@@ -8,14 +10,29 @@ export function createLilySplash(initialTheme = "") {
   const overlay = document.getElementById("lily-boot-overlay");
   const canvas = document.getElementById("lily-canvas");
   const statusEl = document.getElementById("lily-boot-status");
+  const offlineBox = document.getElementById("lily-offline-box");
+  const offlineTitleEl = document.getElementById("lily-offline-title");
+  const offlineDescEl = document.getElementById("lily-offline-desc");
+  const retryBtn = document.getElementById("lily-retry-btn");
+  const closeBtn = document.getElementById("lily-boot-close");
+  let retryCallback = null;
 
   if (!overlay || !canvas) {
     return {
       setStatus() {},
       setTheme() {},
+      showOfflineError() {},
+      setRetrying() {},
+      clearOfflineError() {},
       dismiss() {},
     };
   }
+
+  retryBtn?.addEventListener("click", () => {
+    if (typeof retryCallback === "function" && !retryBtn.disabled) {
+      retryCallback();
+    }
+  });
 
   const LILY_THEME_PALETTES = {
     "aether-violet": {
@@ -64,6 +81,21 @@ export function createLilySplash(initialTheme = "") {
   if (!LILY_THEME_PALETTES[activeTheme]) {
     activeTheme = "aether-violet";
   }
+  let dynamicOverride = null;
+  const unsubPalette = subscribePalette((pal) => {
+    if (pal?.isDynamic) {
+      dynamicOverride = {
+        hues: [pal.hue, pal.hue2, (pal.hue + 14) % 360, (pal.hue2 + 344) % 360, (pal.hue + 6) % 360],
+        sat: pal.sat,
+        glowInner: `hsla(${pal.hue}, ${pal.sat}%, 58%, 0.24)`,
+        glowMid: `hsla(${pal.hue2}, ${Math.max(20, pal.sat - 16)}%, 38%, 0.09)`,
+        stamen: "238, 234, 255",
+        mote: "235, 230, 255",
+      };
+    } else {
+      dynamicOverride = null;
+    }
+  });
 
   const ctx = canvas.getContext("2d", { alpha: true });
   let rafId = 0;
@@ -226,7 +258,7 @@ export function createLilySplash(initialTheme = "") {
   function frame(now) {
     if (dismissed || !ctx) return;
     const elapsedSec = (now - startTs) / 1000;
-    const palette = LILY_THEME_PALETTES[activeTheme] || LILY_THEME_PALETTES["aether-violet"];
+    const palette = dynamicOverride || LILY_THEME_PALETTES[activeTheme] || LILY_THEME_PALETTES["aether-violet"];
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
@@ -284,9 +316,44 @@ export function createLilySplash(initialTheme = "") {
         activeTheme = "aether-violet";
       }
     },
+    showOfflineError({ title, message, onRetry } = {}) {
+      if (dismissed) return;
+      retryCallback = typeof onRetry === "function" ? onRetry : null;
+      if (offlineTitleEl && title) offlineTitleEl.textContent = title;
+      if (offlineDescEl && message) offlineDescEl.textContent = message;
+      statusEl?.classList.add("hidden");
+      offlineBox?.classList.remove("hidden");
+      closeBtn?.classList.remove("hidden");
+      if (retryBtn) {
+        retryBtn.disabled = false;
+        retryBtn.textContent = "Reintentar";
+      }
+    },
+    setRetrying(text = "Comprobando conexión...") {
+      if (dismissed) return;
+      if (retryBtn) {
+        retryBtn.disabled = true;
+        retryBtn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${text}</span>`;
+      }
+    },
+    clearOfflineError(statusText = "Conexión detectada. Cargando Aether...") {
+      if (dismissed) return;
+      retryCallback = null;
+      offlineBox?.classList.add("hidden");
+      closeBtn?.classList.add("hidden");
+      statusEl?.classList.remove("hidden");
+      if (statusEl && statusText) {
+        statusEl.textContent = statusText;
+      }
+      if (retryBtn) {
+        retryBtn.disabled = false;
+        retryBtn.textContent = "Reintentar";
+      }
+    },
     dismiss() {
       if (dismissed) return;
       dismissed = true;
+      unsubPalette();
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;

@@ -112,12 +112,12 @@ export function renderPlaylistsView(container, actions) {
       `;
 
       container.querySelector("#pl-play-all")?.addEventListener("click", () => {
-        actions.playList(resolvedTracks, 0, pl.name);
+        actions.playPlaylist(pl, resolvedTracks, 0);
       });
       container.querySelectorAll(".track-row").forEach((row) => {
         row.addEventListener("click", (ev) => {
           if (ev.target.closest("button")) return;
-          actions.playList(resolvedTracks, Number(row.dataset.idx), pl.name);
+          actions.playPlaylist(pl, resolvedTracks, Number(row.dataset.idx));
         });
       });
       container.querySelectorAll(".btn-remove-from-pl").forEach((btn) => {

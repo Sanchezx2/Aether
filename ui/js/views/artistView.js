@@ -1,4 +1,4 @@
-import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, isArtistFollowed, isTrackFavorite, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTrackDuration, getCurrentTrack, isArtistFollowed, isTrackFavorite, state } from "../state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -126,7 +126,7 @@ export function renderArtistView(container, actions) {
               </div>
             </td>
             <td>${escapeHtml(track.album || "YouTube Music")}</td>
-            <td>${formatTime(track.durationSec)}</td>
+            <td>${formatTrackDuration(track)}</td>
             <td>
               <div class="row-actions">
                 <button class="btn-track-like btn-artist-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
@@ -203,6 +203,7 @@ export function renderArtistView(container, actions) {
 
   container.querySelector("#artist-play-all")?.addEventListener("click", () => {
     if (songs.length > 0) {
+      actions.promotePlayedArtist(artist);
       actions.playList(songs, 0, artist.name);
     }
   });
@@ -218,6 +219,7 @@ export function renderArtistView(container, actions) {
   container.querySelectorAll(".artist-song-row").forEach((row) => {
     row.addEventListener("click", (ev) => {
       if (ev.target.closest("button")) return;
+      actions.promotePlayedArtist(artist);
       actions.playList(songs, Number(row.dataset.idx), artist.name);
     });
   });
@@ -257,7 +259,7 @@ export function renderArtistView(container, actions) {
   container.querySelectorAll(".album-card").forEach((card) => {
     card.addEventListener("click", () => {
       const alb = albums[Number(card.dataset.albIdx)];
-      if (alb) actions.playAlbum(alb);
+      if (alb) actions.playAlbum(alb, artist);
     });
   });
 }

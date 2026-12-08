@@ -20,6 +20,7 @@ struct AppConfig {
     int update_timeout_sec = 6;
     std::string theme = "aether-violet";
     int download_pause_sec = 5;
+    std::string mini_position = "top";
     std::vector<std::string> recent_artists;
     JsonArray followed_artists;
     std::vector<std::string> dismissed_artists;
@@ -38,6 +39,7 @@ struct Playlist {
     JsonArray items;
     std::string created_at;
     std::string updated_at;
+    std::string last_played_at;
 
     JsonValue to_json() const;
     static std::optional<Playlist> from_json(const JsonValue& json);
@@ -57,6 +59,7 @@ public:
                              const std::vector<std::string>& track_ids,
                              const JsonArray& items = {});
     std::optional<Playlist> update_playlist(const std::string& id, const JsonObject& patch);
+    std::optional<Playlist> mark_playlist_played(const std::string& id);
     bool delete_playlist(const std::string& id);
 
     JsonArray list_favorites() const;

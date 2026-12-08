@@ -163,6 +163,7 @@ export const state = {
   dismissedArtists: [],
   dismissedCards: [],
   artistSpotlights: new Map(), // lowerName -> { name, query, thumbnailUrl }
+  durationByVideoId: new Map(),
   homeArtistsLoading: false,
   homeArtistsFetched: false,
   homeRecsFetched: false,
@@ -175,6 +176,7 @@ export const state = {
   downloadPauseSec: 5,
   miniMode: false,
   miniExpanded: false,
+  miniPosition: "top",
   immersiveMode: false,
   sidebarArtistsCollapsed: false,
   sidebarPlaylistsCollapsed: false,
@@ -347,6 +349,46 @@ export function formatTime(seconds) {
   const mins = Math.floor(whole / 60);
   const secs = whole % 60;
   return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+export function getEffectiveDuration(track) {
+  if (!track) return 0;
+  const raw = Number(track.durationSec);
+  if (Number.isFinite(raw) && raw > 0) return raw;
+  if (track.videoId) {
+    const cached = state.durationByVideoId.get(track.videoId);
+    if (Number.isFinite(cached) && cached > 0) return cached;
+  }
+  return 0;
+}
+
+export function formatTrackDuration(track) {
+  const sec = getEffectiveDuration(track);
+  return sec > 0 ? formatTime(sec) : "--:--";
+}
+
+export function rememberTrackDuration(track, seconds) {
+  const dur = Number(seconds);
+  if (!track || !Number.isFinite(dur) || dur <= 0) return;
+  track.durationSec = dur;
+  const stored = state.tracksById.get(track.id);
+  if (stored) stored.durationSec = dur;
+  if (track.videoId) {
+    state.durationByVideoId.set(track.videoId, dur);
+    for (const pool of [
+      state.queue,
+      state.favorites,
+      state.remoteResults,
+      state.activeArtistProfile?.songs,
+    ]) {
+      if (!Array.isArray(pool)) continue;
+      for (const item of pool) {
+        if (item && item.videoId === track.videoId && (!item.durationSec || item.durationSec <= 0)) {
+          item.durationSec = dur;
+        }
+      }
+    }
+  }
 }
 
 export function getCurrentTrack() {

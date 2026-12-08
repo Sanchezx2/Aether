@@ -11,7 +11,50 @@ const DEFAULT_DISC_SVG = `
   </svg>
 `;
 
+const THEME_PALETTE_HSL = {
+  "aether-violet": { hue: 266, hue2: 248, sat: 78 },
+  "midnight-blue": { hue: 215, hue2: 202, sat: 80 },
+  "emerald-noir": { hue: 158, hue2: 170, sat: 70 },
+  "crimson-dusk": { hue: 348, hue2: 326, sat: 78 },
+  "obsidian-mono": { hue: 218, hue2: 212, sat: 16 },
+};
+
 let activeRequestId = 0;
+let activePaletteState = { ...THEME_PALETTE_HSL["aether-violet"], isDynamic: false };
+const paletteListeners = new Set();
+
+function notifyPaletteListeners() {
+  const snap = { ...activePaletteState };
+  for (const fn of paletteListeners) {
+    try {
+      fn(snap);
+    } catch {
+      // Ignore listener failures
+    }
+  }
+}
+
+export function getCurrentPalette() {
+  return { ...activePaletteState };
+}
+
+export function subscribePalette(fn) {
+  paletteListeners.add(fn);
+  try {
+    fn({ ...activePaletteState });
+  } catch {
+    // Ignore initial invocation error
+  }
+  return () => paletteListeners.delete(fn);
+}
+
+export function syncStartupThemePalette(themeId) {
+  const base = THEME_PALETTE_HSL[themeId] || THEME_PALETTE_HSL["aether-violet"];
+  if (!activePaletteState.isDynamic) {
+    activePaletteState = { ...base, isDynamic: false };
+    notifyPaletteListeners();
+  }
+}
 
 export function getTrackCoverUrl(track) {
   if (!track || !track.thumbnailUrl) return "";
@@ -36,6 +79,11 @@ const DYNAMIC_CSS_PROPS = [
   "--border-subtle",
   "--border-strong",
   "--capsule-bg",
+  "--glass-bg",
+  "--glass-bg-top",
+  "--glass-border",
+  "--player-glass-top",
+  "--player-glass-bg",
   "--cover-accent",
   "--cover-accent-fg",
   "--cover-surface",
@@ -50,6 +98,9 @@ function setAmbientCss(pal, coverUrl = "") {
     for (const prop of DYNAMIC_CSS_PROPS) {
       root.removeProperty(prop);
     }
+    const themeId = document.documentElement.dataset.theme || "aether-violet";
+    const preset = THEME_PALETTE_HSL[themeId] || THEME_PALETTE_HSL["aether-violet"];
+    activePaletteState = { ...preset, isDynamic: false };
   } else {
     root.setProperty("--ambient-base", pal.base);
     root.setProperty("--ambient-halo", pal.halo);
@@ -72,13 +123,25 @@ function setAmbientCss(pal, coverUrl = "") {
     if (pal.borderSubtle) root.setProperty("--border-subtle", pal.borderSubtle);
     if (pal.borderStrong) root.setProperty("--border-strong", pal.borderStrong);
     if (pal.coverSurface) root.setProperty("--capsule-bg", pal.coverSurface);
+    if (pal.glassBg) root.setProperty("--glass-bg", pal.glassBg);
+    if (pal.glassBgTop) root.setProperty("--glass-bg-top", pal.glassBgTop);
+    if (pal.glassBorder) root.setProperty("--glass-border", pal.glassBorder);
+    if (pal.playerGlassTop) root.setProperty("--player-glass-top", pal.playerGlassTop);
+    if (pal.playerGlassBg) root.setProperty("--player-glass-bg", pal.playerGlassBg);
     if (pal.coverAccent) root.setProperty("--cover-accent", pal.coverAccent);
     if (pal.coverAccentFg) root.setProperty("--cover-accent-fg", pal.coverAccentFg);
     if (pal.coverSurface) root.setProperty("--cover-surface", pal.coverSurface);
     if (pal.coverBorder) root.setProperty("--cover-border", pal.coverBorder);
     if (pal.coverSoft) root.setProperty("--cover-soft", pal.coverSoft);
     if (pal.coverGlow) root.setProperty("--cover-glow", pal.coverGlow);
+    activePaletteState = {
+      hue: Number.isFinite(pal.lilyHue) ? pal.lilyHue : 266,
+      hue2: Number.isFinite(pal.lilyHue2) ? pal.lilyHue2 : 248,
+      sat: Number.isFinite(pal.lilySat) ? pal.lilySat : 76,
+      isDynamic: true,
+    };
   }
+  notifyPaletteListeners();
 
   const coverEl = document.getElementById("ambient-cover");
   if (coverEl) {
@@ -146,9 +209,17 @@ function hashPalette(seedText) {
     coverAccent: accent,
     coverAccentFg: "#090b12",
     coverSurface: `hsla(${hue1}, 34%, 13%, 0.86)`,
+    glassBg: `hsla(${hue1}, 30%, 10%, 0.28)`,
+    glassBgTop: `hsla(${hue1}, 36%, 18%, 0.36)`,
+    glassBorder: `hsla(${hue1}, 62%, 76%, 0.21)`,
+    playerGlassTop: `hsla(${hue1}, 34%, 17%, 0.22)`,
+    playerGlassBg: `hsla(${hue1}, 30%, 9%, 0.30)`,
     coverBorder: `hsla(${hue1}, 70%, 72%, 0.34)`,
     coverSoft: `hsla(${hue1}, 65%, 64%, 0.20)`,
     coverGlow: `hsla(${hue1}, 72%, 62%, 0.40)`,
+    lilyHue: hue1,
+    lilyHue2: hue2,
+    lilySat: 76,
   };
 }
 
@@ -199,6 +270,11 @@ function extractDominantPalette(img) {
 
   const [r1, g1, b1] = avgRgb(sorted[0]);
   const [r2, g2, b2] = sorted.length > 1 ? avgRgb(sorted[1]) : [r1, g1, b1];
+  const [rawH1, rawS1] = rgbToHsl(r1, g1, b1);
+  const [rawH2] = rgbToHsl(r2, g2, b2);
+  const lilyHue = Math.round(((rawH1 % 360) + 360) % 360);
+  const lilyHue2 = Math.round(((rawH2 % 360) + 360) % 360);
+  const lilySat = Math.round(Math.max(0.34, Math.min(0.84, rawS1)) * 100);
   const accent = harmonizeRgb(r1, g1, b1, 0.72, 1, 0.72, 0.26);
 
   return {
@@ -218,9 +294,17 @@ function extractDominantPalette(img) {
     coverAccent: accent,
     coverAccentFg: "#090b12",
     coverSurface: harmonizeRgb(r1, g1, b1, 0.13, 0.84, 0.38, 0.14),
+    glassBg: harmonizeRgb(r1, g1, b1, 0.10, 0.28, 0.42, 0.14),
+    glassBgTop: harmonizeRgb(r1, g1, b1, 0.18, 0.36, 0.46, 0.16),
+    glassBorder: harmonizeRgb(r1, g1, b1, 0.76, 0.22, 0.56, 0.18),
+    playerGlassTop: harmonizeRgb(r1, g1, b1, 0.16, 0.22, 0.44, 0.14),
+    playerGlassBg: harmonizeRgb(r1, g1, b1, 0.09, 0.30, 0.40, 0.12),
     coverBorder: harmonizeRgb(r1, g1, b1, 0.68, 0.34, 0.58, 0.18),
     coverSoft: harmonizeRgb(r1, g1, b1, 0.64, 0.20, 0.60, 0.20),
     coverGlow: harmonizeRgb(r1, g1, b1, 0.64, 0.40, 0.66, 0.22),
+    lilyHue,
+    lilyHue2,
+    lilySat,
   };
 }
 

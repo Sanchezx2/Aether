@@ -12,6 +12,12 @@
   --border-subtle: rgba(196, 181, 253, 0.12);
   --border-strong: rgba(196, 181, 253, 0.24);
   --capsule-bg: rgba(16, 15, 29, 0.72);
+  --glass-bg: rgba(14, 14, 26, 0.28);
+  --glass-bg-top: rgba(28, 25, 48, 0.36);
+  --glass-border: rgba(216, 198, 255, 0.17);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --player-glass-top: rgba(24, 22, 44, 0.22);
+  --player-glass-bg: rgba(10, 11, 20, 0.30);
 
   --text-primary: #ffffff;
   --text-secondary: rgba(255, 255, 255, 0.74);
@@ -64,6 +70,11 @@
   --border-subtle: rgba(147, 197, 253, 0.13);
   --border-strong: rgba(147, 197, 253, 0.26);
   --capsule-bg: rgba(11, 18, 34, 0.74);
+  --glass-bg: rgba(10, 17, 32, 0.28);
+  --glass-bg-top: rgba(22, 36, 62, 0.36);
+  --glass-border: rgba(165, 206, 255, 0.17);
+  --player-glass-top: rgba(18, 30, 54, 0.22);
+  --player-glass-bg: rgba(8, 14, 26, 0.30);
   --ambient-base: #0c1220;
   --ambient-halo: rgba(59, 130, 246, 0.30);
   --ambient-c1: rgba(37, 99, 235, 0.22);
@@ -83,6 +94,11 @@
   --border-subtle: rgba(110, 231, 183, 0.13);
   --border-strong: rgba(110, 231, 183, 0.25);
   --capsule-bg: rgba(10, 22, 18, 0.74);
+  --glass-bg: rgba(9, 20, 16, 0.28);
+  --glass-bg-top: rgba(18, 40, 32, 0.36);
+  --glass-border: rgba(134, 239, 198, 0.17);
+  --player-glass-top: rgba(16, 36, 28, 0.22);
+  --player-glass-bg: rgba(7, 16, 13, 0.30);
   --ambient-base: #0b1512;
   --ambient-halo: rgba(16, 185, 129, 0.28);
   --ambient-c1: rgba(5, 150, 105, 0.22);
@@ -102,6 +118,11 @@
   --border-subtle: rgba(253, 164, 175, 0.13);
   --border-strong: rgba(253, 164, 175, 0.26);
   --capsule-bg: rgba(26, 12, 18, 0.74);
+  --glass-bg: rgba(24, 10, 16, 0.28);
+  --glass-bg-top: rgba(46, 18, 28, 0.36);
+  --glass-border: rgba(253, 174, 185, 0.17);
+  --player-glass-top: rgba(40, 16, 26, 0.22);
+  --player-glass-bg: rgba(18, 8, 13, 0.30);
   --ambient-base: #180c12;
   --ambient-halo: rgba(244, 63, 94, 0.28);
   --ambient-c1: rgba(225, 29, 72, 0.22);
@@ -121,6 +142,11 @@
   --border-subtle: rgba(226, 232, 240, 0.12);
   --border-strong: rgba(226, 232, 240, 0.24);
   --capsule-bg: rgba(17, 19, 24, 0.74);
+  --glass-bg: rgba(14, 16, 21, 0.28);
+  --glass-bg-top: rgba(28, 32, 40, 0.36);
+  --glass-border: rgba(226, 232, 240, 0.16);
+  --player-glass-top: rgba(24, 27, 34, 0.22);
+  --player-glass-bg: rgba(11, 13, 18, 0.30);
   --ambient-base: #101215;
   --ambient-halo: rgba(148, 163, 184, 0.22);
   --ambient-c1: rgba(100, 116, 139, 0.18);

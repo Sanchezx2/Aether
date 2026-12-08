@@ -87,6 +87,7 @@ $ArgsList = @(
 ) + $Sources + @($ResObj) + @(
     "-o", $OutExe,
     "-lws2_32",
+    "-lwinhttp",
     "-lole32",
     "-loleaut32",
     "-luuid",

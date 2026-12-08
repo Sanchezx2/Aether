@@ -205,6 +205,7 @@ JsonValue AppConfig::to_json() const {
     obj["updateTimeoutSec"] = update_timeout_sec;
     obj["theme"] = theme;
     obj["downloadPauseSec"] = download_pause_sec;
+    obj["miniPosition"] = mini_position;
     JsonArray recent;
     recent.reserve(recent_artists.size());
     for (const auto& artist : recent_artists) {
@@ -266,6 +267,12 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
     if (const auto* v = json.get("downloadPauseSec"); v && v->is_number()) {
         cfg.download_pause_sec = static_cast<int>(std::clamp(v->as_int(defaults.download_pause_sec), int64_t{0}, int64_t{30}));
     }
+    if (const auto* v = json.get("miniPosition"); v && v->is_string()) {
+        auto pos = aether::ascii_lower(trim_ascii(v->as_string()));
+        if (pos == "top" || pos == "left" || pos == "right") {
+            cfg.mini_position = std::move(pos);
+        }
+    }
     if (const auto* v = json.get("recentArtists"); v && v->is_array()) {
         cfg.recent_artists = normalize_recent_artists(*v->as_array());
     }
@@ -296,6 +303,9 @@ JsonValue Playlist::to_json() const {
     obj["items"] = JsonValue(items);
     obj["createdAt"] = created_at;
     obj["updatedAt"] = updated_at;
+    if (!last_played_at.empty()) {
+        obj["lastPlayedAt"] = last_played_at;
+    }
     return JsonValue(std::move(obj));
 }
 
@@ -339,6 +349,9 @@ std::optional<Playlist> Playlist::from_json(const JsonValue& json) {
     }
     if (const auto* u_v = json.get("updatedAt"); u_v && u_v->is_string()) {
         pl.updated_at = u_v->as_string();
+    }
+    if (const auto* lp_v = json.get("lastPlayedAt"); lp_v && lp_v->is_string()) {
+        pl.last_played_at = lp_v->as_string();
     }
     return pl;
 }
@@ -497,6 +510,22 @@ std::optional<Playlist> ConfigStore::update_playlist(const std::string& id, cons
         return pl;
     }
     return std::nullopt;
+}
+
+std::optional<Playlist> ConfigStore::mark_playlist_played(const std::string& id) {
+    std::lock_guard lock(mutex_);
+    auto it = std::find_if(playlists_.begin(), playlists_.end(), [&](const Playlist& p) {
+        return p.id == id;
+    });
+    if (it == playlists_.end()) {
+        return std::nullopt;
+    }
+    it->last_played_at = utc_now_iso();
+    if (it != playlists_.begin()) {
+        std::rotate(playlists_.begin(), it, it + 1);
+    }
+    save_playlists_locked();
+    return playlists_.front();
 }
 
 bool ConfigStore::delete_playlist(const std::string& id) {

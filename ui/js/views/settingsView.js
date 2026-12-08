@@ -1,4 +1,5 @@
-import { pomodoro } from "../pomodoro.js";
+import { POMODORO_SOUNDS, pomodoro } from "../pomodoro.js";
+import { HERO_GEAR_1_PATH, HERO_GEAR_2_PATH, startSettingsDecor } from "../settingsDecor.js";
 import { THEME_PRESETS, state } from "../state.js";
 
 function escapeHtml(str) {
@@ -80,10 +81,21 @@ export function renderSettingsView(container, actions) {
     .join("");
 
   container.innerHTML = `
-    <div class="view-hero">
-      <div>
+    <canvas id="settings-margin-lilies" class="settings-margin-lilies" aria-hidden="true"></canvas>
+    <div class="view-hero settings-hero">
+      <div class="settings-hero-copy">
         <h1>Ajustes</h1>
         <p>Apariencia, concentración, descargas, ventana flotante y sistema</p>
+      </div>
+      <div class="settings-gears-wrap" aria-hidden="true">
+        <svg class="settings-gears-svg" viewBox="0 0 300 132" preserveAspectRatio="xMaxYMid slice">
+          <g id="settings-gear-2">
+            <path class="settings-gear-shape is-secondary" fill-rule="evenodd" d="${HERO_GEAR_2_PATH}" />
+          </g>
+          <g id="settings-gear-1">
+            <path class="settings-gear-shape is-primary" fill-rule="evenodd" d="${HERO_GEAR_1_PATH}" />
+          </g>
+        </svg>
       </div>
     </div>
 
@@ -98,11 +110,37 @@ export function renderSettingsView(container, actions) {
         </div>
       </section>
 
-      <section class="settings-card">
-        <div class="settings-card-main">
-          <h2>Temporizador Pomodoro (25 / 5 min)</h2>
-          <p class="settings-desc">Alterna bloques de concentración de 25 minutos y descansos de 5 minutos mientras escuchas música.</p>
-          <div class="settings-status-line" style="margin-top:10px;">
+      <section class="settings-card pom-settings-card">
+        <div class="settings-card-main pom-settings-main">
+          <div class="pom-settings-head">
+            <div>
+              <h2>Temporizador Pomodoro</h2>
+              <p class="settings-desc">Alterna bloques de concentración y descanso con lirios orgánicos y alarma suave.</p>
+            </div>
+            <div class="pom-settings-live">
+              <span id="pom-clock-display" class="pomodoro-clock">${pom.formatted}</span>
+              <div class="pomodoro-mode-pills">
+                <button id="pom-mode-focus" class="pill-choice ${pom.mode === "focus" ? "active" : ""}" type="button">Enfoque ${pom.focusMinutes}m</button>
+                <button id="pom-mode-break" class="pill-choice ${pom.mode === "break" ? "active" : ""}" type="button">Descanso ${pom.breakMinutes}m</button>
+              </div>
+              <div class="pom-settings-btns">
+                <button id="pom-start-pause" class="btn btn-primary btn-sm" type="button">${pom.running ? "Pausar" : "Iniciar"}</button>
+                <button id="pom-reset" class="btn btn-ghost btn-sm" type="button">Reiniciar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pom-settings-config-row">
+            <div class="pom-duration-row">
+              <label class="pom-field">
+                <span>Enfoque (min)</span>
+                <input id="pom-focus-min" class="pom-min-input" type="text" inputmode="numeric" maxlength="3" autocomplete="off" spellcheck="false" value="${pom.focusMinutes}" placeholder="25" />
+              </label>
+              <label class="pom-field">
+                <span>Descanso (min)</span>
+                <input id="pom-break-min" class="pom-min-input" type="text" inputmode="numeric" maxlength="3" autocomplete="off" spellcheck="false" value="${pom.breakMinutes}" placeholder="5" />
+              </label>
+            </div>
             <label class="switch-label">
               <button
                 id="pom-pause-music-toggle"
@@ -113,19 +151,55 @@ export function renderSettingsView(container, actions) {
               <span>Pausar música al terminar enfoque</span>
             </label>
           </div>
-        </div>
-        <div class="pomodoro-panel">
-          <div class="pomodoro-clock-row">
-            <span id="pom-clock-display" class="pomodoro-clock">${pom.formatted}</span>
-            <div class="pomodoro-mode-pills">
-              <button id="pom-mode-focus" class="pill-choice ${pom.mode === "focus" ? "active" : ""}" type="button">Enfoque 25m</button>
-              <button id="pom-mode-break" class="pill-choice ${pom.mode === "break" ? "active" : ""}" type="button">Descanso 5m</button>
+
+          <div class="pom-sound-row">
+            <span class="pom-sound-label">Alarma suave</span>
+            <div class="dl-pause-pills">
+              ${POMODORO_SOUNDS.map((snd) => `
+                <button
+                  class="pill-choice pom-sound-btn ${pom.alarmSound === snd.id ? "active" : ""}"
+                  type="button"
+                  data-sound-id="${escapeHtml(snd.id)}"
+                  aria-pressed="${pom.alarmSound === snd.id ? "true" : "false"}"
+                >${escapeHtml(snd.label)}</button>
+              `).join("")}
             </div>
           </div>
-          <div class="settings-card-actions">
-            <button id="pom-start-pause" class="btn btn-primary btn-sm" type="button">${pom.running ? "Pausar" : "Iniciar"}</button>
-            <button id="pom-reset" class="btn btn-ghost btn-sm" type="button">Reiniciar</button>
+        </div>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card-main">
+          <h2>Ventana flotante (Mini-isla)</h2>
+          <p class="settings-desc">Compacta Aether en una barra o cápsula flotante siempre visible sobre otras aplicaciones.</p>
+          <div class="settings-status-line" style="margin-top:12px;flex-wrap:wrap;gap:10px;">
+            <span style="color:var(--text-secondary);font-size:12.5px;">Posición:</span>
+            <div class="dl-pause-pills">
+              <button
+                class="pill-choice mini-pos-btn ${state.miniPosition === "top" || !state.miniPosition ? "active" : ""}"
+                type="button"
+                data-mini-pos="top"
+                aria-pressed="${state.miniPosition === "top" || !state.miniPosition ? "true" : "false"}"
+              >Superior</button>
+              <button
+                class="pill-choice mini-pos-btn ${state.miniPosition === "left" ? "active" : ""}"
+                type="button"
+                data-mini-pos="left"
+                aria-pressed="${state.miniPosition === "left" ? "true" : "false"}"
+              >Lateral izquierda</button>
+              <button
+                class="pill-choice mini-pos-btn ${state.miniPosition === "right" ? "active" : ""}"
+                type="button"
+                data-mini-pos="right"
+                aria-pressed="${state.miniPosition === "right" ? "true" : "false"}"
+              >Lateral derecha</button>
+            </div>
           </div>
+        </div>
+        <div class="settings-card-actions">
+          <button id="set-toggle-mini" class="btn btn-secondary" type="button">
+            ${state.miniMode ? "Cerrar mini-isla" : "Abrir mini-isla"}
+          </button>
         </div>
       </section>
 
@@ -142,18 +216,6 @@ export function renderSettingsView(container, actions) {
         <div class="settings-card-actions">
           <button id="set-pick-folder" class="btn btn-secondary">Cambiar carpeta</button>
           <button id="set-rescan" class="btn btn-ghost">Reescanear</button>
-        </div>
-      </section>
-
-      <section class="settings-card">
-        <div class="settings-card-main">
-          <h2>Ventana flotante (Mini-isla)</h2>
-          <p class="settings-desc">Compacta Aether en una barra flotante siempre visible sobre otras aplicaciones con controles y progreso.</p>
-        </div>
-        <div class="settings-card-actions">
-          <button id="set-toggle-mini" class="btn btn-secondary" type="button">
-            ${state.miniMode ? "Volver a ventana normal" : "Abrir mini-ventana"}
-          </button>
         </div>
       </section>
 
@@ -194,6 +256,8 @@ export function renderSettingsView(container, actions) {
     </div>
   `;
 
+  startSettingsDecor(container);
+
   container.querySelectorAll(".theme-swatch-btn").forEach((btn) => {
     btn.addEventListener("click", () => actions.setTheme(btn.dataset.themeId));
   });
@@ -207,7 +271,82 @@ export function renderSettingsView(container, actions) {
   container.querySelector("#pom-start-pause")?.addEventListener("click", () => pomodoro.toggleStartPause());
   container.querySelector("#pom-reset")?.addEventListener("click", () => pomodoro.reset());
   container.querySelector("#pom-pause-music-toggle")?.addEventListener("click", () => pomodoro.togglePauseMusicOnFinish());
+  const wireDurationInput = (inputEl, { defaultVal, applyFn, readCurrent }) => {
+    if (!inputEl) return;
+    const commitOrDefault = () => {
+      const digits = inputEl.value.replace(/\D+/g, "");
+      if (!digits) {
+        applyFn(defaultVal);
+        inputEl.value = String(defaultVal);
+      } else {
+        applyFn(digits);
+        inputEl.value = String(readCurrent());
+      }
+    };
+    inputEl.addEventListener("focus", () => {
+      inputEl.value = "";
+    });
+    inputEl.addEventListener("input", () => {
+      const digits = inputEl.value.replace(/\D+/g, "");
+      if (inputEl.value !== digits) {
+        inputEl.value = digits;
+      }
+    });
+    inputEl.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        commitOrDefault();
+        inputEl.blur();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        applyFn(defaultVal);
+        inputEl.value = String(defaultVal);
+        inputEl.blur();
+      }
+    });
+    inputEl.addEventListener("blur", commitOrDefault);
+    const onWinBlur = () => {
+      if (!inputEl.isConnected) {
+        window.removeEventListener("blur", onWinBlur);
+        return;
+      }
+      if (document.activeElement === inputEl) {
+        commitOrDefault();
+        inputEl.blur();
+      }
+    };
+    window.addEventListener("blur", onWinBlur);
+  };
 
+  wireDurationInput(container.querySelector("#pom-focus-min"), {
+    defaultVal: 25,
+    applyFn: (v) => pomodoro.setFocusMinutes(v),
+    readCurrent: () => pomodoro.focusMinutes,
+  });
+  wireDurationInput(container.querySelector("#pom-break-min"), {
+    defaultVal: 5,
+    applyFn: (v) => pomodoro.setBreakMinutes(v),
+    readCurrent: () => pomodoro.breakMinutes,
+  });
+  container.querySelectorAll(".pom-sound-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const soundId = btn.dataset.soundId;
+      pomodoro.setAlarmSound(soundId);
+      container.querySelectorAll(".pom-sound-btn").forEach((peer) => {
+        const isSelected = peer.dataset.soundId === soundId;
+        peer.classList.toggle("active", isSelected);
+        peer.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      });
+      if (soundId && soundId !== "none") {
+        pomodoro.previewAlarm(soundId);
+      }
+    });
+  });
+
+  container.querySelectorAll(".mini-pos-btn").forEach((btn) => {
+    btn.addEventListener("click", () => actions.setMiniPosition(btn.dataset.miniPos));
+  });
   container.querySelector("#set-toggle-mini")?.addEventListener("click", actions.toggleMiniMode);
   container.querySelector("#set-pick-folder")?.addEventListener("click", actions.pickFolder);
   container.querySelector("#set-rescan")?.addEventListener("click", actions.rescanLibrary);

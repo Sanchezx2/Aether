@@ -35,18 +35,11 @@
   z-index: 1;
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
-  grid-template-rows: 1fr var(--player-height);
-  grid-template-areas:
-    "sidebar main"
-    "player player";
+  grid-template-rows: 1fr;
+  grid-template-areas: "sidebar main";
   height: 100vh;
   width: 100vw;
   background: transparent;
-}
-
-.app-shell.no-track {
-  grid-template-rows: 1fr;
-  grid-template-areas: "sidebar main";
 }
 
 .app-shell.no-track .player-bar {
@@ -55,6 +48,8 @@
 
 /* Fixed non-collapsible sidebar */
 .sidebar {
+  position: relative;
+  z-index: 5;
   grid-area: sidebar;
   width: var(--sidebar-width);
   flex-shrink: 0;
@@ -64,6 +59,10 @@
   background: transparent;
   border-right: none;
   overflow: hidden;
+}
+
+.app-shell:not(.no-track) .sidebar {
+  padding-bottom: 104px;
 }
 
 .brand {
@@ -161,42 +160,52 @@
 }
 
 .view-container {
+  position: relative;
   flex: 1;
   overflow-y: auto;
-  padding: 16px 28px 24px;
+  padding: 16px 28px 28px;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-/* Floating Minimalist Bottom Capsule with Fixed Center */
+.app-shell:not(.no-track) .view-container {
+  padding-bottom: 112px;
+}
+
+/* Floating Translucent Frosted Glass Bottom Player Bar */
 .player-bar {
-  position: relative;
-  grid-area: player;
+  position: fixed;
+  left: 18px;
+  right: 18px;
+  bottom: 14px;
+  z-index: 60;
+  height: 76px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 500px) minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  margin: 0 14px 12px;
-  padding: 8px 18px;
-  border-radius: 18px;
-  background: var(--capsule-bg);
-  backdrop-filter: blur(28px) saturate(150%);
+  padding: 9px 20px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, var(--player-glass-top), var(--player-glass-bg));
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid var(--glass-border);
   box-shadow:
-    inset 0 1px 0 var(--border-subtle),
-    0 14px 36px rgba(0, 0, 0, 0.44);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 16px 40px rgba(0, 0, 0, 0.42);
+  transition: background 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease;
 }
 
-/* Immersive Fullscreen Song Mode */
+.player-bar .track-title,
+.player-bar .track-artist,
+.player-bar .time-label {
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.58);
+}
+
+/* Immersive Fullscreen Song / Pomodoro Mode */
 .app-shell.immersive-mode {
   grid-template-columns: 1fr;
-  grid-template-rows: 1fr var(--player-height);
-  grid-template-areas:
-    "main"
-    "player";
-}
-
-.app-shell.immersive-mode.no-track {
   grid-template-rows: 1fr;
   grid-template-areas: "main";
 }
@@ -207,7 +216,11 @@
 }
 
 .app-shell.immersive-mode .view-container {
-  padding: 20px 36px 24px;
+  padding: 20px 36px 28px;
+}
+
+.app-shell.immersive-mode:not(.no-track) .view-container {
+  padding-bottom: 112px;
 }
 
 /* Native Floating Top-Center Mini-Island Mode (Collapsed 288x46 -> Hover Expanded 428x118) */
@@ -224,6 +237,11 @@
 
 .app-shell.mini-mode .player-bar {
   display: grid !important;
+  position: fixed;
+  inset: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   grid-template-columns: 1fr;
   grid-template-rows: 1fr 4px;
   grid-template-areas:
@@ -235,6 +253,7 @@
   height: 100vh;
   padding: 5px 14px 4px;
   border-radius: 0;
+  border: 0;
   background: linear-gradient(135deg, var(--cover-surface), rgba(9, 11, 18, 0.94));
   box-shadow:
     inset 0 1px 0 var(--cover-border),
@@ -374,6 +393,392 @@
 
 .app-shell.mini-mode.mini-expanded .player-timeline-row .time-label {
   display: inline-block !important;
+}
+
+/* Native Floating Elongated Lateral Drawer (Left & Mirrored Right: true 72x340 -> Hover Expanded 244x340) */
+.app-shell.mini-mode.mini-pos-lateral .player-bar {
+  display: grid !important;
+  grid-template-columns: 12px minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "left left"
+    "timeline controls"
+    "timeline right";
+  align-items: center;
+  justify-items: center;
+  padding: 10px 6px 12px 6px;
+  row-gap: 12px;
+  column-gap: 2px;
+  height: 100vh;
+  overflow: hidden;
+  border-radius: 0 16px 16px 0;
+  border: 1px solid var(--cover-border);
+  border-left: 0;
+  background:
+    radial-gradient(circle at 80% 55%, var(--cover-soft), transparent 68%),
+    linear-gradient(180deg, var(--cover-surface), rgba(9, 11, 18, 0.90));
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset -1px 0 18px var(--cover-soft),
+    0 10px 28px rgba(0, 0, 0, 0.46);
+  transition:
+    padding 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.35s ease,
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.app-shell.mini-mode.mini-pos-right .player-bar {
+  grid-template-columns: minmax(0, 1fr) 12px;
+  grid-template-areas:
+    "left left"
+    "controls timeline"
+    "right timeline";
+  border-radius: 16px 0 0 16px;
+  border: 1px solid var(--cover-border);
+  border-right: 0;
+  background:
+    radial-gradient(circle at 20% 55%, var(--cover-soft), transparent 68%),
+    linear-gradient(180deg, var(--cover-surface), rgba(9, 11, 18, 0.90));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 1px 0 18px var(--cover-soft),
+    0 10px 28px rgba(0, 0, 0, 0.46);
+}
+
+.app-shell.mini-mode.mini-pos-lateral .player-center-fixed {
+  display: contents;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .player-left {
+  grid-area: left;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  justify-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  gap: 0;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .player-left .track-art {
+  width: 50px;
+  height: 50px;
+  border-radius: 10px;
+  border: 1px solid var(--cover-border);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.44),
+    0 0 12px var(--cover-soft);
+  flex-shrink: 0;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .player-left .track-art svg {
+  width: 22px;
+  height: 22px;
+  color: var(--cover-accent);
+}
+
+.app-shell.mini-mode.mini-pos-lateral #btn-player-like,
+.app-shell.mini-mode.mini-pos-lateral #btn-shuffle,
+.app-shell.mini-mode.mini-pos-lateral #btn-repeat {
+  display: none !important;
+}
+
+.app-shell.mini-mode.mini-pos-lateral:not(.mini-expanded) .player-left .track-meta,
+.app-shell.mini-mode.mini-pos-lateral:not(.mini-expanded) #volume-slider,
+.app-shell.mini-mode.mini-pos-lateral:not(.mini-expanded) #btn-player-mini,
+.app-shell.mini-mode.mini-pos-lateral:not(.mini-expanded) .player-timeline-row .time-label {
+  display: none !important;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .player-controls-row {
+  grid-area: controls;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  transition: gap 0.2s ease;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .ctrl-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral #btn-prev svg,
+.app-shell.mini-mode.mini-pos-lateral #btn-next svg {
+  width: 18px;
+  height: 18px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .play-btn {
+  width: 40px;
+  height: 40px;
+  background: var(--cover-accent);
+  color: var(--cover-accent-fg);
+  box-shadow:
+    0 0 20px var(--cover-glow),
+    0 4px 14px rgba(0, 0, 0, 0.38);
+  transition:
+    width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.14s ease,
+    box-shadow 0.25s ease;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .play-btn:hover {
+  transform: scale(1.06);
+  filter: brightness(1.06);
+}
+
+.app-shell.mini-mode.mini-pos-lateral .play-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Outer-Edge Vertical Progress Rail Starting Cleanly Below Cover */
+.app-shell.mini-mode.mini-pos-lateral .player-timeline-row {
+  grid-area: timeline;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 5px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .player-progress-track {
+  flex: 1;
+  width: 10px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-shell.mini-mode.mini-pos-lateral .progress-bar-input,
+.app-shell.mini-mode.mini-pos-lateral .player-progress-track:hover .progress-bar-input {
+  writing-mode: vertical-lr;
+  direction: ltr;
+  width: 4px;
+  height: 100% !important;
+  margin: 0;
+  border-radius: 999px;
+  box-shadow: 0 0 8px var(--cover-soft);
+  background: linear-gradient(
+    180deg,
+    var(--cover-accent) 0%,
+    var(--cover-accent) var(--progress-pct),
+    rgba(255, 255, 255, 0.16) var(--progress-pct),
+    rgba(255, 255, 255, 0.16) 100%
+  );
+}
+
+.app-shell.mini-mode.mini-pos-lateral .progress-loading-bar {
+  width: 4px;
+  height: 100%;
+}
+
+/* Discreet Audio Indicator at Bottom in Collapsed Mode */
+.app-shell.mini-mode.mini-pos-lateral .player-right {
+  grid-area: right;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.app-shell.mini-mode.mini-pos-lateral:not(.mini-expanded) #btn-mute {
+  display: inline-flex !important;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--cover-accent);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Hover-Expanded Lateral Drawer (244x340 — Left & True Specular Right) */
+.app-shell.mini-mode.mini-pos-left.mini-expanded .player-bar {
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-areas:
+    "left left"
+    "timeline controls"
+    "right right";
+  padding: 12px 14px 12px 12px;
+  row-gap: 10px;
+  column-gap: 8px;
+}
+
+.app-shell.mini-mode.mini-pos-right.mini-expanded .player-bar {
+  grid-template-columns: minmax(0, 1fr) 34px;
+  grid-template-areas:
+    "left left"
+    "controls timeline"
+    "right right";
+  padding: 12px 12px 12px 14px;
+  row-gap: 10px;
+  column-gap: 8px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-left {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.app-shell.mini-mode.mini-pos-right.mini-expanded .player-left {
+  flex-direction: row-reverse;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-left .track-meta {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  text-align: left;
+  gap: 2px;
+  animation: miniFadeIn 0.2s ease both;
+}
+
+.app-shell.mini-mode.mini-pos-right.mini-expanded .player-left .track-meta {
+  text-align: right;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-left .track-title {
+  width: 100%;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.22;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-left .track-artist {
+  display: block !important;
+  width: 100%;
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-controls-row {
+  gap: 10px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .play-btn {
+  width: 48px;
+  height: 48px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .play-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-timeline-row {
+  padding: 2px 0;
+  gap: 5px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-timeline-row .time-label {
+  display: block !important;
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-progress-track {
+  width: 14px;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .progress-bar-input,
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-progress-track:hover .progress-bar-input {
+  width: 5px;
+  height: 100% !important;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded .player-right {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 38px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 10px;
+  animation: miniFadeIn 0.2s ease both;
+}
+
+.app-shell.mini-mode.mini-pos-right.mini-expanded .player-right {
+  flex-direction: row-reverse;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded #btn-mute {
+  display: inline-flex !important;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded #volume-slider {
+  display: block !important;
+  flex: 1;
+  min-width: 64px;
+  max-width: none;
+  width: auto;
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded #btn-player-mini {
+  position: static !important;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  margin-left: 8px;
+  background: var(--cover-soft);
+  border: 1px solid var(--cover-border);
+  color: var(--cover-accent);
+  box-shadow: 0 0 12px var(--cover-soft);
+}
+
+.app-shell.mini-mode.mini-pos-lateral.mini-expanded #btn-player-mini:hover {
+  background: var(--cover-accent);
+  color: var(--cover-accent-fg);
+}
+
+.app-shell.mini-mode.mini-pos-right.mini-expanded #btn-player-mini {
+  margin-left: 0;
+  margin-right: 8px;
+}
+
+@keyframes miniFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .hidden {

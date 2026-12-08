@@ -2,7 +2,11 @@
 #include "aether/startup_registry.hpp"
 #include "aether/utf8_util.hpp"
 
+#include <windows.h>
+#include <winhttp.h>
+
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <utility>
@@ -36,6 +40,121 @@ std::string extract_engine_error(const std::string& resp_body, int status) {
         }
     }
     return "El motor remoto respondió con estado HTTP " + std::to_string(status);
+}
+
+bool probe_https_endpoint(HINTERNET session,
+                          const wchar_t* host,
+                          const wchar_t* verb,
+                          const wchar_t* path,
+                          DWORD& status_out,
+                          DWORD& err_out) {
+    status_out = 0;
+    err_out = 0;
+    HINTERNET connect = WinHttpConnect(session, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!connect) {
+        err_out = GetLastError();
+        return false;
+    }
+    HINTERNET request = WinHttpOpenRequest(
+        connect,
+        verb,
+        path,
+        nullptr,
+        WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        WINHTTP_FLAG_SECURE | WINHTTP_FLAG_BYPASS_PROXY_CACHE);
+    if (!request) {
+        err_out = GetLastError();
+        WinHttpCloseHandle(connect);
+        return false;
+    }
+
+    BOOL ok = WinHttpSendRequest(
+        request,
+        WINHTTP_NO_ADDITIONAL_HEADERS,
+        0,
+        WINHTTP_NO_REQUEST_DATA,
+        0,
+        0,
+        0);
+    if (ok) {
+        ok = WinHttpReceiveResponse(request, nullptr);
+    }
+    if (!ok) {
+        err_out = GetLastError();
+        WinHttpCloseHandle(request);
+        WinHttpCloseHandle(connect);
+        return false;
+    }
+
+    DWORD status_code = 0;
+    DWORD status_size = sizeof(status_code);
+    if (WinHttpQueryHeaders(
+            request,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX,
+            &status_code,
+            &status_size,
+            WINHTTP_NO_HEADER_INDEX)) {
+        status_out = status_code;
+    } else {
+        err_out = GetLastError();
+    }
+
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connect);
+    return status_out >= 200 && status_out < 500;
+}
+
+JsonValue probe_internet_connectivity() {
+    const auto t0 = std::chrono::steady_clock::now();
+    HINTERNET session = WinHttpOpen(
+        L"Aether/1.1 ConnectivityCheck",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0);
+    if (!session) {
+        JsonObject res;
+        res["online"] = false;
+        res["latencyMs"] = 0;
+        res["statusCode"] = 0;
+        res["host"] = "";
+        res["error"] = "No se pudo inicializar WinHTTP (" + std::to_string(GetLastError()) + ")";
+        return JsonValue(std::move(res));
+    }
+
+    WinHttpSetTimeouts(session, 1800, 1800, 1800, 1800);
+
+    DWORD status = 0;
+    DWORD err = 0;
+    std::string hit_host = "music.youtube.com";
+    bool online = probe_https_endpoint(session, L"music.youtube.com", L"HEAD", L"/", status, err);
+    if (!online) {
+        WinHttpSetTimeouts(session, 1200, 1200, 1200, 1200);
+        DWORD status2 = 0;
+        DWORD err2 = 0;
+        if (probe_https_endpoint(session, L"www.gstatic.com", L"GET", L"/generate_204", status2, err2)) {
+            online = true;
+            status = status2;
+            err = 0;
+            hit_host = "www.gstatic.com";
+        } else if (err == 0) {
+            err = err2;
+        }
+    }
+
+    WinHttpCloseHandle(session);
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+
+    JsonObject res;
+    res["online"] = online;
+    res["latencyMs"] = static_cast<int>(elapsed_ms);
+    res["statusCode"] = static_cast<int>(status);
+    res["host"] = online ? hit_host : "";
+    res["error"] = online ? "" : ("Sin conexión a internet (WinHTTP " + std::to_string(err) + ")");
+    return JsonValue(std::move(res));
 }
 
 }  // namespace
@@ -83,6 +202,7 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         JsonObject win_info;
         win_info["maximized"] = window_cbs_.is_maximized ? window_cbs_.is_maximized() : false;
         win_info["miniMode"] = window_cbs_.is_mini_mode ? window_cbs_.is_mini_mode() : false;
+        win_info["miniPosition"] = window_cbs_.get_mini_position ? window_cbs_.get_mini_position() : config_.get_config().mini_position;
         info["window"] = JsonValue(std::move(win_info));
         return make_ok(JsonValue(std::move(info)));
     }
@@ -93,6 +213,9 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
 
     if (method == "config.update") {
         AppConfig updated = config_.update_config(params);
+        if (params.find("miniPosition") != params.end() && window_cbs_.set_mini_position) {
+            window_cbs_.set_mini_position(updated.mini_position);
+        }
         return make_ok(updated.to_json());
     }
 
@@ -213,6 +336,30 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
             return make_error("not_found", "Playlist no encontrada.");
         }
         return make_ok(updated->to_json());
+    }
+
+    if (method == "playlists.touchPlayed") {
+        std::string id;
+        if (auto it = params.find("id"); it != params.end() && it->second.is_string()) {
+            id = it->second.as_string();
+        }
+        if (id.empty()) {
+            return make_error("invalid_params", "Falta el campo 'id' de la playlist.");
+        }
+        auto touched = config_.mark_playlist_played(id);
+        if (!touched) {
+            return make_error("not_found", "Playlist no encontrada.");
+        }
+        auto lists = config_.list_playlists();
+        JsonArray arr;
+        arr.reserve(lists.size());
+        for (const auto& pl : lists) {
+            arr.push_back(pl.to_json());
+        }
+        JsonObject res;
+        res["playlist"] = touched->to_json();
+        res["playlists"] = JsonValue(std::move(arr));
+        return make_ok(JsonValue(std::move(res)));
     }
 
     if (method == "playlists.delete") {
@@ -702,9 +849,11 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         }
         bool mini_now = window_cbs_.set_mini_mode ? window_cbs_.set_mini_mode(enabled) : false;
         bool max_now = window_cbs_.is_maximized ? window_cbs_.is_maximized() : false;
+        std::string pos_now = window_cbs_.get_mini_position ? window_cbs_.get_mini_position() : config_.get_config().mini_position;
         JsonObject res;
         res["miniMode"] = mini_now;
         res["maximized"] = max_now;
+        res["miniPosition"] = pos_now;
         return make_ok(JsonValue(std::move(res)));
     }
 
@@ -717,6 +866,28 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         JsonObject res;
         res["miniExpanded"] = expanded_now;
         return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "window.setMiniPosition") {
+        std::string raw_pos = "top";
+        if (auto it = params.find("position"); it != params.end() && it->second.is_string()) {
+            raw_pos = it->second.as_string();
+        }
+        std::string norm_pos = (raw_pos == "left" || raw_pos == "right") ? raw_pos : "top";
+        JsonObject patch;
+        patch["miniPosition"] = norm_pos;
+        AppConfig updated = config_.update_config(patch);
+        std::string applied = window_cbs_.set_mini_position
+                                  ? window_cbs_.set_mini_position(updated.mini_position)
+                                  : updated.mini_position;
+        JsonObject res;
+        res["miniPosition"] = applied;
+        res["miniMode"] = window_cbs_.is_mini_mode ? window_cbs_.is_mini_mode() : false;
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "system.checkConnectivity") {
+        return make_ok(probe_internet_connectivity());
     }
 
     if (method == "system.getStartup") {

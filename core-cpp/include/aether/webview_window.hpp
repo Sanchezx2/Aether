@@ -38,6 +38,8 @@ public:
     bool is_mini_mode() const { return mini_mode_; }
     bool set_mini_expanded(bool expanded);
     bool is_mini_expanded() const { return mini_expanded_; }
+    std::string set_mini_position(const std::string& position);
+    const std::string& get_mini_position() const { return mini_position_; }
 
 private:
     AppPaths paths_;
@@ -58,11 +60,21 @@ private:
     bool last_maximized_{false};
     bool mini_mode_{false};
     bool mini_expanded_{false};
+    std::string mini_position_{"top"};
     bool pre_mini_maximized_{false};
     int pre_mini_rect_[4]{100, 100, 1380, 920};
+    bool mini_anim_active_{false};
+    unsigned long long mini_anim_start_ms_{0};
+    unsigned long long mini_anim_duration_ms_{180};
+    int mini_anim_from_[4]{0, 0, 0, 0};
+    int mini_anim_to_[4]{0, 0, 0, 0};
 
     bool init_webview2();
     void resize_webview();
+    void compute_mini_target_rect(bool recenter, int& x, int& y, int& w, int& h) const;
+    void apply_mini_geometry(bool recenter, bool activate, bool animate = false);
+    void step_mini_animation();
+    void stop_mini_animation();
     void flush_pending_messages();
     void enqueue_raw_message(std::string raw_json);
     void handle_web_message(std::string_view raw_json);

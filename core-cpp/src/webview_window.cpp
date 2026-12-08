@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <thread>
 #include <utility>
 
@@ -19,6 +20,7 @@ constexpr UINT WM_AETHER_DISPATCH_EVENT = WM_APP + 101;
 constexpr UINT WM_AETHER_PICK_FOLDER = WM_APP + 102;
 constexpr UINT WM_AETHER_WINDOW_DRAG = WM_APP + 103;
 constexpr UINT_PTR TIMER_SMOKE_CLOSE = 1;
+constexpr UINT_PTR TIMER_MINI_ANIM = 2;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 constexpr DWORD kDwmUseImmersiveDarkMode = 20;
@@ -267,6 +269,11 @@ bool WebViewWindow::init_webview2() {
 
                         std::wstring wide_url = utf8_to_wide(start_url_);
                         wv->Navigate(wide_url.c_str());
+
+                        HWND main_hwnd = static_cast<HWND>(hwnd_);
+                        if (!mini_mode_ && !IsIconic(main_hwnd) && GetForegroundWindow() == main_hwnd) {
+                            controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                        }
                     }
                     return S_OK;
                 });
@@ -350,7 +357,8 @@ void WebViewWindow::handle_web_message(std::string_view raw_json) {
             const bool async_method =
                 (method.rfind("remote.", 0) == 0) ||
                 (method == "engine.checkUpdate") ||
-                (method == "library.scan");
+                (method == "library.scan") ||
+                (method == "system.checkConnectivity");
             if (async_method) {
                 std::string payload(raw_json);
                 auto alive = alive_flag_;
@@ -441,12 +449,138 @@ bool WebViewWindow::is_maximized() const {
     return IsZoomed(static_cast<HWND>(hwnd_)) != FALSE;
 }
 
+void WebViewWindow::stop_mini_animation() {
+    mini_anim_active_ = false;
+    if (hwnd_) {
+        KillTimer(static_cast<HWND>(hwnd_), TIMER_MINI_ANIM);
+    }
+}
+
+void WebViewWindow::compute_mini_target_rect(bool recenter, int& x, int& y, int& w, int& h) const {
+    HWND hwnd = static_cast<HWND>(hwnd_);
+    RECT cur{};
+    GetWindowRect(hwnd, &cur);
+
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+
+    int wl = 0;
+    int wt = 0;
+    int wr = 1280;
+    int wb = 720;
+    if (GetMonitorInfoW(mon, &mi)) {
+        wl = static_cast<int>(mi.rcWork.left);
+        wt = static_cast<int>(mi.rcWork.top);
+        wr = static_cast<int>(mi.rcWork.right);
+        wb = static_cast<int>(mi.rcWork.bottom);
+    }
+    const int work_w = std::max(320, wr - wl);
+    const int work_h = std::max(320, wb - wt);
+
+    if (mini_position_ == "left" || mini_position_ == "right") {
+        const int lateral_h = std::min(340, std::max(260, work_h - 24));
+        w = mini_expanded_ ? 244 : 72;
+        h = lateral_h;
+        if (recenter) {
+            x = (mini_position_ == "right") ? std::max(wl, wr - w) : wl;
+            y = wt + std::max(8, (work_h - h) / 2);
+        } else {
+            y = std::clamp(static_cast<int>(cur.top), wt + 4, std::max(wt + 4, wb - h - 4));
+            if (mini_position_ == "right") {
+                const int anchor_right = std::clamp(static_cast<int>(cur.right), wl + w, wr);
+                x = std::clamp(anchor_right - w, wl, std::max(wl, wr - w));
+            } else {
+                x = std::clamp(static_cast<int>(cur.left), wl, std::max(wl, wr - w));
+            }
+        }
+    } else {
+        w = mini_expanded_ ? 428 : 288;
+        h = mini_expanded_ ? 118 : 46;
+        if (recenter) {
+            x = wl + std::max(0, (work_w - w) / 2);
+            y = wt + 10;
+        } else {
+            const int cx = (static_cast<int>(cur.left) + static_cast<int>(cur.right)) / 2;
+            x = std::clamp(cx - w / 2, wl + 8, std::max(wl + 8, wr - w - 8));
+            y = std::clamp(static_cast<int>(cur.top), wt + 4, std::max(wt + 4, wb - h - 4));
+        }
+    }
+}
+
+void WebViewWindow::step_mini_animation() {
+    if (!mini_anim_active_ || !hwnd_ || !mini_mode_) {
+        stop_mini_animation();
+        return;
+    }
+
+    HWND hwnd = static_cast<HWND>(hwnd_);
+    const unsigned long long now = GetTickCount64();
+    const unsigned long long elapsed = now >= mini_anim_start_ms_ ? (now - mini_anim_start_ms_) : 0;
+    const double raw_t = mini_anim_duration_ms_ > 0
+                             ? std::min(1.0, static_cast<double>(elapsed) / static_cast<double>(mini_anim_duration_ms_))
+                             : 1.0;
+    const double inv = 1.0 - raw_t;
+    const double ease = 1.0 - inv * inv * inv;
+
+    const int ix = static_cast<int>(std::lround(mini_anim_from_[0] + (mini_anim_to_[0] - mini_anim_from_[0]) * ease));
+    const int iy = static_cast<int>(std::lround(mini_anim_from_[1] + (mini_anim_to_[1] - mini_anim_from_[1]) * ease));
+    const int iw = static_cast<int>(std::lround(mini_anim_from_[2] + (mini_anim_to_[2] - mini_anim_from_[2]) * ease));
+    const int ih = static_cast<int>(std::lround(mini_anim_from_[3] + (mini_anim_to_[3] - mini_anim_from_[3]) * ease));
+
+    SetWindowPos(hwnd, HWND_TOPMOST, ix, iy, iw, ih, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    resize_webview();
+
+    if (raw_t >= 1.0) {
+        stop_mini_animation();
+    }
+}
+
+void WebViewWindow::apply_mini_geometry(bool recenter, bool activate, bool animate) {
+    if (!hwnd_ || !mini_mode_) return;
+    HWND hwnd = static_cast<HWND>(hwnd_);
+
+    int tx = 0;
+    int ty = 0;
+    int tw = 288;
+    int th = 46;
+    compute_mini_target_rect(recenter, tx, ty, tw, th);
+
+    if (animate && !activate) {
+        RECT cur{};
+        GetWindowRect(hwnd, &cur);
+        mini_anim_from_[0] = static_cast<int>(cur.left);
+        mini_anim_from_[1] = static_cast<int>(cur.top);
+        mini_anim_from_[2] = std::max(1, static_cast<int>(cur.right - cur.left));
+        mini_anim_from_[3] = std::max(1, static_cast<int>(cur.bottom - cur.top));
+        mini_anim_to_[0] = tx;
+        mini_anim_to_[1] = ty;
+        mini_anim_to_[2] = tw;
+        mini_anim_to_[3] = th;
+        mini_anim_start_ms_ = GetTickCount64();
+        mini_anim_duration_ms_ = 200;
+        mini_anim_active_ = true;
+        SetTimer(hwnd, TIMER_MINI_ANIM, 12, nullptr);
+        step_mini_animation();
+        return;
+    }
+
+    stop_mini_animation();
+    const UINT flags = activate
+                           ? (SWP_SHOWWINDOW | SWP_FRAMECHANGED)
+                           : (SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    SetWindowPos(hwnd, HWND_TOPMOST, tx, ty, tw, th, flags);
+    resize_webview();
+}
+
 bool WebViewWindow::set_mini_mode(bool enabled) {
     if (!hwnd_) return false;
     HWND hwnd = static_cast<HWND>(hwnd_);
     if (mini_mode_ == enabled) {
         return mini_mode_;
     }
+
+    stop_mini_animation();
 
     if (enabled) {
         pre_mini_maximized_ = (IsZoomed(hwnd) != FALSE);
@@ -463,29 +597,20 @@ bool WebViewWindow::set_mini_mode(bool enabled) {
         if (pre_mini_maximized_) {
             ShowWindow(hwnd, SW_RESTORE);
         }
-        MONITORINFO mi{};
-        mi.cbSize = sizeof(mi);
-        HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        const int w = 288;
-        const int h = 46;
-        int x = 500;
-        int y = 12;
-        if (GetMonitorInfoW(mon, &mi)) {
-            int work_w = static_cast<int>(mi.rcWork.right - mi.rcWork.left);
-            x = static_cast<int>(mi.rcWork.left) + std::max(0, (work_w - w) / 2);
-            y = static_cast<int>(mi.rcWork.top) + 10;
-        }
-        SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            x,
-            y,
-            w,
-            h,
-            SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style &= ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW);
+        style |= static_cast<LONG_PTR>(WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        DWORD corner_pref = kDwmWcpRound;
+        DwmSetWindowAttribute(hwnd, kDwmWindowCornerPreference, &corner_pref, sizeof(corner_pref));
+        apply_mini_geometry(true, true, false);
     } else {
         mini_expanded_ = false;
         mini_mode_ = false;
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style &= ~static_cast<LONG_PTR>(WS_POPUP);
+        style |= static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
         int rw = std::max(920, pre_mini_rect_[2] - pre_mini_rect_[0]);
         int rh = std::max(620, pre_mini_rect_[3] - pre_mini_rect_[1]);
         SetWindowPos(
@@ -496,6 +621,10 @@ bool WebViewWindow::set_mini_mode(bool enabled) {
             rw,
             rh,
             SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        MARGINS shadow_margins{0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &shadow_margins);
+        DWORD corner_pref = kDwmWcpRound;
+        DwmSetWindowAttribute(hwnd, kDwmWindowCornerPreference, &corner_pref, sizeof(corner_pref));
         if (pre_mini_maximized_) {
             ShowWindow(hwnd, SW_MAXIMIZE);
         }
@@ -503,11 +632,22 @@ bool WebViewWindow::set_mini_mode(bool enabled) {
 
     resize_webview();
     last_maximized_ = (IsZoomed(hwnd) != FALSE);
+    const bool fg_main = (!mini_mode_ && !IsIconic(hwnd) && GetForegroundWindow() == hwnd);
+    if (fg_main && controller_) {
+        static_cast<ICoreWebView2Controller*>(controller_)->MoveFocus(
+            COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    }
     JsonObject st;
     st["maximized"] = last_maximized_;
     st["miniMode"] = mini_mode_;
     st["miniExpanded"] = mini_expanded_;
+    st["miniPosition"] = mini_position_;
     post_event("window.state", JsonValue(std::move(st)));
+
+    JsonObject foc;
+    foc["active"] = fg_main;
+    foc["miniMode"] = mini_mode_;
+    post_event("window.focus", JsonValue(std::move(foc)));
     return mini_mode_;
 }
 
@@ -515,39 +655,24 @@ bool WebViewWindow::set_mini_expanded(bool expanded) {
     if (!hwnd_ || !mini_mode_) return false;
     if (mini_expanded_ == expanded) return mini_expanded_;
 
-    HWND hwnd = static_cast<HWND>(hwnd_);
     mini_expanded_ = expanded;
-
-    RECT cur{};
-    GetWindowRect(hwnd, &cur);
-    int cx = (static_cast<int>(cur.left) + static_cast<int>(cur.right)) / 2;
-    int y = static_cast<int>(cur.top);
-    const int w = expanded ? 428 : 288;
-    const int h = expanded ? 118 : 46;
-
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    int x = cx - w / 2;
-    if (GetMonitorInfoW(mon, &mi)) {
-        int wl = static_cast<int>(mi.rcWork.left);
-        int wr = static_cast<int>(mi.rcWork.right);
-        int wt = static_cast<int>(mi.rcWork.top);
-        int wb = static_cast<int>(mi.rcWork.bottom);
-        x = std::clamp(x, wl + 8, std::max(wl + 8, wr - w - 8));
-        y = std::clamp(y, wt + 4, std::max(wt + 4, wb - h - 4));
-    }
-
-    SetWindowPos(
-        hwnd,
-        HWND_TOPMOST,
-        x,
-        y,
-        w,
-        h,
-        SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    resize_webview();
+    apply_mini_geometry(false, false, true);
     return mini_expanded_;
+}
+
+std::string WebViewWindow::set_mini_position(const std::string& position) {
+    mini_position_ = (position == "left" || position == "right") ? position : "top";
+    if (mini_mode_ && hwnd_) {
+        apply_mini_geometry(true, false, true);
+        HWND hwnd = static_cast<HWND>(hwnd_);
+        JsonObject st;
+        st["maximized"] = (IsZoomed(hwnd) != FALSE);
+        st["miniMode"] = mini_mode_;
+        st["miniExpanded"] = mini_expanded_;
+        st["miniPosition"] = mini_position_;
+        post_event("window.state", JsonValue(std::move(st)));
+    }
+    return mini_position_;
 }
 
 LRESULT CALLBACK WebViewWindow::window_proc_static(void* hwnd_raw, unsigned int msg, unsigned long long wparam, long long lparam) {
@@ -589,6 +714,26 @@ LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned lo
         }
         case WM_NCACTIVATE:
             return TRUE;
+        case WM_ACTIVATE: {
+            const bool active = (LOWORD(wparam) != WA_INACTIVE) && (HIWORD(wparam) == 0);
+            JsonObject st;
+            st["active"] = active && !mini_mode_;
+            st["miniMode"] = mini_mode_;
+            post_event("window.focus", JsonValue(std::move(st)));
+            LRESULT res = DefWindowProcW(hwnd, msg, wparam, lparam);
+            if (active && !mini_mode_ && controller_) {
+                static_cast<ICoreWebView2Controller*>(controller_)->MoveFocus(
+                    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+            return res;
+        }
+        case WM_SETFOCUS: {
+            if (controller_ && !mini_mode_ && !IsIconic(hwnd) && GetForegroundWindow() == hwnd) {
+                static_cast<ICoreWebView2Controller*>(controller_)->MoveFocus(
+                    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+            return 0;
+        }
         case WM_SIZE: {
             resize_webview();
             bool max_now = (IsZoomed(hwnd) != FALSE);
@@ -602,14 +747,20 @@ LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned lo
             return 0;
         }
         case WM_AETHER_WINDOW_DRAG:
+            stop_mini_animation();
             ReleaseCapture();
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
             return 0;
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
             if (mini_mode_) {
-                mmi->ptMinTrackSize.x = 240;
-                mmi->ptMinTrackSize.y = 40;
+                if (mini_position_ == "left" || mini_position_ == "right") {
+                    mmi->ptMinTrackSize.x = 60;
+                    mmi->ptMinTrackSize.y = 240;
+                } else {
+                    mmi->ptMinTrackSize.x = 240;
+                    mmi->ptMinTrackSize.y = 40;
+                }
             } else {
                 mmi->ptMinTrackSize.x = 920;
                 mmi->ptMinTrackSize.y = 620;
@@ -634,8 +785,13 @@ LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned lo
                 DestroyWindow(hwnd);
                 return 0;
             }
+            if (wparam == TIMER_MINI_ANIM) {
+                step_mini_animation();
+                return 0;
+            }
             break;
         case WM_DESTROY:
+            stop_mini_animation();
             if (alive_flag_) {
                 alive_flag_->store(false);
             }

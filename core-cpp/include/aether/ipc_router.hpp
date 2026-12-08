@@ -23,6 +23,8 @@ public:
         std::function<bool(bool)> set_mini_mode;
         std::function<bool()> is_mini_mode;
         std::function<bool(bool)> set_mini_expanded;
+        std::function<std::string(const std::string&)> set_mini_position;
+        std::function<std::string()> get_mini_position;
     };
 
     IpcRouter(AppPaths paths,

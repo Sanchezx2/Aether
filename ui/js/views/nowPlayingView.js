@@ -1,6 +1,6 @@
 import {
   buildThumbUrl,
-  formatTime,
+  formatTrackDuration,
   getCurrentTrack,
   getTrackKey,
   isTrackFavorite,
@@ -214,7 +214,7 @@ function renderUpNextTab(current) {
             <div class="np-track-title">${escapeHtml(track.title)}</div>
             <div class="np-track-sub">${escapeHtml(track.artist)}${track.isRemote ? " · Remoto" : ""}</div>
           </div>
-          <span class="np-track-dur">${formatTime(track.durationSec)}</span>
+          <span class="np-track-dur">${formatTrackDuration(track)}</span>
           <button class="icon-btn np-remove-q" data-q-idx="${idx}" aria-label="Quitar de la cola">&times;</button>
         </div>
       `;
@@ -315,7 +315,7 @@ function renderSimilarTab(current) {
             <div class="np-track-title">${escapeHtml(track.title)}</div>
             <div class="np-track-sub">${escapeHtml(track.artist)}</div>
           </div>
-          <span class="np-track-dur">${formatTime(track.durationSec)}</span>
+          <span class="np-track-dur">${formatTrackDuration(track)}</span>
           <button class="btn btn-ghost btn-sm np-rel-enqueue" data-rel-idx="${idx}">+ Cola</button>
         </div>
       `;

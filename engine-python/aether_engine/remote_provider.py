@@ -11,7 +11,7 @@ import unicodedata
 import uuid
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -266,7 +266,15 @@ def _parse_duration_seconds(raw: Any) -> int:
         return int(raw)
     if not isinstance(raw, str):
         return 0
-    parts = [p.strip() for p in raw.split(":") if p.strip().isdigit()]
+    cleaned = raw.strip()
+    if not cleaned:
+        return 0
+    if ":" not in cleaned:
+        try:
+            return max(0, int(float(cleaned)))
+        except ValueError:
+            return 0
+    parts = [p.strip() for p in cleaned.split(":") if p.strip().isdigit()]
     if not parts:
         return 0
     total = 0
@@ -428,6 +436,7 @@ class HybridRemoteProvider:
         self._search_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._suggestions_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._lyrics_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._duration_cache: dict[str, int] = {}
         self._related_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._artist_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._artist_profile_cache: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -1021,6 +1030,68 @@ class HybridRemoteProvider:
             self._save_disk_cache()
         return {"artists": [item for item in resolved if item.get("name")]}
 
+    def _fill_missing_durations(
+        self,
+        tracks: list[RemoteTrack],
+        ytm: Any,
+        extra_map: dict[str, int] | None = None,
+    ) -> list[RemoteTrack]:
+        if not tracks:
+            return []
+        updated: list[RemoteTrack] = []
+        missing_indices: list[int] = []
+
+        for idx, tr in enumerate(tracks):
+            dur = int(tr.duration_sec or 0)
+            if dur <= 0 and extra_map:
+                dur = int(extra_map.get(tr.video_id) or 0)
+            if dur <= 0:
+                with self._meta_cache_lock:
+                    dur = int(self._duration_cache.get(tr.video_id) or 0)
+            if dur > 0 and dur != tr.duration_sec:
+                tr = replace(tr, duration_sec=dur)
+                with self._meta_cache_lock:
+                    if len(self._duration_cache) > 1024:
+                        self._duration_cache.clear()
+                    self._duration_cache[tr.video_id] = dur
+            elif dur <= 0 and tr.video_id and len(missing_indices) < 8:
+                missing_indices.append(idx)
+            updated.append(tr)
+
+        if missing_indices and ytm is not None:
+            def _fetch_song_duration(vid: str) -> int:
+                try:
+                    info = ytm.get_song(vid) or {}
+                    details = info.get("videoDetails") if isinstance(info, dict) else None
+                    if isinstance(details, dict):
+                        return _parse_duration_seconds(details.get("lengthSeconds"))
+                except Exception:
+                    return 0
+                return 0
+
+            pool = ThreadPoolExecutor(max_workers=min(5, len(missing_indices)))
+            try:
+                fut_map = {
+                    pool.submit(_fetch_song_duration, updated[idx].video_id): idx
+                    for idx in missing_indices
+                }
+                done, _ = wait(fut_map.keys(), timeout=4.5)
+                for fut in done:
+                    idx = fut_map[fut]
+                    try:
+                        resolved_dur = int(fut.result() or 0)
+                        if resolved_dur > 0:
+                            tr = updated[idx]
+                            updated[idx] = replace(tr, duration_sec=resolved_dur)
+                            with self._meta_cache_lock:
+                                self._duration_cache[tr.video_id] = resolved_dur
+                    except Exception:
+                        pass
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        return updated
+
     def get_artist_profile(self, browse_id: str = "", name: str = "") -> dict[str, Any]:
         bid = str(browse_id or "").strip()
         artist_name = " ".join(str(name or "").split()).strip()
@@ -1116,7 +1187,29 @@ class HybridRemoteProvider:
         if len(desc) > 260:
             desc = desc[:257].rstrip() + "..."
 
-        songs = _dedupe_tracks_prefer_explicit(songs)
+        songs = _dedupe_tracks_prefer_explicit(songs)[:12]
+
+        extra_dur_map: dict[str, int] = {}
+        if any((s.duration_sec or 0) <= 0 for s in songs):
+            songs_bid = str((art.get("songs") or {}).get("browseId") or "").strip()
+            if songs_bid.startswith("VL"):
+                songs_bid = songs_bid[2:]
+            if songs_bid:
+                try:
+                    pl = ytm.get_playlist(songs_bid, limit=20) or {}
+                    for p_item in pl.get("tracks") or []:
+                        p_vid = str((p_item or {}).get("videoId") or "").strip()
+                        if not p_vid:
+                            continue
+                        p_dur = p_item.get("duration_seconds")
+                        if not isinstance(p_dur, int):
+                            p_dur = _parse_duration_seconds(p_dur if p_dur is not None else p_item.get("duration"))
+                        if p_dur > 0:
+                            extra_dur_map[p_vid] = p_dur
+                except Exception:
+                    pass
+            songs = self._fill_missing_durations(songs, ytm, extra_dur_map)
+
         payload = {
             "artist": {
                 "name": canonical_name,
@@ -1127,7 +1220,7 @@ class HybridRemoteProvider:
                 "thumbnailUrl": square_thumb or banner_thumb,
                 "bannerUrl": banner_thumb or square_thumb,
             },
-            "songs": [s.to_dict() for s in songs[:12]],
+            "songs": [s.to_dict() for s in songs],
             "albums": albums,
         }
         with self._meta_cache_lock:
@@ -1179,6 +1272,8 @@ class HybridRemoteProvider:
             )
 
         tracks = _dedupe_tracks_prefer_explicit(tracks)
+        if any((t.duration_sec or 0) <= 0 for t in tracks):
+            tracks = self._fill_missing_durations(tracks, ytm)
         payload = {
             "browseId": bid,
             "title": alb_title,
@@ -1544,9 +1639,23 @@ class HybridRemoteProvider:
             album = album_info.strip()
         else:
             album = "YouTube Music"
-        duration_sec = item.get("duration_seconds")
-        if not isinstance(duration_sec, int):
+        raw_dur_sec = item.get("duration_seconds")
+        duration_sec = 0
+        if isinstance(raw_dur_sec, (int, float)) and raw_dur_sec > 0:
+            duration_sec = int(raw_dur_sec)
+        elif isinstance(raw_dur_sec, str) and raw_dur_sec.strip():
+            duration_sec = _parse_duration_seconds(raw_dur_sec)
+        if duration_sec <= 0:
             duration_sec = _parse_duration_seconds(item.get("duration"))
+        vid_str = str(video_id)
+        if duration_sec > 0:
+            with self._meta_cache_lock:
+                if len(self._duration_cache) > 1024:
+                    self._duration_cache.clear()
+                self._duration_cache[vid_str] = duration_sec
+        else:
+            with self._meta_cache_lock:
+                duration_sec = int(self._duration_cache.get(vid_str) or 0)
         thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
         play_count = self._parse_play_count(item.get("views"))
         track = RemoteTrack(
