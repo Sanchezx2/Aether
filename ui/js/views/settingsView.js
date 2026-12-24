@@ -45,7 +45,7 @@ function getUpdaterUiMeta(upd) {
 
 function getAppUpdateUiMeta(upd) {
   const status = upd?.status || "idle";
-  const currentVer = upd?.currentVersion || state.appInfo?.version || "1.3.0";
+  const currentVer = upd?.currentVersion || state.appInfo?.version || "1.3.1";
   const busy = status === "checking" || status === "downloading" || status === "installing";
   let dotClass = "ok";
   if (busy) {
@@ -135,7 +135,7 @@ export function renderSettingsView(container, actions) {
       <section class="settings-card">
         <div class="settings-card-main">
           <h2>Apariencia y temas</h2>
-          <p class="settings-desc">Alterna entre el estilo Base moderno o la colección Clásica con madera cálida y estantería de vinilos.</p>
+          <p class="settings-desc">Alterna entre el tema Aether y el tema Clásico.</p>
           <div class="settings-status-line" style="margin-top:10px;flex-wrap:wrap;gap:10px;">
             <span style="color:var(--text-secondary);font-size:12.5px;">Tema:</span>
             <div class="dl-pause-pills">
@@ -144,18 +144,20 @@ export function renderSettingsView(container, actions) {
                 class="pill-choice ${!isClassic ? "active" : ""}"
                 type="button"
                 aria-pressed="${!isClassic ? "true" : "false"}"
-              >Base</button>
+              >Aether</button>
               <button
                 id="set-style-classic"
                 class="pill-choice ${isClassic ? "active" : ""}"
                 type="button"
                 aria-pressed="${isClassic ? "true" : "false"}"
-              >Clásico (Estantería)</button>
+              >Clásico</button>
             </div>
           </div>
-          <div class="theme-swatches${isClassic ? " is-classic-muted" : ""}" style="margin-top:12px;">
-            ${themeSwatchesHtml}
-          </div>
+          ${!isClassic ? `
+            <div class="theme-swatches" style="margin-top:12px;">
+              ${themeSwatchesHtml}
+            </div>
+          ` : ""}
         </div>
       </section>
 
@@ -362,6 +364,13 @@ export function renderSettingsView(container, actions) {
   });
 
   container.querySelector("#set-style-classic")?.addEventListener("click", () => {
+    try {
+      if (state.theme && state.theme !== "classic-shelf") {
+        localStorage.setItem("aether.lastBaseTheme", state.theme);
+      }
+    } catch {
+      // Ignore storage error
+    }
     actions.setTheme("classic-shelf");
   });
 

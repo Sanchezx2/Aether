@@ -158,7 +158,7 @@ export const THEME_PRESETS = [
   { id: "emerald-noir", label: "Esmeralda Nocturna", swatch: "#34d399" },
   { id: "crimson-dusk", label: "Carmesí", swatch: "#fb7185" },
   { id: "obsidian-mono", label: "Obsidiana", swatch: "#e2e8f0" },
-  { id: "classic-shelf", label: "Clásico (Estantería)", swatch: "#c59356" },
+  { id: "classic-shelf", label: "Clásico", swatch: "#c59356" },
 ];
 
 export function isClassicShelfTheme() {
@@ -276,7 +276,7 @@ export const state = {
 
   appUpdate: {
     status: "idle", // idle | checking | up_to_date | available | downloading | installing | cancelled | error
-    currentVersion: "1.3.0",
+    currentVersion: "1.3.1",
     latestVersion: "",
     tagName: "",
     releaseUrl: "",

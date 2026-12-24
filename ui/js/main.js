@@ -168,7 +168,7 @@ let whatsNewCheckedThisBoot = false;
 function maybeShowWhatsNewOnStartup() {
   if (whatsNewCheckedThisBoot || state.miniMode || isWhatsNewOpen()) return;
   whatsNewCheckedThisBoot = true;
-  const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || "1.3.0";
+  const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || "1.3.1";
   const shouldOpen = shouldShowWhatsNew({
     currentVersion,
     lastSeenVersion: state.lastSeenChangelogVersion,

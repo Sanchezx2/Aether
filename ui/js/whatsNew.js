@@ -1,4 +1,18 @@
 export const CHANGELOG_ENTRIES = {
+  "1.3.1": {
+    title: "Novedades de Aether 1.3.1",
+    subtitle: "Ajuste rápido en el selector de temas de Ajustes.",
+    highlights: [
+      {
+        label: "Nombres de tema simplificados",
+        text: "El selector de Ajustes ahora muestra únicamente Aether y Clásico, sin subtítulos ni texto extra.",
+      },
+      {
+        label: "Colores de acento solo en Aether",
+        text: "El selector de colores se oculta automáticamente al activar Clásico para evitar volver al tema base por error, y conserva tu color al regresar a Aether.",
+      },
+    ],
+  },
   "1.3.0": {
     title: "Novedades de Aether 1.3.0",
     subtitle: "Nuevo tema clásico en nogal y latón, mejoras físicas de interacción y actualizador blindado.",
@@ -49,7 +63,7 @@ export function normalizeVersion(raw) {
 }
 
 export function getChangelogForVersion(version, fallbackNotes = "") {
-  const norm = normalizeVersion(version) || "1.3.0";
+  const norm = normalizeVersion(version) || "1.3.1";
   if (CHANGELOG_ENTRIES[norm]) {
     return { version: norm, ...CHANGELOG_ENTRIES[norm] };
   }

@@ -529,13 +529,8 @@
   font-weight: 700;
 }
 
-:root[data-theme="classic-shelf"] .theme-swatches.is-classic-muted {
-  opacity: 0.62;
-  transition: opacity 150ms ease;
-}
-
-:root[data-theme="classic-shelf"] .theme-swatches.is-classic-muted:hover {
-  opacity: 1;
+:root[data-theme="classic-shelf"] .theme-swatches {
+  display: none;
 }
 
 :root[data-theme="classic-shelf"] :focus-visible {
