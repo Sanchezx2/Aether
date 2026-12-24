@@ -647,7 +647,7 @@ void register_windows_uninstall_entry(const std::wstring& installDir) {
     const std::wstring uninstExe = installDir + L"\\uninstallaether.exe";
 
     write_reg_sz(hKey, L"DisplayName", L"Aether");
-    write_reg_sz(hKey, L"DisplayVersion", L"1.3.2");
+    write_reg_sz(hKey, L"DisplayVersion", L"1.3.3");
     write_reg_sz(hKey, L"Publisher", L"Carlos");
     write_reg_sz(hKey, L"DisplayIcon", GetFileAttributesW(iconPath.c_str()) != INVALID_FILE_ATTRIBUTES ? iconPath : exePath);
     write_reg_sz(hKey, L"InstallLocation", installDir);

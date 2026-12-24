@@ -2664,7 +2664,9 @@ function renderControlsAndStatus() {
   document.getElementById("repeat-one-badge").classList.toggle("hidden", state.repeatMode !== "one");
 
   const volSlider = document.getElementById("volume-slider");
-  volSlider.value = String(Math.round((state.muted ? 0 : state.volume) * 100));
+  const volPct = Math.round((state.muted ? 0 : state.volume) * 100);
+  volSlider.value = String(volPct);
+  volSlider.style.setProperty("--volume-pct", `${volPct}%`);
   document.getElementById("vol-waves").classList.toggle("hidden", state.muted || state.volume === 0);
   syncNavActivePill();
 }
@@ -3173,6 +3175,7 @@ function wireEvents() {
   document.querySelector(".player-left .track-meta")?.addEventListener("click", openExpandedSong);
 
   document.getElementById("volume-slider").addEventListener("input", (ev) => {
+    ev.target.style.setProperty("--volume-pct", `${Number(ev.target.value)}%`);
     player.setVolume(Number(ev.target.value) / 100);
   });
 

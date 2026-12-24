@@ -57,6 +57,75 @@ void attach_parent_console_if_needed() {
     }
 }
 
+class SingleInstanceMutex {
+public:
+    SingleInstanceMutex() = default;
+    ~SingleInstanceMutex() { release(); }
+
+    SingleInstanceMutex(const SingleInstanceMutex&) = delete;
+    SingleInstanceMutex& operator=(const SingleInstanceMutex&) = delete;
+
+    // Returns true if this process now owns the single-instance mutex.
+    bool acquire(const wchar_t* name, bool& already_exists_out) {
+        release();
+        already_exists_out = false;
+        handle_ = CreateMutexW(nullptr, TRUE, name);
+        if (!handle_) {
+            return true;
+        }
+        if (GetLastError() == ERROR_ALREADY_EXISTS) {
+            already_exists_out = true;
+            return false;
+        }
+        owned_ = true;
+        return true;
+    }
+
+    bool wait_acquire(DWORD timeout_ms) {
+        if (!handle_ || owned_) return owned_;
+        DWORD wait_res = WaitForSingleObject(handle_, timeout_ms);
+        if (wait_res == WAIT_OBJECT_0 || wait_res == WAIT_ABANDONED) {
+            owned_ = true;
+            return true;
+        }
+        return false;
+    }
+
+    void release() {
+        if (handle_) {
+            if (owned_) {
+                ReleaseMutex(handle_);
+                owned_ = false;
+            }
+            CloseHandle(handle_);
+            handle_ = nullptr;
+        }
+    }
+
+private:
+    HANDLE handle_{nullptr};
+    bool owned_{false};
+};
+
+bool focus_existing_instance() {
+    HWND existing = FindWindowW(aether::kMainWindowClassName, nullptr);
+    if (!existing) {
+        return false;
+    }
+    DWORD existing_pid = 0;
+    GetWindowThreadProcessId(existing, &existing_pid);
+    if (existing_pid != 0) {
+        AllowSetForegroundWindow(existing_pid);
+    }
+    const UINT activate_msg = RegisterWindowMessageW(aether::kActivateWindowMessageName);
+    if (activate_msg != 0) {
+        PostMessageW(existing, activate_msg, 0, 0);
+    }
+    ShowWindow(existing, IsIconic(existing) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(existing);
+    return true;
+}
+
 bool loopback_get(uint16_t port,
                   const std::string& path,
                   const std::string& extra_header,
@@ -439,6 +508,35 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         LocalFree(argv);
     }
 
+    SingleInstanceMutex single_instance;
+    if (!opts.self_test) {
+        bool already_exists = false;
+        if (!single_instance.acquire(aether::kSingleInstanceMutexName, already_exists) && already_exists) {
+            // Brief wait so an updater relaunch (--relaunch) succeeds cleanly if the previous instance is exiting.
+            bool acquired = false;
+            for (int attempt = 0; attempt < 15; ++attempt) {
+                if (single_instance.wait_acquire(40)) {
+                    acquired = true;
+                    break;
+                }
+                if (focus_existing_instance()) {
+                    single_instance.release();
+                    if (SUCCEEDED(com_hr)) {
+                        CoUninitialize();
+                    }
+                    return 0;
+                }
+            }
+            if (!acquired) {
+                single_instance.release();
+                if (SUCCEEDED(com_hr)) {
+                    CoUninitialize();
+                }
+                return 0;
+            }
+        }
+    }
+
     aether::AppPaths paths = aether::AppPaths::resolve();
     paths.ensure_user_dirs();
 
@@ -542,6 +640,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
             exit_code = window.run_message_loop();
         }
+        // Release the single-instance mutex immediately once the UI exits so updater relaunches never block.
+        single_instance.release();
         if (bg_scan.joinable()) {
             bg_scan.join();
         }

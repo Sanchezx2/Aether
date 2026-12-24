@@ -15,6 +15,10 @@
 
 namespace aether {
 
+inline constexpr const wchar_t* kMainWindowClassName = L"AetherMainWindowClass";
+inline constexpr const wchar_t* kActivateWindowMessageName = L"AetherDesktopActivateWindowMessage";
+inline constexpr const wchar_t* kSingleInstanceMutexName = L"Local\\AetherDesktopSingleInstanceMutex";
+
 class WebViewWindow {
 public:
     WebViewWindow(AppPaths paths, IpcRouter& router, std::string start_url, bool dev_mode);
@@ -50,6 +54,7 @@ private:
     bool dev_mode_;
 
     void* hwnd_{nullptr};
+    unsigned int activate_msg_{0};
     void* loader_module_{nullptr};
     void* environment_{nullptr};
     void* controller_{nullptr};

@@ -121,6 +121,8 @@ bool WebViewWindow::create_and_show(int smoke_close_ms) {
         hinst, MAKEINTRESOURCEW(IDI_AETHER_ICON), IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
 
+    activate_msg_ = RegisterWindowMessageW(kActivateWindowMessageName);
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -130,7 +132,7 @@ bool WebViewWindow::create_and_show(int smoke_close_ms) {
     wc.hIconSm = icon_small;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = CreateSolidBrush(RGB(11, 13, 18));
-    wc.lpszClassName = L"AetherMainWindowClass";
+    wc.lpszClassName = kMainWindowClassName;
     RegisterClassExW(&wc);
 
     HWND hwnd = CreateWindowExW(
@@ -779,6 +781,17 @@ LRESULT CALLBACK WebViewWindow::window_proc_static(void* hwnd_raw, unsigned int 
 
 LRESULT WebViewWindow::window_proc(void* hwnd_raw, unsigned int msg, unsigned long long wparam, long long lparam) {
     HWND hwnd = static_cast<HWND>(hwnd_raw);
+    if (activate_msg_ != 0 && msg == activate_msg_) {
+        ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+        SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        if (controller_ && !mini_mode_) {
+            static_cast<ICoreWebView2Controller*>(controller_)->MoveFocus(
+                COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+        return 1;
+    }
     switch (msg) {
         case WM_NCCALCSIZE: {
             if (wparam == TRUE) {

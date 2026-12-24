@@ -259,15 +259,16 @@
     linear-gradient(180deg, rgba(16, 10, 5, 0.22) 0%, rgba(10, 6, 3, 0.14) 44%, rgba(6, 3, 1, 0.42) 100%),
     url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") center top / cover no-repeat,
     #1c120b;
-  border-right: 1px solid rgba(186, 142, 78, 0.28);
+  border-right: none;
   box-shadow:
-    inset -1px 0 0 rgba(240, 206, 148, 0.10),
+    inset -1px 0 0 rgba(186, 142, 78, 0.28),
+    inset -2px 0 0 rgba(240, 206, 148, 0.08),
     inset -6px 0 14px rgba(6, 3, 1, 0.56),
     4px 0 16px rgba(0, 0, 0, 0.48);
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.no-track):not(.mini-mode) .sidebar {
-  padding-bottom: 70px;
+  padding-bottom: 104px;
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.no-track):not(.mini-mode) .view-container {
@@ -275,17 +276,29 @@
 }
 
 :root[data-theme="classic-shelf"] .app-shell.no-track:not(.mini-mode) .view-container {
-  padding-bottom: 48px;
+  padding-bottom: 28px;
 }
 
 :root[data-theme="classic-shelf"] .brand {
-  border-bottom: 1px solid rgba(213, 166, 98, 0.14);
-  padding-bottom: 12px;
-  margin-bottom: 8px;
+  position: relative;
+  padding: 2px 6px 20px;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+:root[data-theme="classic-shelf"] .brand::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 8px;
+  height: 1px;
+  background: rgba(213, 166, 98, 0.14);
+  pointer-events: none;
 }
 
 :root[data-theme="classic-shelf"] .brand-btn {
-  padding: 6px 4px;
+  padding: 4px 6px;
   border-radius: 4px;
   background: transparent;
   border: 0;
@@ -293,7 +306,7 @@
 }
 
 :root[data-theme="classic-shelf"] .brand-logo {
-  height: 28px;
+  height: 30px;
   filter:
     sepia(0.75)
     saturate(1.75)
@@ -374,16 +387,18 @@
 :root[data-theme="classic-shelf"] .sidebar-folder-toggle {
   color: #d6b27c;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.11em;
+  font-weight: 600;
+  letter-spacing: 0.8px;
   text-transform: uppercase;
   text-shadow: 0 1px 2px rgba(8, 4, 2, 0.88);
 }
 
 :root[data-theme="classic-shelf"] .topbar {
   background: #181613;
-  border-bottom: 1px solid rgba(218, 186, 134, 0.14);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+  border-bottom: none;
+  box-shadow:
+    inset 0 -1px 0 rgba(218, 186, 134, 0.14),
+    0 2px 10px rgba(0, 0, 0, 0.34);
 }
 
 :root[data-theme="classic-shelf"] .search-box {
@@ -408,50 +423,157 @@
   -webkit-backdrop-filter: none;
 }
 
-/* Integrated Dark Ebony Matte Player Console (REFB571000.jpeg) */
+/* Floating Opaque Walnut & Aged-Brass Hi-Fi Player Console (exact Aether geometry) */
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 60px;
-  padding: 6px 18px;
-  border-radius: 0;
-  border: 0;
-  border-top: 1px solid rgba(218, 186, 134, 0.22);
-  background: linear-gradient(180deg, #1d1a16 0%, #13110e 100%);
+  left: 18px;
+  right: 18px;
+  bottom: 14px;
+  height: 76px;
+  padding: 9px 20px;
+  border-radius: 8px;
+  border: 1px solid rgba(206, 162, 96, 0.56);
+  background:
+    linear-gradient(180deg, rgba(255, 224, 168, 0.07) 0%, rgba(28, 17, 10, 0.44) 16%, rgba(16, 9, 5, 0.58) 74%, rgba(8, 4, 2, 0.80) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") center / 420px auto repeat,
+    #1b110a;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: inset 0 1px 0 rgba(255, 238, 206, 0.06), 0 -8px 22px rgba(0, 0, 0, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(248, 220, 164, 0.36),
+    inset 0 -1px 0 rgba(146, 102, 46, 0.42),
+    inset 0 0 0 2px rgba(10, 5, 2, 0.52),
+    0 14px 32px rgba(0, 0, 0, 0.72),
+    0 4px 10px rgba(0, 0, 0, 0.48);
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .track-art {
-  width: 38px;
-  height: 38px;
-  border-radius: 3px;
-  border: 1px solid rgba(218, 186, 134, 0.30);
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  border: 1px solid rgba(212, 168, 102, 0.48);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 4px 10px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .track-title {
+  color: #f6e7ce;
+  text-shadow: 0 1px 2px rgba(6, 3, 1, 0.90);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .track-artist,
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .time-label {
+  text-shadow: 0 1px 2px rgba(6, 3, 1, 0.90);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .track-artist {
+  color: #d6bc95;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .time-label {
+  color: #d9be94;
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .ctrl-btn {
-  color: #E6D9C5;
+  color: #e6d3b2;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .player-controls-row .ctrl-btn {
+  background: linear-gradient(180deg, rgba(255, 234, 194, 0.06) 0%, rgba(12, 6, 2, 0.34) 100%);
+  border: 1px solid rgba(206, 162, 96, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(248, 220, 164, 0.14),
+    0 2px 5px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .ctrl-btn:hover {
+  color: #fff6e4;
+  background: linear-gradient(180deg, rgba(244, 206, 138, 0.18) 0%, rgba(138, 96, 40, 0.22) 100%);
+  border-color: rgba(232, 194, 126, 0.44);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .ctrl-btn.active {
+  color: #f6d594;
+  background: linear-gradient(180deg, rgba(212, 161, 90, 0.26) 0%, rgba(108, 70, 26, 0.36) 100%);
+  border-color: rgba(232, 188, 112, 0.56);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.45),
+    0 0 8px rgba(212, 161, 90, 0.22);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .like-btn.liked {
+  color: #e8b868;
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .play-btn {
-  width: 34px;
-  height: 34px;
-  background: transparent;
-  color: #E6D9C5;
-  border: 1px solid rgba(230, 217, 197, 0.32);
-  box-shadow: none;
+  width: 38px;
+  height: 38px;
+  background: linear-gradient(180deg, #f3d296 0%, #c9944d 52%, #9a692c 100%);
+  color: #1a1008;
+  border: 1px solid rgba(255, 236, 196, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 226, 0.68),
+    inset 0 -2px 3px rgba(74, 44, 12, 0.45),
+    0 4px 12px rgba(0, 0, 0, 0.58),
+    0 0 0 2px rgba(14, 8, 4, 0.55);
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .play-btn:hover {
-  background: rgba(230, 217, 197, 0.12);
-  color: #fff6e6;
+  background: linear-gradient(180deg, #fae0aa 0%, #d8a25a 52%, #a97534 100%);
+  color: #120a04;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 234, 0.78),
+    inset 0 -2px 3px rgba(74, 44, 12, 0.40),
+    0 6px 16px rgba(0, 0, 0, 0.62),
+    0 0 0 2px rgba(212, 168, 96, 0.35);
 }
 
-:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .progress-bar-input,
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .progress-loading-bar {
+  background: rgba(9, 5, 2, 0.86);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.88);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .progress-bar-input {
+  background: linear-gradient(
+    90deg,
+    #b67f3a 0%,
+    #e8c07a var(--progress-pct),
+    rgba(9, 5, 2, 0.86) var(--progress-pct),
+    rgba(9, 5, 2, 0.86) 100%
+  );
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(240, 206, 148, 0.16);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .progress-bar-input::-webkit-slider-thumb {
+  background: radial-gradient(circle at 35% 30%, #fff2cc 0%, #e4b86d 45%, #9f6d2c 100%);
+  border: 1px solid rgba(56, 34, 12, 0.85);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
+  opacity: 0.92;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .player-progress-track:hover .progress-bar-input::-webkit-slider-thumb {
+  opacity: 1;
+}
+
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .volume-slider {
-  accent-color: #d2ae72;
+  background: linear-gradient(
+    90deg,
+    #b67f3a 0%,
+    #e8c07a var(--volume-pct, 85%),
+    rgba(9, 5, 2, 0.86) var(--volume-pct, 85%),
+    rgba(9, 5, 2, 0.86) 100%
+  );
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(240, 206, 148, 0.16);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .volume-slider::-webkit-slider-thumb {
+  background: radial-gradient(circle at 35% 30%, #fff2cc 0%, #e4b86d 45%, #9f6d2c 100%);
+  border: 1px solid rgba(56, 34, 12, 0.85);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
 }
 
 /* Tactile Hi-Fi buttons, cards & modals (no stacked blur) */

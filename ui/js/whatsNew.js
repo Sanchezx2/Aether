@@ -1,4 +1,22 @@
 export const CHANGELOG_ENTRIES = {
+  "1.3.3": {
+    title: "Novedades de Aether 1.3.3",
+    subtitle: "Consola clásica en madera y latón, instancia única y alineación unificada entre temas.",
+    highlights: [
+      {
+        label: "Reproductor inferior en el tema Clásico",
+        text: "Rediseñado con acabado opaco de madera y latón acorde al tocadiscos, manteniendo la misma altura, alineación de controles y separación respecto a la barra de tareas de Windows.",
+      },
+      {
+        label: "Instancia única",
+        text: "Si vuelves a abrir Aether cuando ya está en ejecución, ahora trae al frente la ventana existente en lugar de abrir una segunda instancia.",
+      },
+      {
+        label: "Alineación general",
+        text: "Ajustados el botón/logo Aether y los elementos de la barra lateral para mantener proporciones consistentes al alternar entre temas.",
+      },
+    ],
+  },
   "1.3.2": {
     title: "Novedades de Aether 1.3.2",
     subtitle: "Actualizaciones automáticas, mejor radio de similares y artistas clicables.",
@@ -81,7 +99,7 @@ export function normalizeVersion(raw) {
 }
 
 export function getChangelogForVersion(version, fallbackNotes = "") {
-  const norm = normalizeVersion(version) || "1.3.2";
+  const norm = normalizeVersion(version) || "1.3.3";
   if (CHANGELOG_ENTRIES[norm]) {
     return { version: norm, ...CHANGELOG_ENTRIES[norm] };
   }

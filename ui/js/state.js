@@ -276,7 +276,7 @@ export const state = {
 
   appUpdate: {
     status: "idle", // idle | checking | up_to_date | available | downloading | installing | cancelled | error
-    currentVersion: "1.3.2",
+    currentVersion: "1.3.3",
     latestVersion: "",
     tagName: "",
     releaseUrl: "",
