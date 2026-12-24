@@ -58,12 +58,17 @@ def _read_version(binary_path: str, timeout_sec: float = 2.0) -> str | None:
 def _classify_output(returncode: int, combined_output: str) -> tuple[str, str]:
     text = combined_output.lower()
 
+    if "pip" in text:
+        return (
+            "managed_externally",
+            "yt-dlp está gestionado en el entorno Python (pip).",
+        )
+
     if (
         "winget" in text
         or "chocolatey" in text
         or "scoop" in text
         or "brew" in text
-        or "pip" in text
         or "package manager" in text
         or "installed yt-dlp with" in text
         or "please use that to update" in text

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from pathlib import Path
 class EnginePaths:
     appdata_dir: Path
     localappdata_dir: Path
+    venv_dir: Path
     bin_dir: Path
     cache_dir: Path
     logs_dir: Path
@@ -23,6 +25,7 @@ def resolve_engine_paths() -> EnginePaths:
 
     appdata_dir = appdata_root / "Aether"
     localappdata_dir = local_root / "Aether"
+    venv_dir = localappdata_dir / "venv"
     bin_dir = localappdata_dir / "bin"
     cache_dir = localappdata_dir / "cache"
     logs_dir = localappdata_dir / "logs"
@@ -33,6 +36,7 @@ def resolve_engine_paths() -> EnginePaths:
     return EnginePaths(
         appdata_dir=appdata_dir,
         localappdata_dir=localappdata_dir,
+        venv_dir=venv_dir,
         bin_dir=bin_dir,
         cache_dir=cache_dir,
         logs_dir=logs_dir,
@@ -40,7 +44,7 @@ def resolve_engine_paths() -> EnginePaths:
 
 
 def find_yt_dlp(explicit_path: str | None = None) -> str | None:
-    """Find yt-dlp binary from explicit override, %LOCALAPPDATA%\\Aether\\bin, or PATH."""
+    """Find yt-dlp binary from override, %LOCALAPPDATA%\\Aether\\bin, Aether venv, interpreter dir, or PATH."""
     if explicit_path:
         candidate = Path(explicit_path)
         if candidate.is_file():
@@ -53,5 +57,19 @@ def find_yt_dlp(explicit_path: str | None = None) -> str | None:
         local_bin = paths.bin_dir / name
         if local_bin.is_file():
             return str(local_bin)
+
+    for name in ("yt-dlp.exe", "yt-dlp"):
+        venv_bin = paths.venv_dir / "Scripts" / name
+        if venv_bin.is_file():
+            return str(venv_bin)
+
+    try:
+        interp_dir = Path(sys.executable).resolve().parent
+        for name in ("yt-dlp.exe", "yt-dlp"):
+            sibling = interp_dir / name
+            if sibling.is_file():
+                return str(sibling)
+    except Exception:
+        pass
 
     return shutil.which("yt-dlp")

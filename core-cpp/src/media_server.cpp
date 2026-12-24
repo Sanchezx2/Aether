@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <bcrypt.h>
 
 #include "aether/media_server.hpp"
 #include "aether/utf8_util.hpp"
@@ -81,6 +82,128 @@ std::string query_param(std::string_view query, std::string_view key) {
         pos = amp + 1;
     }
     return {};
+}
+
+int hex_digit_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+}
+
+std::string url_decode(std::string_view encoded) {
+    std::string out;
+    out.reserve(encoded.size());
+    for (size_t i = 0; i < encoded.size(); ++i) {
+        if (encoded[i] == '%' && i + 2 < encoded.size()) {
+            int hi = hex_digit_val(encoded[i + 1]);
+            int lo = hex_digit_val(encoded[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        } else if (encoded[i] == '+') {
+            out.push_back(' ');
+            continue;
+        }
+        out.push_back(encoded[i]);
+    }
+    return out;
+}
+
+std::string sha256_hex(std::string_view input) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
+        return {};
+    }
+    DWORD obj_len = 0;
+    DWORD cb_data = 0;
+    if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&obj_len), sizeof(obj_len), &cb_data, 0) != 0) {
+        BCryptCloseAlgorithmProvider(alg, 0);
+        return {};
+    }
+    std::vector<UCHAR> obj_buf(obj_len);
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    if (BCryptCreateHash(alg, &hash, obj_buf.data(), obj_len, nullptr, 0, 0) != 0) {
+        BCryptCloseAlgorithmProvider(alg, 0);
+        return {};
+    }
+    std::array<UCHAR, 32> digest{};
+    bool ok = (BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(input.data())), static_cast<ULONG>(input.size()), 0) == 0) &&
+              (BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) == 0);
+    BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    if (!ok) {
+        return {};
+    }
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (UCHAR b : digest) {
+        out.push_back(kHex[(b >> 4) & 0x0F]);
+        out.push_back(kHex[b & 0x0F]);
+    }
+    return out;
+}
+
+bool try_serve_disk_thumb(SOCKET client,
+                          const std::filesystem::path& cache_dir,
+                          const std::string& decoded_url) {
+    if (cache_dir.empty() || decoded_url.empty()) {
+        return false;
+    }
+    const std::string digest = sha256_hex(decoded_url);
+    if (digest.size() != 64) {
+        return false;
+    }
+    const std::filesystem::path bin_path = cache_dir / (digest + ".bin");
+    const std::filesystem::path ct_path = cache_dir / (digest + ".ct");
+
+    std::error_code ec;
+    if (!std::filesystem::exists(bin_path, ec) || !std::filesystem::is_regular_file(bin_path, ec)) {
+        return false;
+    }
+    const uint64_t fsize = std::filesystem::file_size(bin_path, ec);
+    if (ec || fsize == 0 || fsize > 5 * 1024 * 1024) {
+        return false;
+    }
+
+    std::ifstream bin(bin_path, std::ios::binary);
+    if (!bin.is_open()) {
+        return false;
+    }
+    std::string data(static_cast<size_t>(fsize), '\0');
+    bin.read(data.data(), static_cast<std::streamsize>(fsize));
+    if (static_cast<uint64_t>(bin.gcount()) != fsize) {
+        return false;
+    }
+
+    std::string ctype = "image/jpeg";
+    if (std::ifstream ct(ct_path, std::ios::binary); ct.is_open()) {
+        std::string line;
+        if (std::getline(ct, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) {
+                line.pop_back();
+            }
+            if (!line.empty()) {
+                ctype = std::move(line);
+            }
+        }
+    }
+
+    std::ostringstream hdr;
+    hdr << "HTTP/1.1 200 OK\r\n"
+        << "Content-Type: " << ctype << "\r\n"
+        << "Content-Length: " << data.size() << "\r\n"
+        << "Cache-Control: public, max-age=86400\r\n"
+        << "X-Aether-Cache: disk\r\n"
+        << "Connection: close\r\n\r\n";
+    const std::string hdr_str = hdr.str();
+    if (send_all(client, hdr_str.data(), hdr_str.size())) {
+        send_all(client, data.data(), data.size());
+    }
+    return true;
 }
 
 bool constant_time_equal(std::string_view a, std::string_view b) {
@@ -233,11 +356,13 @@ void relay_from_engine(SOCKET client,
 }  // namespace
 
 LocalMediaServer::LocalMediaServer(std::filesystem::path ui_dir,
+                                   std::filesystem::path thumb_cache_dir,
                                    LibraryScanner& library,
                                    EngineManager& engine,
                                    std::string session_token,
                                    RpcHandler rpc_handler)
     : ui_dir_(std::move(ui_dir)),
+      thumb_cache_dir_(std::move(thumb_cache_dir)),
       library_(library),
       engine_(engine),
       session_token_(std::move(session_token)),
@@ -503,6 +628,14 @@ void LocalMediaServer::handle_client(uintptr_t client_socket_raw) {
             send_simple_response(client, 400, "Bad Request", "text/plain", "Missing url parameter");
             closesocket(client);
             return;
+        }
+        const std::string decoded_url = url_decode(encoded_url);
+        if (try_serve_disk_thumb(client, thumb_cache_dir_, decoded_url)) {
+            closesocket(client);
+            return;
+        }
+        if (engine_.engine_port() == 0) {
+            engine_.wait_until_ready(1500);
         }
         relay_from_engine(
             client,

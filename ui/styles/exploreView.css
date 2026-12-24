@@ -1,0 +1,510 @@
+/*
+ * Aether Theme: classic-shelf — Explore Vinyl Classification Cabinet
+ *
+ * STRICTLY ISOLATED: Every rule is scoped under :root[data-theme="classic-shelf"]
+ * Single native vertical scroll on .view-container (ZERO nested scrollbars).
+ * 5-column desktop rhythm with straight aligned sleeves and uniform vinyl peek.
+ */
+
+:root[data-theme="classic-shelf"] .app-shell.view-remote .view-hero h1 {
+  font-family: var(--cs-serif);
+  color: #E2C394;
+  text-shadow: 0 2px 10px rgba(8, 4, 2, 0.78);
+}
+
+:root[data-theme="classic-shelf"] .app-shell.view-remote .view-hero p {
+  font-family: var(--cs-serif);
+  font-style: italic;
+  color: #D7BF9D;
+}
+
+/* ============================================================================
+ * 1. Outer Dark Walnut Classification Cabinet & Ebony Frame
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .explore-v2-cabinet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 1280px;
+  height: auto;
+  margin: 0 auto 56px;
+  overflow: visible;
+  border-radius: 4px;
+  border: 14px solid #1b130d;
+  outline: 1px solid rgba(210, 174, 118, 0.16);
+  background-color: #24160d;
+  background-image:
+    linear-gradient(90deg, rgba(8, 4, 2, 0.22) 0%, transparent 18%, rgba(8, 4, 2, 0.06) 50%, transparent 82%, rgba(8, 4, 2, 0.22) 100%),
+    linear-gradient(180deg, rgba(10, 5, 2, 0.24) 0%, rgba(12, 7, 3, 0.12) 50%, rgba(6, 3, 1, 0.34) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg");
+  background-size: auto, auto, 340px auto;
+  background-position: top left;
+  background-repeat: no-repeat, no-repeat, repeat;
+  box-shadow:
+    inset 0 0 40px rgba(0, 0, 0, 0.85),
+    0 18px 44px rgba(0, 0, 0, 0.66);
+}
+
+/* 4 muted brushed-brass corner brackets with discreet screws */
+:root[data-theme="classic-shelf"] .explore-v2-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(135deg, #9c7a45 0%, #6d5228 62%, #473216 100%);
+  border: 1px solid rgba(226, 192, 134, 0.24);
+  box-shadow: inset 0 1px 0 rgba(244, 218, 172, 0.26), 0 1px 4px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-corner::after {
+  content: "";
+  position: absolute;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #d8bc86 0%, #5b401b 70%, #2b1b08 100%);
+  box-shadow: inset 0 0.5px 0.5px rgba(20, 10, 3, 0.8);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-corner.tl {
+  top: -1px; left: -1px; border-radius: 3px 0 5px 0;
+}
+:root[data-theme="classic-shelf"] .explore-v2-corner.tl::after { top: 4.5px; left: 4.5px; }
+
+:root[data-theme="classic-shelf"] .explore-v2-corner.tr {
+  top: -1px; right: -1px; border-radius: 0 3px 0 5px;
+}
+:root[data-theme="classic-shelf"] .explore-v2-corner.tr::after { top: 4.5px; right: 4.5px; }
+
+:root[data-theme="classic-shelf"] .explore-v2-corner.bl {
+  bottom: -1px; left: -1px; border-radius: 0 5px 0 3px;
+}
+:root[data-theme="classic-shelf"] .explore-v2-corner.bl::after { bottom: 4.5px; left: 4.5px; }
+
+:root[data-theme="classic-shelf"] .explore-v2-corner.br {
+  bottom: -1px; right: -1px; border-radius: 5px 0 3px 0;
+}
+:root[data-theme="classic-shelf"] .explore-v2-corner.br::after { bottom: 4.5px; right: 4.5px; }
+
+/* ============================================================================
+ * 2. Section Beams & Engraved Aged-Brass Header Plaques
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .explore-v2-section {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-section-rows {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-beam {
+  position: relative;
+  z-index: 4;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 28px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 178, 0.025) 0 3px,
+      transparent 3px 12px,
+      rgba(10, 5, 2, 0.045) 12px 18px
+    ),
+    linear-gradient(180deg, #6b472b 0%, #4b301b 32%, #341f11 82%, #1d1108 100%);
+  border-top: 1px solid rgba(242, 208, 152, 0.24);
+  border-bottom: 2px solid #120904;
+  box-shadow:
+    inset 0 1px 0 rgba(248, 218, 168, 0.26),
+    0 8px 18px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-beam-plaque {
+  position: relative;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 22px;
+  border-radius: 3px;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 214, 0.20) 0%, transparent 48%, rgba(36, 20, 6, 0.24) 100%),
+    linear-gradient(90deg, #986f34 0%, #c69b57 18%, #e2c485 50%, #bf924d 82%, #8c642b 100%);
+  border: 1px solid rgba(48, 28, 8, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.56),
+    inset 0 -1px 0 rgba(52, 30, 10, 0.58),
+    0 2px 6px rgba(4, 2, 1, 0.72);
+  font-family: var(--cs-serif);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  line-height: 1.1;
+  color: #1a1006;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.32);
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-beam-plaque::before,
+:root[data-theme="classic-shelf"] .explore-v2-beam-plaque::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #f6df9f 0%, #8a5f26 60%, #331e08 100%);
+  box-shadow: inset 0 0.5px 0.6px rgba(28, 15, 4, 0.78);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-beam-plaque::before { left: 7px; }
+:root[data-theme="classic-shelf"] .explore-v2-beam-plaque::after { right: 7px; }
+
+:root[data-theme="classic-shelf"] .explore-v2-beam-star {
+  font-size: 9px;
+  line-height: 1;
+  color: #2f1b08;
+  opacity: 0.88;
+}
+
+/* ============================================================================
+ * 3. Wooden Cubbies, Perspective Sleeves, Vinyl Peek & Front Brass Labels
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .explore-v2-shelf {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  background:
+    linear-gradient(180deg, rgba(10, 5, 2, 0.36) 0%, rgba(12, 7, 3, 0.12) 52%, rgba(8, 4, 2, 0.34) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") top left / 340px auto repeat;
+}
+
+/* Continuous wooden shelf plank beneath each cubby row (4px top ledge + 38px fascia) */
+:root[data-theme="classic-shelf"] .explore-v2-plank {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 42px;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 224, 176, 0.025) 0 2px,
+      transparent 2px 7px,
+      rgba(12, 6, 2, 0.045) 7px 11px
+    ),
+    linear-gradient(180deg, #5d3e24 0px, #472e19 4px, #3b2514 5px, #2b1a0d 30px, #190e06 100%);
+  border-bottom: 2px solid #120904;
+  box-shadow:
+    inset 0 1px 0 rgba(218, 182, 130, 0.14),
+    0 10px 18px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--exp-cols, 5), minmax(0, 1fr));
+  column-gap: 0;
+  padding: 0;
+  align-items: stretch;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-cubby {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-cubby.is-skel {
+  cursor: default;
+  pointer-events: none;
+}
+
+/* Deep recessed wooden niche with integrated vertical divider */
+:root[data-theme="classic-shelf"] .explore-v2-niche {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 20px 14px 0;
+  border-right: 10px solid #22140b;
+  box-shadow:
+    inset 0 10px 24px rgba(0, 0, 0, 0.88),
+    inset 0 24px 32px -4px rgba(0, 0, 0, 0.82),
+    inset 14px 0 20px -6px rgba(0, 0, 0, 0.78),
+    inset -14px 0 20px -6px rgba(0, 0, 0, 0.78),
+    inset 0 -10px 16px -4px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-shelf[style*="--exp-cols: 5"] .explore-v2-cubby:nth-child(5n) .explore-v2-niche,
+:root[data-theme="classic-shelf"] .explore-v2-shelf[style*="--exp-cols: 4"] .explore-v2-cubby:nth-child(4n) .explore-v2-niche,
+:root[data-theme="classic-shelf"] .explore-v2-shelf[style*="--exp-cols: 3"] .explore-v2-cubby:nth-child(3n) .explore-v2-niche,
+:root[data-theme="classic-shelf"] .explore-v2-shelf[style*="--exp-cols: 2"] .explore-v2-cubby:nth-child(2n) .explore-v2-niche {
+  border-right: 0;
+}
+
+/* Record stage anchored flat and centered on the shelf floor */
+:root[data-theme="classic-shelf"] .explore-v2-vinyl-stage {
+  position: relative;
+  width: 74%;
+  max-width: 146px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-vinyl-stage::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: -10%;
+  bottom: -2px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(4, 2, 1, 0.90);
+  filter: blur(2.5px);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Physical vinyl peeking uniformly at rest and sliding straight out on hover/focus */
+:root[data-theme="classic-shelf"] .explore-v2-vinyl {
+  position: absolute;
+  top: 4%;
+  right: 0;
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  z-index: 1;
+  opacity: 0.90;
+  pointer-events: none;
+  transform: translate3d(14%, 0, 0);
+  transition: transform 240ms cubic-bezier(0.25, 1, 0.5, 1), opacity 200ms ease;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-cubby:hover .explore-v2-vinyl,
+:root[data-theme="classic-shelf"] .explore-v2-cubby:focus-visible .explore-v2-vinyl {
+  opacity: 1;
+  transform: translate3d(26%, 0, 0);
+}
+
+/* Straight aligned cardboard record sleeve with crisp rim and subtle inner shadow */
+:root[data-theme="classic-shelf"] .explore-v2-sleeve {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 2px 2px 0 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 38% 32%, #352215 0%, #191009 78%, #100a05 100%);
+  border: 1px solid rgba(226, 192, 134, 0.28);
+  border-bottom: 1px solid rgba(12, 6, 2, 0.92);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.72),
+    0 10px 20px rgba(0, 0, 0, 0.56),
+    0 1px 2px rgba(0, 0, 0, 0.92);
+  display: grid;
+  place-items: center;
+  transform: translate3d(0, 0, 0);
+  transition: transform 220ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-sleeve::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 200, 0.14),
+    inset 0 5px 12px rgba(0, 0, 0, 0.44),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-cubby:hover .explore-v2-sleeve,
+:root[data-theme="classic-shelf"] .explore-v2-cubby:focus-visible .explore-v2-sleeve {
+  transform: translate3d(0, -4px, 0);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-sleeve img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-sleeve img.aether-fallback-mark {
+  width: 44%;
+  height: 44%;
+  object-fit: contain;
+  object-position: center;
+  opacity: 0.72;
+  filter: sepia(0.65) saturate(1.35) brightness(1.04);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-cubby:focus-visible {
+  outline: none;
+}
+
+/* Engraved aged-brass category label centered on the 38px wooden fascia */
+:root[data-theme="classic-shelf"] .explore-v2-plaque-wrap {
+  height: 38px;
+  margin-top: 4px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-plaque {
+  position: relative;
+  display: inline-flex;
+  width: auto;
+  min-width: 58px;
+  max-width: calc(100% - 14px);
+  padding: 4px 16px;
+  border-radius: 3px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 214, 0.20) 0%, transparent 50%, rgba(40, 22, 6, 0.22) 100%),
+    linear-gradient(90deg, #986f34 0%, #c69b57 18%, #e1c384 50%, #bf924d 82%, #8c642b 100%);
+  border: 1px solid rgba(54, 33, 12, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 218, 0.54),
+    inset 0 -1px 0 rgba(56, 34, 12, 0.62),
+    0 2px 5px rgba(5, 2, 1, 0.78);
+  transition: filter 160ms ease;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-plaque::before,
+:root[data-theme="classic-shelf"] .explore-v2-plaque::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #f4dc9f 0%, #8c6228 58%, #3b240b 100%);
+  box-shadow: inset 0 0.5px 0.6px rgba(32, 18, 6, 0.74);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-plaque::before { left: 5px; }
+:root[data-theme="classic-shelf"] .explore-v2-plaque::after { right: 5px; }
+
+:root[data-theme="classic-shelf"] .explore-v2-cubby:hover .explore-v2-plaque,
+:root[data-theme="classic-shelf"] .explore-v2-cubby:focus-visible .explore-v2-plaque {
+  filter: brightness(1.08);
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-plaque-label {
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--cs-serif);
+  font-size: clamp(9.5px, 0.85vw, 11px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  color: #190f06;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.30);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .explore-v2-base {
+  flex-shrink: 0;
+  width: 100%;
+  height: 12px;
+  background: linear-gradient(180deg, #331f11 0%, #170e07 100%);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * 4. Cohesive Styling for Filtered Category Chips & Playlists Subview
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .explore-chip {
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(66, 44, 26, 0.90) 0%, rgba(42, 27, 16, 0.94) 100%);
+  border: 1px solid rgba(213, 166, 98, 0.30);
+  color: #ead8bc;
+  font-family: var(--cs-serif);
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+:root[data-theme="classic-shelf"] .explore-chip:hover {
+  background: linear-gradient(180deg, rgba(84, 56, 33, 0.94) 0%, rgba(54, 34, 20, 0.96) 100%);
+  border-color: rgba(232, 198, 134, 0.56);
+  color: #fff6e6;
+}
+
+:root[data-theme="classic-shelf"] .explore-chip.active {
+  background: linear-gradient(180deg, #e2c485 0%, #b48642 100%);
+  border-color: #6b491c;
+  color: #1c1108;
+  font-weight: 700;
+}
+
+:root[data-theme="classic-shelf"] .explore-filter-bar .btn-ghost {
+  color: #e6cea4;
+  border: 1px solid rgba(213, 166, 98, 0.28);
+  background: rgba(42, 27, 16, 0.72);
+  font-family: var(--cs-serif);
+}
+
+@media (max-width: 540px) {
+  :root[data-theme="classic-shelf"] .explore-v2-cubby:hover .explore-v2-vinyl,
+  :root[data-theme="classic-shelf"] .explore-v2-cubby:focus-visible .explore-v2-vinyl {
+    transform: translate3d(18%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="classic-shelf"] .explore-v2-vinyl,
+  :root[data-theme="classic-shelf"] .explore-v2-sleeve,
+  :root[data-theme="classic-shelf"] .explore-v2-plaque {
+    animation: none !important;
+    transition: none !important;
+  }
+}

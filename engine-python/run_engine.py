@@ -8,7 +8,8 @@ from pathlib import Path
 
 _VENDOR_DIR = Path(__file__).resolve().parent / "vendor"
 if _VENDOR_DIR.is_dir() and str(_VENDOR_DIR) not in sys.path:
-    sys.path.insert(0, str(_VENDOR_DIR))
+    # Append so packages installed/upgraded in %LOCALAPPDATA%\Aether\venv take precedence
+    sys.path.append(str(_VENDOR_DIR))
 
 from aether_engine.server import run_server
 from aether_engine.updater import UpdaterCoordinator, check_and_update_yt_dlp

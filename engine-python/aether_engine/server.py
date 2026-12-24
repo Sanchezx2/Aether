@@ -50,10 +50,10 @@ def _default_thumb_cache_dir() -> Path:
 class _ThumbnailCache:
     """Thread-safe 2-tier (RAM LRU + disk) cache for proxied remote thumbnails."""
 
-    DISK_TTL_SEC = 7 * 24 * 3600
-    DISK_MAX_ENTRIES = 280
+    DISK_TTL_SEC = 30 * 24 * 3600
+    DISK_MAX_ENTRIES = 600
 
-    def __init__(self, max_entries: int = 160, max_bytes_per_entry: int = 5 * 1024 * 1024) -> None:
+    def __init__(self, max_entries: int = 240, max_bytes_per_entry: int = 5 * 1024 * 1024) -> None:
         self._lock = threading.Lock()
         self._entries: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
         self._max_entries = max_entries
@@ -77,14 +77,14 @@ class _ThumbnailCache:
             if len(bins) <= self.DISK_MAX_ENTRIES:
                 return
             bins.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            for old_bin in bins[220:]:
+            for old_bin in bins[480:]:
                 old_ct = old_bin.with_suffix(".ct")
                 old_bin.unlink(missing_ok=True)
                 old_ct.unlink(missing_ok=True)
         except Exception:
             pass
 
-    def get(self, url: str) -> tuple[str, bytes] | None:
+    def get(self, url: str, allow_stale: bool = False) -> tuple[str, bytes] | None:
         with self._lock:
             item = self._entries.get(url)
             if item is not None:
@@ -98,9 +98,8 @@ class _ThumbnailCache:
             if not bin_path.is_file():
                 return None
             stat = bin_path.stat()
-            if (time.time() - stat.st_mtime) > self.DISK_TTL_SEC:
-                bin_path.unlink(missing_ok=True)
-                ct_path.unlink(missing_ok=True)
+            if not allow_stale and (time.time() - stat.st_mtime) > self.DISK_TTL_SEC:
+                # Keep stale entry on disk as offline / stale-if-error fallback
                 return None
             data = bin_path.read_bytes()
             if not data or len(data) > self._max_bytes:
@@ -335,6 +334,10 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
                 cache.put(target_url, ctype, data)
                 self._send_bytes(HTTPStatus.OK, ctype, data, cache_control="public, max-age=3600")
         except Exception as exc:
+            stale = cache.get(target_url, allow_stale=True)
+            if stale is not None:
+                self._send_bytes(HTTPStatus.OK, stale[0], stale[1], cache_control="public, max-age=3600")
+                return
             self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "thumbnail_fetch_failed", "message": str(exc)})
 
     def do_HEAD(self) -> None:  # noqa: N802
@@ -636,13 +639,34 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
         )
 
 
+def _log_engine(message: str) -> None:
+    try:
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        base = Path(local_app_data) / "Aether" if local_app_data else (Path.home() / ".aether")
+        logs_dir = base / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with (logs_dir / "engine.log").open("a", encoding="utf-8") as fh:
+            fh.write(f"[{ts}] [server.py] {message}\n")
+    except Exception:
+        pass
+
+
 def run_server(
     port: int,
     token: str,
     updater: UpdaterCoordinator,
     port_file: str | None = None,
 ) -> None:
-    server = EngineHTTPServer(("127.0.0.1", port), token=token, updater=updater)
+    _log_engine(
+        f"Starting pid={os.getpid()} python={sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro} exe={sys.executable}"
+    )
+    try:
+        server = EngineHTTPServer(("127.0.0.1", port), token=token, updater=updater)
+    except Exception as exc:
+        _log_engine(f"FATAL: Failed to initialize EngineHTTPServer: {exc!r}")
+        raise
+
     actual_port = int(server.server_address[1])
 
     if port_file:
@@ -652,6 +676,10 @@ def run_server(
         tmp_path.write_text(str(actual_port), encoding="utf-8")
         tmp_path.replace(target)
 
+    provider: HybridRemoteProvider = server.remote_provider  # type: ignore[attr-defined]
+    _log_engine(
+        f"Listening port={actual_port} ytmusicapi={provider.has_ytmusicapi} yt_dlp={provider.yt_dlp_path or 'none'}"
+    )
     print(f"AETHER_ENGINE_READY port={actual_port}", flush=True)
     try:
         server.serve_forever(poll_interval=0.25)

@@ -14,6 +14,7 @@ struct AppPaths {
     std::filesystem::path favorites_file;
     std::filesystem::path webview_user_data_dir;
     std::filesystem::path logs_dir;
+    std::filesystem::path venv_dir;          // %LOCALAPPDATA%\Aether\venv
     std::filesystem::path ui_dir;
     std::filesystem::path engine_dir;
     std::filesystem::path default_music_dir;

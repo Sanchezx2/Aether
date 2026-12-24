@@ -1,20 +1,65 @@
 param(
     [string]$Version = "1.0.2903.40",
     [switch]$Force,
+    [switch]$Upgrade,
     [switch]$SkipPython
 )
 
 $ErrorActionPreference = "Stop"
 
 $RootDir = Split-Path -Parent $PSScriptRoot
+$LocalAetherDir = Join-Path $env:LOCALAPPDATA "Aether"
+$LogsDir = Join-Path $LocalAetherDir "logs"
+$BootstrapLog = Join-Path $LogsDir "bootstrap.log"
+New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
+
+function Write-BootstrapLog {
+    param([string]$Message)
+    $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $line = "[$ts] $Message"
+    Write-Host $Message
+    Add-Content -Path $BootstrapLog -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+}
+
+function Find-Python312 {
+    try {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $launcherOut = & py -3.12 -c "import sys; print(sys.executable)" 2>$null
+        $launcherExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($launcherExit -eq 0 -and $launcherOut) {
+            $candidate = ($launcherOut | Select-Object -First 1).Trim()
+            if ($candidate -and (Test-Path $candidate)) {
+                return $candidate
+            }
+        }
+    } catch {
+        # Launcher not available
+    }
+
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"),
+        (Join-Path $env:ProgramFiles "Python312\python.exe"),
+        (Join-Path ${env:ProgramFiles(x86)} "Python312\python.exe"),
+        "C:\Python312\python.exe"
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path $p)) {
+            return $p
+        }
+    }
+    return $null
+}
+
 $DepsDir = Join-Path $RootDir ".deps\webview2"
 $IncludeTarget = Join-Path $DepsDir "include\WebView2.h"
 $LoaderTarget = Join-Path $DepsDir "x64\WebView2Loader.dll"
 
 if ((-not $Force) -and (Test-Path $IncludeTarget) -and (Test-Path $LoaderTarget)) {
-    Write-Host "[Aether] WebView2 SDK ($Version) already present in .deps/webview2."
+    Write-BootstrapLog "[Aether] WebView2 SDK ($Version) already present in .deps/webview2."
 } else {
-    Write-Host "[Aether] Downloading Microsoft.Web.WebView2 v$Version from NuGet..."
+    Write-BootstrapLog "[Aether] Downloading Microsoft.Web.WebView2 v$Version from NuGet..."
 
     $TmpDir = Join-Path $RootDir ".deps\_tmp_wv2"
     if (Test-Path $TmpDir) {
@@ -62,9 +107,7 @@ if ((-not $Force) -and (Test-Path $IncludeTarget) -and (Test-Path $LoaderTarget)
             Copy-Item -Path $SrcStaticX64 -Destination (Join-Path $DestX64Dir "WebView2LoaderStatic.lib") -Force
         }
 
-        Write-Host "[Aether] WebView2 SDK ready:"
-        Write-Host "  Header: $IncludeTarget"
-        Write-Host "  Loader: $LoaderTarget"
+        Write-BootstrapLog "[Aether] WebView2 SDK ready."
     }
     finally {
         if (Test-Path $TmpDir) {
@@ -74,50 +117,112 @@ if ((-not $Force) -and (Test-Path $IncludeTarget) -and (Test-Path $LoaderTarget)
 }
 
 if (-not $SkipPython) {
-    $EngineDir = Join-Path $RootDir "engine-python"
-    $VenvDir = Join-Path $EngineDir ".venv"
-    $ReqFile = Join-Path $EngineDir "requirements.txt"
+    $VenvDir = Join-Path $LocalAetherDir "venv"
+    $VenvPy = Join-Path $VenvDir "Scripts\python.exe"
 
-    $BasePy = Get-Command "python" -ErrorAction SilentlyContinue
-    if (-not $BasePy -and (Test-Path "C:\msys64\ucrt64\bin\python.exe")) {
-        $BasePy = Get-Command "C:\msys64\ucrt64\bin\python.exe"
-    }
+    Write-BootstrapLog "[Aether] Verifying Python 3.12 runtime..."
+    $BasePy = Find-Python312
     if (-not $BasePy) {
-        throw "python executable not found. Install Python 3.11+ to bootstrap engine-python/.venv."
+        Write-BootstrapLog "[Aether] Python 3.12 not found. Installing via winget..."
+        & winget install -e --id Python.Python.3.12 --silent --accept-package-agreements --accept-source-agreements 2>&1 | ForEach-Object {
+            Add-Content -Path $BootstrapLog -Value $_ -Encoding UTF8 -ErrorAction SilentlyContinue
+        }
+        $wingetCode = $LASTEXITCODE
+        Write-BootstrapLog "[Aether] winget exited with code $wingetCode"
+        $BasePy = Find-Python312
     }
+
+    if (-not $BasePy) {
+        $cmdPy = Get-Command "python" -ErrorAction SilentlyContinue
+        if ($cmdPy -and $cmdPy.Source -notlike "*WindowsApps*") {
+            $BasePy = $cmdPy.Source
+        } elseif (Test-Path "C:\msys64\ucrt64\bin\python.exe") {
+            $BasePy = "C:\msys64\ucrt64\bin\python.exe"
+        }
+    }
+
+    if (-not $BasePy) {
+        $msg = "Python 3.12 not found and automatic installation did not make it available. See $BootstrapLog"
+        Write-BootstrapLog "[Aether] ERROR: $msg"
+        throw $msg
+    }
+
+    $pyVer = (& $BasePy --version 2>&1 | Out-String).Trim()
+    Write-BootstrapLog "[Aether] Using base interpreter: $BasePy ($pyVer)"
 
     if ($Force -and (Test-Path $VenvDir)) {
+        Write-BootstrapLog "[Aether] Removing existing venv (-Force)..."
         Remove-Item $VenvDir -Recurse -Force
     }
 
-    if (-not (Test-Path $VenvDir)) {
-        Write-Host "[Aether] Creating Python virtual environment in engine-python/.venv..."
-        & $BasePy.Source -m venv $VenvDir
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to create Python venv at $VenvDir"
+    $VenvReady = $false
+    if (Test-Path $VenvPy) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $VenvPy --version *> $null
+        $venvCheckExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($venvCheckExit -eq 0) {
+            $VenvReady = $true
         }
     }
 
-    $VenvPyWin = Join-Path $VenvDir "Scripts\python.exe"
-    $VenvPyPosix = Join-Path $VenvDir "bin\python.exe"
-    $VenvPy = if (Test-Path $VenvPyWin) { $VenvPyWin } elseif (Test-Path $VenvPyPosix) { $VenvPyPosix } else { $null }
-    if (-not $VenvPy) {
-        throw "Venv python interpreter not found in $VenvDir (checked Scripts\python.exe and bin\python.exe)"
+    if (-not $VenvReady) {
+        Write-BootstrapLog "[Aether] Creating isolated Python venv at $VenvDir..."
+        & $BasePy -m venv $VenvDir
+        if ($LASTEXITCODE -ne 0 -or (-not (Test-Path $VenvPy))) {
+            $msg = "Failed to create Python venv at $VenvDir"
+            Write-BootstrapLog "[Aether] ERROR: $msg"
+            throw $msg
+        }
     }
 
-    & $VenvPy -m pip --version 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "[Aether] Bootstrapping pip inside engine-python/.venv via ensurepip..."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $VenvPy -m pip --version *> $null
+    $pipCheckExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($pipCheckExit -ne 0) {
+        Write-BootstrapLog "[Aether] Bootstrapping pip via ensurepip..."
         & $VenvPy -m ensurepip --upgrade
         if ($LASTEXITCODE -ne 0) {
-            throw "ensurepip failed inside $VenvDir"
+            $msg = "ensurepip failed inside $VenvDir"
+            Write-BootstrapLog "[Aether] ERROR: $msg"
+            throw $msg
         }
     }
 
-    Write-Host "[Aether] Installing engine-python dependencies into .venv..."
-    & $VenvPy -m pip install --upgrade -r $ReqFile
-    if ($LASTEXITCODE -ne 0) {
-        throw "pip install failed for $ReqFile"
+    $NeedInstall = $Force -or $Upgrade
+    if (-not $NeedInstall) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $VenvPy -c "import pip, ytmusicapi, yt_dlp" *> $null
+        $importCheckExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($importCheckExit -ne 0) {
+            $NeedInstall = $true
+        }
     }
-    Write-Host "[Aether] Python engine venv ready -> $VenvPy"
+
+    if ($NeedInstall) {
+        Write-BootstrapLog "[Aether] Installing/upgrading pip, ytmusicapi, and yt-dlp in $VenvDir..."
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $VenvPy -m pip install --disable-pip-version-check --no-input --upgrade pip ytmusicapi yt-dlp 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            Write-Host $line
+            Add-Content -Path $BootstrapLog -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+        }
+        $pipInstallExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($pipInstallExit -ne 0) {
+            $msg = "pip install --upgrade failed inside $VenvDir. See $BootstrapLog"
+            Write-BootstrapLog "[Aether] ERROR: $msg"
+            throw $msg
+        }
+    } else {
+        Write-BootstrapLog "[Aether] Fast-path: pip, ytmusicapi, and yt-dlp already installed in $VenvDir (pass -Upgrade to update)."
+    }
+
+    Write-BootstrapLog "[Aether] Python runtime ready -> $VenvPy"
 }

@@ -1,6 +1,6 @@
 import { POMODORO_SOUNDS, pomodoro } from "../pomodoro.js";
-import { HERO_GEAR_1_PATH, HERO_GEAR_2_PATH, startSettingsDecor } from "../settingsDecor.js";
-import { THEME_PRESETS, state } from "../state.js";
+import { HERO_GEAR_1_PATH, HERO_GEAR_2_PATH, destroySettingsDecor, startSettingsDecor } from "../settingsDecor.js";
+import { THEME_PRESETS, isClassicShelfTheme, state } from "../state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -43,15 +43,47 @@ function getUpdaterUiMeta(upd) {
   };
 }
 
+function getAppUpdateUiMeta(upd) {
+  const status = upd?.status || "idle";
+  const currentVer = upd?.currentVersion || state.appInfo?.version || "1.3.0";
+  const busy = status === "checking" || status === "downloading" || status === "installing";
+  let dotClass = "ok";
+  if (busy) {
+    dotClass = "warn pulsing";
+  } else if (status === "available") {
+    dotClass = "warn";
+  } else if (status === "error") {
+    dotClass = "err";
+  } else if (status === "idle") {
+    dotClass = "warn";
+  }
+  const canApply = status === "available" && Boolean(upd?.assetUrl);
+  const showProgress = status === "downloading" || status === "installing";
+  const progress = Math.max(0, Math.min(100, Number(upd?.progress) || 0));
+  return {
+    status,
+    currentVer,
+    busy,
+    dotClass,
+    canApply,
+    showProgress,
+    progress,
+    message: upd?.message || `Versión instalada v${currentVer}.`,
+  };
+}
+
 export function renderSettingsView(container, actions) {
   const folder = state.appInfo?.config?.musicFolder || "Carpeta Música del sistema";
   const updMeta = getUpdaterUiMeta(state.updater);
+  const appUpd = getAppUpdateUiMeta(state.appUpdate);
   const pom = pomodoro.snapshot();
   const pauseChoices = [0, 3, 5, 10];
   const dismissedCount =
     (state.dismissedArtists?.length || 0) + (state.dismissedCards?.length || 0);
 
-  const themeSwatchesHtml = THEME_PRESETS.map((preset) => {
+  const isClassic = state.theme === "classic-shelf";
+  const basePresets = THEME_PRESETS.filter((p) => p.id !== "classic-shelf");
+  const themeSwatchesHtml = basePresets.map((preset) => {
     const active = state.theme === preset.id;
     return `
       <button
@@ -103,8 +135,25 @@ export function renderSettingsView(container, actions) {
       <section class="settings-card">
         <div class="settings-card-main">
           <h2>Apariencia y temas</h2>
-          <p class="settings-desc">Elige la paleta de color ambiental para los controles y detalles de la interfaz.</p>
-          <div class="theme-swatches">
+          <p class="settings-desc">Alterna entre el estilo Base moderno o la colección Clásica con madera cálida y estantería de vinilos.</p>
+          <div class="settings-status-line" style="margin-top:10px;flex-wrap:wrap;gap:10px;">
+            <span style="color:var(--text-secondary);font-size:12.5px;">Tema:</span>
+            <div class="dl-pause-pills">
+              <button
+                id="set-style-base"
+                class="pill-choice ${!isClassic ? "active" : ""}"
+                type="button"
+                aria-pressed="${!isClassic ? "true" : "false"}"
+              >Base</button>
+              <button
+                id="set-style-classic"
+                class="pill-choice ${isClassic ? "active" : ""}"
+                type="button"
+                aria-pressed="${isClassic ? "true" : "false"}"
+              >Clásico (Estantería)</button>
+            </div>
+          </div>
+          <div class="theme-swatches${isClassic ? " is-classic-muted" : ""}" style="margin-top:12px;">
             ${themeSwatchesHtml}
           </div>
         </div>
@@ -237,6 +286,45 @@ export function renderSettingsView(container, actions) {
 
       <section class="settings-card">
         <div class="settings-card-main">
+          <div class="settings-title-row">
+            <h2>Actualizaciones de Aether</h2>
+            <span class="format-badge">v${escapeHtml(appUpd.currentVer)}</span>
+          </div>
+          <p class="settings-desc">Comprueba y aplica nuevas versiones publicadas en GitHub Releases sin perder tus datos ni playlists.</p>
+          <div class="settings-status-line">
+            <span class="status-dot ${appUpd.dotClass}"></span>
+            <span id="app-update-status-text">${escapeHtml(appUpd.message)}</span>
+          </div>
+          ${appUpd.showProgress ? `
+            <div class="app-update-progress" aria-label="Progreso de descarga">
+              <div id="app-update-progress-fill" class="app-update-progress-fill" style="width:${appUpd.progress}%;"></div>
+            </div>
+          ` : ""}
+        </div>
+        <div class="settings-card-actions">
+          ${appUpd.canApply ? `
+            <button id="set-apply-app-update" class="btn btn-primary" type="button">Descargar e instalar</button>
+          ` : ""}
+          <button id="set-check-app-update" class="btn btn-secondary" type="button" ${appUpd.busy ? "disabled" : ""}>
+            ${appUpd.status === "checking" ? `<span class="btn-spinner" aria-hidden="true"></span><span>Buscando...</span>` : "Buscar actualizaciones"}
+          </button>
+        </div>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card-main">
+          <h2>Datos y copia de seguridad</h2>
+          <p class="settings-desc">Tus playlists, artistas seguidos, favoritos y ajustes se guardan fuera de la carpeta de instalación para que nunca se pierdan al actualizar.</p>
+          <div class="settings-path">${escapeHtml(state.appInfo?.appdataDir || "%APPDATA%\\Aether")}</div>
+        </div>
+        <div class="settings-card-actions">
+          <button id="set-export-data" class="btn btn-secondary" type="button">Exportar datos</button>
+          <button id="set-import-data" class="btn btn-ghost" type="button">Importar datos</button>
+        </div>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card-main">
           <h2>Sistema e inicio automático</h2>
           <p class="settings-desc">Abre Aether automáticamente al iniciar sesión en Windows.</p>
         </div>
@@ -256,7 +344,26 @@ export function renderSettingsView(container, actions) {
     </div>
   `;
 
-  startSettingsDecor(container);
+  if (isClassicShelfTheme()) {
+    destroySettingsDecor();
+  } else {
+    startSettingsDecor(container);
+  }
+
+  container.querySelector("#set-style-base")?.addEventListener("click", () => {
+    let fallback = "aether-violet";
+    try {
+      const saved = localStorage.getItem("aether.lastBaseTheme");
+      if (saved && saved !== "classic-shelf") fallback = saved;
+    } catch {
+      // Ignore storage error
+    }
+    actions.setTheme(fallback);
+  });
+
+  container.querySelector("#set-style-classic")?.addEventListener("click", () => {
+    actions.setTheme("classic-shelf");
+  });
 
   container.querySelectorAll(".theme-swatch-btn").forEach((btn) => {
     btn.addEventListener("click", () => actions.setTheme(btn.dataset.themeId));
@@ -351,6 +458,10 @@ export function renderSettingsView(container, actions) {
   container.querySelector("#set-pick-folder")?.addEventListener("click", actions.pickFolder);
   container.querySelector("#set-rescan")?.addEventListener("click", actions.rescanLibrary);
   container.querySelector("#set-check-ytdlp")?.addEventListener("click", actions.recheckUpdater);
+  container.querySelector("#set-check-app-update")?.addEventListener("click", actions.checkAppUpdate);
+  container.querySelector("#set-apply-app-update")?.addEventListener("click", actions.applyAppUpdate);
+  container.querySelector("#set-export-data")?.addEventListener("click", actions.exportUserData);
+  container.querySelector("#set-import-data")?.addEventListener("click", actions.openImportUserDataModal);
   container.querySelector("#set-reset-dismissed")?.addEventListener("click", actions.resetDismissedItems);
   container.querySelector("#set-startup-toggle")?.addEventListener("click", actions.toggleLaunchAtStartup);
 }

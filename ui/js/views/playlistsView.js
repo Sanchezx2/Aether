@@ -1,4 +1,5 @@
-import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, resolvePlaylistTracks, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, getTrackKey, isClassicShelfTheme, resolvePlaylistTracks, state } from "../state.js";
+import { renderClassicPlaylistsPrototype } from "../vinylShelf.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -16,7 +17,30 @@ function getPlaylistCoverUrl(pl, resolvedTracks) {
   return firstRemote?.thumbnailUrl ? buildThumbUrl(firstRemote.thumbnailUrl) : "";
 }
 
+function renderCoverImgHtml(url, alt = "") {
+  if (!url) {
+    return `<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>`;
+  }
+  if (url.startsWith("data:")) {
+    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" />`;
+  }
+  return `<img data-remote-img="1" data-src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" />`;
+}
+
 export function renderPlaylistsView(container, actions) {
+  if (isClassicShelfTheme()) {
+    const current = getCurrentTrack();
+    renderClassicPlaylistsPrototype(container, {
+      playlists: state.playlists,
+      activePlaylistId: state.activePlaylistId,
+      resolveTracks: resolvePlaylistTracks,
+      currentTrackKey: getTrackKey(current),
+      actions,
+      formatDuration: (track) => formatTime(track?.durationSec || 0),
+    });
+    return;
+  }
+
   if (state.activeView === "playlist-detail" && state.activePlaylistId) {
     const pl = state.playlists.find((p) => p.id === state.activePlaylistId);
     if (!pl) {
@@ -27,16 +51,13 @@ export function renderPlaylistsView(container, actions) {
     const resolvedTracks = resolvePlaylistTracks(pl);
     const current = getCurrentTrack();
     const heroCoverUrl = getPlaylistCoverUrl(pl, resolvedTracks);
+    const heroBoxClass = heroCoverUrl && !heroCoverUrl.startsWith("data:") ? "remote-img-box is-skeleton" : "";
 
     const hero = `
       <div class="view-hero">
         <div class="pl-hero-left">
-          <div class="pl-hero-cover">
-            ${
-              heroCoverUrl
-                ? `<img src="${escapeHtml(heroCoverUrl)}" alt="${escapeHtml(pl.name)}" />`
-                : `<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>`
-            }
+          <div class="pl-hero-cover ${heroBoxClass}">
+            ${renderCoverImgHtml(heroCoverUrl, pl.name)}
           </div>
           <div>
             <h1>${escapeHtml(pl.name)}</h1>
@@ -77,7 +98,11 @@ export function renderPlaylistsView(container, actions) {
               <td>${isPlaying ? "&#9654;" : idx + 1}</td>
               <td>
                 <div class="remote-track-cell">
-                  ${thumb ? `<img class="track-thumb" src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : `<div class="track-thumb">${idx + 1}</div>`}
+                  ${
+                    thumb
+                      ? `<div class="track-thumb remote-img-box is-skeleton"><img data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="" /></div>`
+                      : `<div class="track-thumb">${idx + 1}</div>`
+                  }
                   <div class="track-primary">
                     <span class="track-name">${escapeHtml(track.title)}</span>
                     <span class="track-sub">${escapeHtml(track.artist)}</span>
@@ -130,6 +155,7 @@ export function renderPlaylistsView(container, actions) {
 
     container.querySelector("#pl-settings-btn")?.addEventListener("click", () => actions.openPlaylistSettingsModal(pl));
     container.querySelector("#pl-delete")?.addEventListener("click", () => actions.deletePlaylist(pl));
+    bindRemoteImages(container);
     return;
   }
 
@@ -163,18 +189,11 @@ export function renderPlaylistsView(container, actions) {
       const resolvedTracks = resolvePlaylistTracks(pl);
       const count = Array.isArray(pl.items) && pl.items.length > 0 ? pl.items.length : (pl.trackIds?.length || 0);
       const coverUrl = getPlaylistCoverUrl(pl, resolvedTracks);
+      const coverBoxClass = coverUrl && !coverUrl.startsWith("data:") ? "remote-img-box is-skeleton" : "";
       return `
         <article class="playlist-card" data-pl-id="${escapeHtml(pl.id)}">
-          <div class="playlist-cover">
-            ${
-              coverUrl
-                ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(pl.name)}" />`
-                : `<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <path d="M9 18V5l12-2v13" />
-                    <circle cx="6" cy="18" r="3" />
-                    <circle cx="18" cy="16" r="3" />
-                  </svg>`
-            }
+          <div class="playlist-cover ${coverBoxClass}">
+            ${renderCoverImgHtml(coverUrl, pl.name)}
           </div>
           <h3>${escapeHtml(pl.name)}</h3>
           <p>${count} ${count === 1 ? "pista" : "pistas"} · ${escapeHtml(pl.description || "Playlist personal")}</p>

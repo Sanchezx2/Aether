@@ -1,5 +1,6 @@
 :root {
   --bg-base: #0b0c12;
+  --bg-main: var(--bg-base);
   --bg-elevated: rgba(167, 139, 250, 0.08);
   --bg-surface: rgba(167, 139, 250, 0.14);
   --bg-hover: rgba(167, 139, 250, 0.14);
@@ -48,13 +49,65 @@
   --sidebar-width: 236px;
   --player-height: 92px;
 
+  --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --radius-xl: 20px;
   --radius-pill: 999px;
+
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 22px 44px rgba(0, 0, 0, 0.50);
+  --shadow-card-hover: 0 14px 32px rgba(0, 0, 0, 0.36);
+  --shadow-accent-glow: 0 0 24px var(--accent-glow);
+
+  --blur-sm: 12px;
+  --blur-md: 18px;
+  --blur-lg: 22px;
+
+  --dur-instant: 90ms;
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
+  --dur-slow: 360ms;
+  --dur-view: 240ms;
+  --dur-view-exit: 80ms;
+  --dur-view-enter: 205ms;
+  --dur-img-fade: 200ms;
+  --dur-skeleton: 1.6s;
+  --stagger-step: 25ms;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --skeleton-base: rgba(255, 255, 255, 0.05);
+  --skeleton-highlight: var(--accent-soft);
 
   --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Cascadia Code", Consolas, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 1ms;
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+    --dur-view: 1ms;
+    --dur-view-exit: 1ms;
+    --dur-view-enter: 1ms;
+    --dur-img-fade: 1ms;
+    --stagger-step: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 :root[data-theme="midnight-blue"] {

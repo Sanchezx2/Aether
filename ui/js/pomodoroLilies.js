@@ -429,11 +429,11 @@ export function createBotanicalLilyEngine(ctx, maxCache = 24, onSpriteReady = nu
  */
 export function createPomodoroLilies(canvas) {
   if (!canvas) {
-    return { destroy() {} };
+    return { pause() {}, resume() {}, destroy() {} };
   }
   const ctx = canvas.getContext("2d", { alpha: true });
   if (!ctx) {
-    return { destroy() {} };
+    return { pause() {}, resume() {}, destroy() {} };
   }
 
   let width = 0;
@@ -441,6 +441,7 @@ export function createPomodoroLilies(canvas) {
   let dpr = 1;
   let rafId = 0;
   let destroyed = false;
+  let paused = false;
   const startTs = performance.now();
 
   const initPal = getCurrentPalette();
@@ -726,7 +727,10 @@ export function createPomodoroLilies(canvas) {
   }
 
   function frame(now) {
-    if (destroyed) return;
+    if (destroyed || paused) {
+      rafId = 0;
+      return;
+    }
     if (document.hidden || width <= 0 || height <= 0) {
       rafId = 0;
       return;
@@ -780,7 +784,7 @@ export function createPomodoroLilies(canvas) {
   }
 
   function ensureRunning() {
-    if (!destroyed && !rafId && !document.hidden && width > 0 && height > 0) {
+    if (!destroyed && !paused && !rafId && !document.hidden && width > 0 && height > 0) {
       rafId = requestAnimationFrame(frame);
     }
   }
@@ -806,8 +810,30 @@ export function createPomodoroLilies(canvas) {
   ensureRunning();
 
   return {
+    pause() {
+      paused = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    },
+    resume() {
+      if (destroyed) return;
+      paused = false;
+      resize();
+      if (!document.hidden && width > 0 && height > 0) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        frame(performance.now());
+      } else {
+        ensureRunning();
+      }
+    },
     destroy() {
       destroyed = true;
+      paused = true;
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;

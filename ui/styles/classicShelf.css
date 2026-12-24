@@ -1,0 +1,3139 @@
+@import url("./artistView.css");
+@import url("./exploreView.css");
+/*
+ * Aether Theme: classic-shelf (Warm Walnut Bookcase, Perspective Vinyl Shelf,
+ * Brass Turntable & Desk Flip-Clock Pomodoro)
+ *
+ * STRICTLY ISOLATED: Every rule is scoped under :root[data-theme="classic-shelf"]
+ * so all base themes remain 100% untouched.
+ *
+ * Reference visuals:
+ * - EjemploMenuInicioClasico.jpeg
+ * - EjemploListaDeFavoritosClasica.jpeg
+ * - EjemploPomodoroClasico.jpeg
+ *
+ * Performance:
+ * - Zero backdrop-filter stacks on cards/discs/rows.
+ * - Pure CSS wood grain textures (zero external asset downloads).
+ * - GPU-only animations: transform (translate3d/rotate/rotateY) and opacity.
+ */
+
+:root[data-theme="classic-shelf"] {
+  --bg-base: #3b2617;
+  --bg-main: #3b2617;
+  --bg-elevated: rgba(34, 21, 13, 0.56);
+  --bg-surface: rgba(42, 27, 17, 0.72);
+  --bg-hover: rgba(214, 168, 102, 0.12);
+  --bg-active: rgba(214, 168, 102, 0.22);
+
+  --surface-1: rgba(30, 19, 12, 0.52);
+  --surface-2: rgba(34, 21, 13, 0.72);
+  --surface-3: rgba(44, 28, 18, 0.88);
+
+  --border-subtle: rgba(226, 190, 138, 0.16);
+  --border-strong: rgba(226, 190, 138, 0.34);
+  --capsule-bg: #2a1a10;
+  --glass-bg: rgba(32, 20, 12, 0.88);
+  --glass-bg-top: rgba(54, 34, 21, 0.90);
+  --glass-border: rgba(226, 190, 138, 0.28);
+  --player-glass-top: rgba(54, 35, 22, 0.96);
+  --player-glass-bg: rgba(32, 20, 12, 0.98);
+
+  --text-primary: #f6ead7;
+  --text-secondary: #dcc6a8;
+  --text-muted: #b69b7a;
+
+  --accent: #d4a15a;
+  --accent-hover: #e5bc7e;
+  --accent-soft: rgba(212, 161, 90, 0.18);
+  --accent-glow: rgba(212, 161, 90, 0.30);
+
+  --ambient-base: #3b2617;
+  --ambient-opacity: 0;
+
+  --cover-accent: #d4a15a;
+  --cover-accent-fg: #1d120a;
+  --cover-surface: #2c1c12;
+  --cover-border: rgba(226, 190, 138, 0.32);
+  --cover-soft: rgba(212, 161, 90, 0.18);
+  --cover-glow: rgba(212, 161, 90, 0.28);
+
+  --radius-xs: 4px;
+  --radius-sm: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+
+  --skeleton-base: rgba(235, 202, 158, 0.08);
+  --skeleton-highlight: rgba(212, 161, 90, 0.22);
+
+  --cs-brass: #d5a662;
+  --cs-brass-hi: #f0cf95;
+  --cs-brass-lo: #855e2c;
+  --cs-espresso: #1a1008;
+  --cs-serif: Georgia, "Times New Roman", "Palatino Linotype", serif;
+  --cs-wood-hi: #64432a;
+  --cs-wood-mid: #4a301e;
+  --cs-wood-lo: #332013;
+}
+
+/* ============================================================================
+ * 1. Persistent Warm Medium Walnut Backdrop & Zero Floral/Settings Decor
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .ambient-cover,
+:root[data-theme="classic-shelf"] .pom-page-canvas,
+:root[data-theme="classic-shelf"] .settings-margin-lilies,
+:root[data-theme="classic-shelf"] .settings-gears-wrap,
+:root[data-theme="classic-shelf"] .nav-active-pill {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+:root[data-theme="classic-shelf"] .ambient-backdrop {
+  background-color: #24150b;
+  background-image: url("/assets/classic-shelf/parts/walnut-wood-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transition: none;
+}
+
+:root[data-theme="classic-shelf"] .ambient-glow {
+  background:
+    radial-gradient(ellipse 78% 48% at 50% -4%, rgba(250, 212, 152, 0.14), transparent 64%),
+    radial-gradient(ellipse at 50% 48%, transparent 36%, rgba(12, 6, 2, 0.62) 100%);
+  transition: none;
+}
+
+/* Isolated retro turntable boot splash for classic-shelf (zero flowers) */
+:root[data-theme="classic-shelf"] .lily-boot-overlay {
+  background:
+    radial-gradient(ellipse 78% 52% at 50% 24%, rgba(248, 208, 146, 0.14), transparent 64%),
+    radial-gradient(ellipse at 50% 50%, transparent 32%, rgba(10, 5, 2, 0.68) 100%),
+    url("/assets/classic-shelf/parts/walnut-wood-bg.jpg") center / cover no-repeat,
+    #24150b;
+}
+
+:root[data-theme="classic-shelf"] .lily-boot-card {
+  margin-top: 0;
+  gap: 12px;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-turntable {
+  position: relative;
+  width: 248px;
+  aspect-ratio: 960 / 813;
+  margin-bottom: 6px;
+  filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.56));
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-tt-base {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-vinyl-layer {
+  position: absolute;
+  z-index: 2;
+  left: 42.40%;
+  top: 49.45%;
+  width: 73.13%;
+  aspect-ratio: 1 / 1;
+  transform: translate3d(-50%, -50%, 0);
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-spin {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+  animation: classicVinylSpin 5.5s linear infinite;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-vinyl-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 35.6%;
+  height: 35.6%;
+  transform: translate3d(-50%, -50%, 0);
+  transform-origin: 50% 50%;
+  border-radius: 50%;
+  border: 2px solid #c99a58;
+  background: #24170e;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-label img {
+  width: 52%;
+  height: 52%;
+  object-fit: contain;
+  filter: sepia(0.35) saturate(1.25) brightness(1.06);
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-spindle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4.0%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f6dfb2, #8c632e);
+  transform: translate3d(-50%, -50%, 0);
+  z-index: 2;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-tonearm-layer {
+  position: absolute;
+  z-index: 3;
+  left: 84.17%;
+  top: 19.31%;
+  width: 70.83%;
+  aspect-ratio: 1 / 1;
+  transform: translate3d(-76.82%, -22.27%, 0) rotate(-10deg);
+  transform-origin: 76.82% 22.27%;
+}
+
+:root[data-theme="classic-shelf"] .cs-boot-tonearm-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .lily-boot-logo {
+  filter: sepia(0.32) saturate(1.2) drop-shadow(0 6px 20px rgba(0, 0, 0, 0.5));
+}
+
+:root[data-theme="classic-shelf"] .lily-boot-status {
+  color: rgba(246, 232, 206, 0.86);
+}
+
+:root[data-theme="classic-shelf"] .lily-offline-box {
+  background: linear-gradient(170deg, #f1e6cc 0%, #e1cfa6 100%);
+  border: 1px solid rgba(122, 86, 46, 0.48);
+  color: #231409;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="classic-shelf"] .lily-offline-title {
+  color: #231409;
+}
+
+:root[data-theme="classic-shelf"] .lily-offline-desc {
+  color: #5a4128;
+}
+
+:root[data-theme="classic-shelf"] ::-webkit-scrollbar-thumb {
+  background: rgba(213, 166, 98, 0.34);
+  border-radius: 4px;
+}
+
+:root[data-theme="classic-shelf"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(213, 166, 98, 0.56);
+}
+
+/* ============================================================================
+ * 2. Shell: Walnut Sidebar, Brass Topbar & Hi-Fi Bottom Player Console
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .sidebar {
+  background:
+    linear-gradient(180deg, rgba(16, 10, 5, 0.22) 0%, rgba(10, 6, 3, 0.14) 44%, rgba(6, 3, 1, 0.42) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") center top / cover no-repeat,
+    #1c120b;
+  border-right: 1px solid rgba(186, 142, 78, 0.28);
+  box-shadow:
+    inset -1px 0 0 rgba(240, 206, 148, 0.10),
+    inset -6px 0 14px rgba(6, 3, 1, 0.56),
+    4px 0 16px rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.no-track):not(.mini-mode) .sidebar {
+  padding-bottom: 70px;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.no-track):not(.mini-mode) .view-container {
+  padding-bottom: 112px;
+}
+
+:root[data-theme="classic-shelf"] .app-shell.no-track:not(.mini-mode) .view-container {
+  padding-bottom: 48px;
+}
+
+:root[data-theme="classic-shelf"] .brand {
+  border-bottom: 1px solid rgba(213, 166, 98, 0.14);
+  padding-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+:root[data-theme="classic-shelf"] .brand-btn {
+  padding: 6px 4px;
+  border-radius: 4px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="classic-shelf"] .brand-logo {
+  height: 28px;
+  filter:
+    sepia(0.75)
+    saturate(1.75)
+    hue-rotate(-4deg)
+    brightness(1.12)
+    contrast(1.04)
+    drop-shadow(0 2px 6px rgba(6, 3, 1, 0.80));
+}
+
+:root[data-theme="classic-shelf"] .nav-item,
+:root[data-theme="classic-shelf"] .sidebar-artist-item,
+:root[data-theme="classic-shelf"] .playlist-nav-item {
+  position: relative;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: #e6d2b4;
+  text-shadow: 0 1px 2px rgba(8, 4, 2, 0.88);
+  transition: background 160ms ease, color 160ms ease;
+}
+
+:root[data-theme="classic-shelf"] .nav-item:hover,
+:root[data-theme="classic-shelf"] .sidebar-artist-item:hover,
+:root[data-theme="classic-shelf"] .playlist-nav-item:hover {
+  background: linear-gradient(90deg, rgba(224, 178, 102, 0.14) 0%, rgba(224, 178, 102, 0.03) 76%, transparent 100%);
+  color: #fff4de;
+}
+
+:root[data-theme="classic-shelf"] .nav-item.active,
+:root[data-theme="classic-shelf"] .nav-group .nav-item.active,
+:root[data-theme="classic-shelf"] .sidebar-artist-item.active,
+:root[data-theme="classic-shelf"] .playlist-nav-item.active {
+  background: rgba(232, 212, 184, 0.14);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, 0.12);
+  color: #fff6e6;
+  font-weight: 600;
+}
+
+:root[data-theme="classic-shelf"] .nav-item.active::before,
+:root[data-theme="classic-shelf"] .sidebar-artist-item.active::before,
+:root[data-theme="classic-shelf"] .playlist-nav-item.active::before {
+  content: none;
+}
+
+:root[data-theme="classic-shelf"] .nav-item.active svg {
+  color: var(--cs-brass-hi);
+  filter: drop-shadow(0 1px 2px rgba(8, 4, 2, 0.72));
+}
+
+:root[data-theme="classic-shelf"] .playlist-nav-item::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 38% 35%, #5b4322 0%, #2d2010 75%, #170f06 100%);
+  border: 1px solid rgba(40, 26, 12, 0.85);
+}
+
+:root[data-theme="classic-shelf"] .playlist-nav-item.active::after {
+  background: radial-gradient(circle at 42% 40%, #fffbe0 0%, #ffd56e 40%, #e08218 82%, #9a4708 100%);
+  border-color: rgba(255, 232, 168, 0.72);
+  box-shadow: 0 0 6px 1px rgba(255, 198, 86, 0.78);
+}
+
+:root[data-theme="classic-shelf"] .sidebar-artist-avatar {
+  border: 1px solid rgba(213, 166, 98, 0.44);
+  box-shadow: 0 2px 5px rgba(8, 4, 2, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .sidebar-footer {
+  border-top: 1px solid rgba(213, 166, 98, 0.18);
+  box-shadow: inset 0 1px 0 rgba(12, 6, 2, 0.55);
+}
+
+:root[data-theme="classic-shelf"] .sidebar-folder-toggle {
+  color: #d6b27c;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(8, 4, 2, 0.88);
+}
+
+:root[data-theme="classic-shelf"] .topbar {
+  background: #181613;
+  border-bottom: 1px solid rgba(218, 186, 134, 0.14);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-theme="classic-shelf"] .search-box {
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme="classic-shelf"] .search-box:focus-within {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(226, 195, 148, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .suggestions-dropdown {
+  border-radius: 6px;
+  background: #221c16;
+  border: 1px solid rgba(184, 147, 90, 0.42);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Integrated Dark Ebony Matte Player Console (REFB571000.jpeg) */
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 60px;
+  padding: 6px 18px;
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid rgba(218, 186, 134, 0.22);
+  background: linear-gradient(180deg, #1d1a16 0%, #13110e 100%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 238, 206, 0.06), 0 -8px 22px rgba(0, 0, 0, 0.52);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .track-art {
+  width: 38px;
+  height: 38px;
+  border-radius: 3px;
+  border: 1px solid rgba(218, 186, 134, 0.30);
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .ctrl-btn {
+  color: #E6D9C5;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .play-btn {
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  color: #E6D9C5;
+  border: 1px solid rgba(230, 217, 197, 0.32);
+  box-shadow: none;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .play-btn:hover {
+  background: rgba(230, 217, 197, 0.12);
+  color: #fff6e6;
+}
+
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .progress-bar-input,
+:root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .volume-slider {
+  accent-color: #d2ae72;
+}
+
+/* Tactile Hi-Fi buttons, cards & modals (no stacked blur) */
+:root[data-theme="classic-shelf"] .settings-card,
+:root[data-theme="classic-shelf"] .modal-card,
+:root[data-theme="classic-shelf"] .error-banner,
+:root[data-theme="classic-shelf"] .empty-state {
+  border-radius: 6px;
+  background: rgba(34, 21, 13, 0.80);
+  border: 1px solid rgba(213, 166, 98, 0.24);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(240, 207, 149, 0.10), 0 8px 20px rgba(0, 0, 0, 0.30);
+}
+
+:root[data-theme="classic-shelf"] .btn,
+:root[data-theme="classic-shelf"] .pill-choice,
+:root[data-theme="classic-shelf"] .theme-swatch-btn,
+:root[data-theme="classic-shelf"] .btn-artist-play,
+:root[data-theme="classic-shelf"] .btn-artist-follow,
+:root[data-theme="classic-shelf"] .btn-artist-more {
+  border-radius: 5px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="classic-shelf"] .btn-primary,
+:root[data-theme="classic-shelf"] .btn-artist-play {
+  background: linear-gradient(180deg, #ecc586 0%, #c18d4a 100%);
+  color: var(--cs-espresso);
+  border: 1px solid rgba(255, 236, 204, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 228, 0.44), 0 3px 8px rgba(0, 0, 0, 0.28);
+  font-weight: 700;
+}
+
+:root[data-theme="classic-shelf"] .btn-primary:hover:not(:disabled),
+:root[data-theme="classic-shelf"] .btn-artist-play:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f3d39d 0%, #cf9a54 100%);
+}
+
+:root[data-theme="classic-shelf"] .btn-secondary,
+:root[data-theme="classic-shelf"] .btn-artist-follow,
+:root[data-theme="classic-shelf"] .btn-artist-more,
+:root[data-theme="classic-shelf"] #home-shuffle-btn {
+  background: linear-gradient(180deg, #65462b 0%, #442d1b 100%);
+  color: var(--text-primary);
+  border: 1px solid rgba(213, 166, 98, 0.36);
+  box-shadow: inset 0 1px 0 rgba(240, 207, 149, 0.16), 0 2px 6px rgba(0, 0, 0, 0.26);
+}
+
+:root[data-theme="classic-shelf"] .btn-secondary:hover:not(:disabled),
+:root[data-theme="classic-shelf"] .btn-artist-follow:hover,
+:root[data-theme="classic-shelf"] .btn-artist-more:hover,
+:root[data-theme="classic-shelf"] #home-shuffle-btn:hover {
+  background: linear-gradient(180deg, #745132 0%, #523620 100%);
+  border-color: var(--cs-brass-hi);
+}
+
+:root[data-theme="classic-shelf"] .btn-artist-follow.following {
+  background: rgba(213, 166, 98, 0.18);
+  border-color: rgba(213, 166, 98, 0.52);
+  color: #fff2dc;
+}
+
+:root[data-theme="classic-shelf"] .pill-choice {
+  background: rgba(28, 17, 10, 0.78);
+  border: 1px solid rgba(213, 166, 98, 0.24);
+  color: var(--text-secondary);
+}
+
+:root[data-theme="classic-shelf"] .pill-choice.active {
+  background: linear-gradient(180deg, #e7be7b 0%, #be8a47 100%);
+  border-color: #f2d299;
+  color: var(--cs-espresso);
+  font-weight: 700;
+}
+
+:root[data-theme="classic-shelf"] .theme-swatches.is-classic-muted {
+  opacity: 0.62;
+  transition: opacity 150ms ease;
+}
+
+:root[data-theme="classic-shelf"] .theme-swatches.is-classic-muted:hover {
+  opacity: 1;
+}
+
+:root[data-theme="classic-shelf"] :focus-visible {
+  outline: 2px solid var(--cs-brass-hi);
+  outline-offset: 2px;
+}
+
+:root[data-theme="classic-shelf"] .view-hero h1,
+:root[data-theme="classic-shelf"] .artist-hero-title {
+  font-family: var(--cs-serif);
+  font-weight: 700;
+  color: #fff2dc;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="classic-shelf"] .view-hero p {
+  font-style: italic;
+  color: #d7bf9d;
+}
+
+/* ============================================================================
+ * 3. Classic Home / Principal (Walnut Cabinet, Brass Plaques & Real Shelves)
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .home-stream {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding-bottom: 72px;
+}
+
+:root[data-theme="classic-shelf"] .home-stream::before {
+  content: "";
+  position: absolute;
+  inset: -18px -28px 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 68% 360px at 90% 2%, rgba(255, 202, 122, 0.17) 0%, rgba(226, 152, 68, 0.07) 44%, transparent 78%),
+    radial-gradient(ellipse 84% 72% at 48% 42%, transparent 46%, rgba(8, 4, 2, 0.42) 100%);
+}
+
+:root[data-theme="classic-shelf"] .home-stream > * {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme="classic-shelf"] .home-greeting {
+  font-family: var(--cs-serif);
+  color: #ebd1a4;
+  text-shadow: 0 2px 10px rgba(8, 4, 2, 0.78);
+}
+
+:root[data-theme="classic-shelf"] .home-welcome-sub {
+  font-family: var(--cs-serif);
+  font-style: italic;
+  color: #d6bd9a;
+}
+
+:root[data-theme="classic-shelf"] #home-shuffle-btn {
+  border-radius: 4px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-family: var(--cs-serif);
+  letter-spacing: 0.02em;
+}
+
+/* Slim oiled-walnut molding rail carrying compact riveted aged-brass plaques */
+:root[data-theme="classic-shelf"] .home-row-head {
+  position: relative;
+  padding: 7px 14px;
+  margin-bottom: 14px;
+  border-radius: 3px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 178, 0.024) 0 3px,
+      transparent 3px 12px,
+      rgba(10, 5, 2, 0.045) 12px 18px
+    ),
+    linear-gradient(180deg, #5c3d24 0%, #422a17 44%, #2b190d 86%, #180e06 100%);
+  border-top: 1px solid rgba(236, 202, 144, 0.20);
+  border-bottom: 2px solid #120904;
+  box-shadow:
+    inset 0 1px 0 rgba(244, 214, 162, 0.16),
+    0 6px 14px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .home-row-head .home-section-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 20px;
+  border-radius: 3px;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 214, 0.20) 0%, transparent 48%, rgba(36, 20, 6, 0.24) 100%),
+    linear-gradient(90deg, #986f34 0%, #c69b57 18%, #e2c485 50%, #bf924d 82%, #8c642b 100%);
+  border: 1px solid rgba(48, 28, 8, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.54),
+    inset 0 -1px 0 rgba(52, 30, 10, 0.58),
+    0 2px 5px rgba(4, 2, 1, 0.72);
+  font-family: var(--cs-serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  color: #1a1006;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.30);
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .home-row-head .home-section-label::before,
+:root[data-theme="classic-shelf"] .home-row-head .home-section-label::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #f6df9f 0%, #8a5f26 60%, #331e08 100%);
+  box-shadow: inset 0 0.5px 0.6px rgba(28, 15, 4, 0.78);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .home-row-head .home-section-label::before { left: 6px; }
+:root[data-theme="classic-shelf"] .home-row-head .home-section-label::after { right: 6px; }
+
+:root[data-theme="classic-shelf"] .artist-section-heading {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #E8CE9E;
+  text-shadow: 0 1px 3px rgba(8, 4, 2, 0.82);
+}
+
+:root[data-theme="classic-shelf"] .home-row-head .pager-btn {
+  border-radius: 4px;
+  border: 1px solid rgba(213, 166, 98, 0.36);
+  background: linear-gradient(180deg, #5c3e25 0%, #3a2415 100%);
+  color: #ebd09a;
+  box-shadow: inset 0 1px 0 rgba(246, 216, 166, 0.18), 0 2px 5px rgba(0, 0, 0, 0.44);
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+:root[data-theme="classic-shelf"] .home-row-head .pager-btn:hover:not(:disabled) {
+  border-color: var(--cs-brass-hi);
+  background: linear-gradient(180deg, #6e4b2d 0%, #482d1a 100%);
+  color: #fff6e6;
+  transform: none;
+}
+
+:root[data-theme="classic-shelf"] .home-row-head .pager-btn:disabled {
+  opacity: 0.30;
+}
+
+/* Closed, balanced quick-access grid ("Vuelve a escuchar") — zero horizontal scrollbar */
+:root[data-theme="classic-shelf"] .home-quick-grid {
+  grid-template-columns: repeat(var(--home-quick-cols, 3), minmax(0, 1fr));
+  gap: 10px;
+}
+
+:root[data-theme="classic-shelf"] .home-discover-grid,
+:root[data-theme="classic-shelf"] .home-releases-grid {
+  grid-template-columns: repeat(var(--home-discover-cols, 5), minmax(0, 1fr));
+  column-gap: 0;
+  row-gap: 22px;
+  align-items: start;
+}
+
+:root[data-theme="classic-shelf"] .is-classic-hidden {
+  display: none !important;
+}
+
+/* Physical walnut & aged-brass index plates */
+:root[data-theme="classic-shelf"] .home-quick-card {
+  border-radius: 3px;
+  padding: 7px 11px 7px 8px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background:
+    linear-gradient(180deg, rgba(255, 228, 184, 0.05) 0%, transparent 45%, rgba(6, 3, 1, 0.28) 100%),
+    linear-gradient(180deg, #4b311e 0%, #342013 58%, #26160c 100%);
+  border: 1px solid rgba(213, 166, 98, 0.36);
+  border-left: 3px solid #b68947;
+  box-shadow:
+    inset 0 1px 0 rgba(244, 214, 162, 0.18),
+    inset 0 -1px 0 rgba(10, 5, 2, 0.65),
+    0 4px 10px rgba(0, 0, 0, 0.46);
+  transition: transform 180ms cubic-bezier(0.25, 1, 0.5, 1), border-color 160ms ease;
+}
+
+:root[data-theme="classic-shelf"] .home-quick-card:hover,
+:root[data-theme="classic-shelf"] .home-quick-card:focus-visible {
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(240, 207, 149, 0.66);
+  border-left-color: #e2c485;
+  background:
+    linear-gradient(180deg, rgba(255, 232, 192, 0.08) 0%, transparent 48%, rgba(6, 3, 1, 0.24) 100%),
+    linear-gradient(180deg, #563923 0%, #3d2617 58%, #2c1a0f 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 214, 162, 0.22),
+    inset 0 -1px 0 rgba(10, 5, 2, 0.65),
+    0 4px 10px rgba(0, 0, 0, 0.46);
+}
+
+:root[data-theme="classic-shelf"] .home-quick-cover {
+  position: relative;
+  border-radius: 2px;
+  border: 1px solid rgba(226, 192, 134, 0.34);
+  background: radial-gradient(circle at 38% 32%, #352215 0%, #191009 78%, #100a05 100%);
+}
+
+:root[data-theme="classic-shelf"] .home-quick-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 200, 0.12),
+    inset 0 3px 8px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .home-quick-title {
+  font-family: var(--cs-serif);
+  color: #f4e4c9;
+}
+
+:root[data-theme="classic-shelf"] .home-quick-sub {
+  color: #c7ad87;
+}
+
+:root[data-theme="classic-shelf"] .home-quick-play {
+  background: linear-gradient(180deg, #ecc586 0%, #be8b46 100%);
+  color: #1a1006;
+  border: 1px solid rgba(54, 33, 12, 0.65);
+}
+
+/* Continuous real oiled-walnut shelves for Releases & Genres/Recommendations */
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-card,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
+  min-width: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-card:hover,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-card:hover,
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-card:focus-visible,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-card:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-cover-wrap,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-cover-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: auto;
+  padding: 10px 14px 16px;
+  overflow: visible;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-cover-wrap::after,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-cover-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 16px;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 224, 176, 0.025) 0 2px,
+      transparent 2px 7px,
+      rgba(12, 6, 2, 0.045) 7px 11px
+    ),
+    linear-gradient(180deg, #664528 0px, #4b311b 4px, #3b2514 5px, #29180c 13px, #170d06 100%);
+  border-top: 1px solid rgba(232, 198, 144, 0.24);
+  border-bottom: 1px solid #100804;
+  box-shadow:
+    inset 0 1px 0 rgba(246, 214, 162, 0.16),
+    0 8px 16px rgba(0, 0, 0, 0.62);
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-cover,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-cover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 2px 2px 0 0;
+  border: 1px solid rgba(226, 192, 134, 0.28);
+  border-bottom: 1px solid rgba(10, 5, 2, 0.92);
+  background: radial-gradient(circle at 38% 32%, #352215 0%, #191009 78%, #100a05 100%);
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.72),
+    0 8px 16px rgba(0, 0, 0, 0.48);
+  transform: translate3d(0, 0, 0);
+  transition: transform 200ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-cover::after,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 200, 0.12),
+    inset 0 4px 10px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-card:hover .discover-cover,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-card:hover .discover-cover,
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-card:focus-visible .discover-cover,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-card:focus-visible .discover-cover {
+  transform: translate3d(0, -4px, 0);
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-cover img,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-cover img {
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-meta,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-meta {
+  padding: 9px 14px 4px;
+  min-width: 0;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-title,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-title {
+  font-family: var(--cs-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f4e4c9;
+  text-shadow: 0 1px 3px rgba(8, 4, 2, 0.85);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-sub,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-sub {
+  font-size: 11.5px;
+  color: #cbb28d;
+  text-shadow: 0 1px 2px rgba(8, 4, 2, 0.78);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-cover-wrap .rec-play-pill,
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-cover-wrap .rec-play-pill {
+  bottom: 24px;
+  right: 22px;
+  z-index: 4;
+  background: linear-gradient(180deg, #ecc586 0%, #bf8c47 100%);
+  color: #1a1006;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .home-discover-grid .discover-card .card-dismiss-btn,
+:root[data-theme="classic-shelf"] .home-releases-grid .discover-card .card-dismiss-btn {
+  top: 16px;
+  right: 20px;
+  z-index: 5;
+  background: rgba(24, 14, 7, 0.86);
+  border: 1px solid rgba(213, 166, 98, 0.40);
+  color: #ebd09a;
+}
+
+:root[data-theme="classic-shelf"] .home-quick-cover .aether-fallback-mark,
+:root[data-theme="classic-shelf"] .discover-cover .aether-fallback-mark,
+:root[data-theme="classic-shelf"] .artist-card .artist-avatar .aether-fallback-mark {
+  width: 44%;
+  height: 44%;
+  object-fit: contain;
+  object-position: center;
+  opacity: 0.72;
+  filter: sepia(0.65) saturate(1.35) brightness(1.04);
+}
+
+/* Brushed-brass beveled circular medallion artist portraits (zero overlays on faces) */
+:root[data-theme="classic-shelf"] .artist-card {
+  background: transparent;
+  border-radius: 6px;
+  padding: 8px 6px 10px;
+  transition: transform 180ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root[data-theme="classic-shelf"] .artist-card:hover,
+:root[data-theme="classic-shelf"] .artist-card:focus-visible {
+  background: transparent;
+  transform: translate3d(0, -3px, 0);
+}
+
+:root[data-theme="classic-shelf"] .artist-card .artist-avatar-wrap {
+  padding: 4px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #e5c686 0%, #b78946 34%, #7a5422 68%, #c99e5b 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 246, 218, 0.44),
+    inset 0 -1px 2px rgba(24, 13, 4, 0.82),
+    0 0 0 2px #1b1008,
+    0 8px 18px rgba(0, 0, 0, 0.62);
+}
+
+:root[data-theme="classic-shelf"] .artist-card .artist-avatar {
+  border: 1.5px solid #24150a;
+  background: radial-gradient(circle at 38% 32%, #3a2617 0%, #1d120a 72%, #120b06 100%);
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .artist-card:hover .artist-avatar {
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .artist-card .artist-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+  background: radial-gradient(circle, transparent 58%, rgba(16, 9, 4, 0.42) 100%);
+  box-shadow:
+    inset 0 3px 10px rgba(6, 3, 1, 0.68),
+    inset 0 -2px 6px rgba(244, 214, 160, 0.14);
+}
+
+:root[data-theme="classic-shelf"] .artist-card .artist-avatar img {
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+:root[data-theme="classic-shelf"] .artist-card .artist-play-badge {
+  background: linear-gradient(180deg, #ecc586 0%, #bf8c47 100%);
+  color: #1a1006;
+  border: 1px solid rgba(56, 34, 12, 0.72);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .artist-card .artist-name {
+  font-family: var(--cs-serif);
+  color: #f4e4c9;
+  text-shadow: 0 1px 3px rgba(8, 4, 2, 0.82);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="classic-shelf"] .home-quick-card,
+  :root[data-theme="classic-shelf"] .home-releases-grid .discover-cover,
+  :root[data-theme="classic-shelf"] .home-discover-grid .discover-cover,
+  :root[data-theme="classic-shelf"] .artist-card,
+  :root[data-theme="classic-shelf"] .home-row-head .pager-btn,
+  :root[data-theme="classic-shelf"] #home-shuffle-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Open Artist Header (rule: anti-face-cover + full bio drawer preserved) */
+:root[data-theme="classic-shelf"] .artist-hero-avatar-box {
+  border-radius: 8px;
+  border: 2px solid rgba(213, 166, 98, 0.44);
+  background: #23160d;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="classic-shelf"] .artist-hero-avatar-box img {
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+:root[data-theme="classic-shelf"] .artist-hero-badge,
+:root[data-theme="classic-shelf"] .artist-hero-badge-label,
+:root[data-theme="classic-shelf"] .artist-bio-read-btn {
+  color: var(--cs-brass-hi);
+}
+
+:root[data-theme="classic-shelf"] .artist-more-menu {
+  border-radius: 6px;
+  background: #2b1b11;
+  border: 1px solid var(--border-strong);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-bio-drawer {
+  background: linear-gradient(180deg, #352316 0%, #21150d 100%);
+  border-left: 1px solid var(--border-strong);
+}
+
+:root[data-theme="classic-shelf"] .album-cover {
+  border-radius: 4px;
+  border: 1px solid rgba(213, 166, 98, 0.24);
+}
+
+/* ============================================================================
+ * 4. Isolated Playlists Prototype (EjemploListaDeFavoritosClasica.jpeg / ListasClasico.jpeg)
+ * - Walnut shelf cabinet with clickable playlist sleeves & warm amber active LED
+ * - Clean recessed tracks console with single vertical scroll (ZERO double scroll)
+ * - Pure GPU translate3d + opacity hover (ZERO rotate() row overlap, ZERO tooltips)
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .app-shell.view-playlists .view-container {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 22px 18px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 2px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-heading-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-plaque {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #efe2c8 0%, #d8c29c 100%);
+  border: 1px solid #9e743c;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 244, 0.65), 0 2px 6px rgba(0, 0, 0, 0.36);
+  font-family: var(--cs-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #1f140c;
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-summary {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Interactive walnut shelf cabinet */
+:root[data-theme="classic-shelf"] .cs-pl-cabinet {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(213, 166, 98, 0.32);
+  background:
+    linear-gradient(180deg, rgba(16, 9, 4, 0.56) 0%, rgba(18, 11, 6, 0.30) 64%, rgba(12, 7, 3, 0.62) 100%),
+    url("/assets/classic-shelf/parts/walnut-wood-bg.jpg") center / cover no-repeat,
+    #2d1c11;
+  box-shadow: inset 0 12px 24px rgba(0, 0, 0, 0.52), 0 10px 22px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-cabinet-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 8px 16px 4px;
+  background: linear-gradient(180deg, rgba(78, 52, 32, 0.88) 0%, rgba(44, 28, 17, 0.72) 100%);
+  border-bottom: 1px solid rgba(24, 14, 7, 0.68);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-brass-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #b88b4b 0%, #8a632e 100%);
+  border: 1px solid rgba(246, 218, 168, 0.38);
+  color: #1f140a;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-rivet {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f7e3bb, #5a3c19);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-shelf-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  padding: 14px 20px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve {
+  position: relative;
+  flex: 0 0 118px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 180ms cubic-bezier(0.25, 1, 0.5, 1), opacity 160ms ease;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve:hover,
+:root[data-theme="classic-shelf"] .cs-pl-sleeve:focus-visible {
+  transform: translate3d(0, -5px, 0);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve.is-active {
+  transform: translate3d(0, -4px, 0);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve:focus-visible .cs-pl-cover-box {
+  outline: 2px solid var(--cs-brass-hi);
+  outline-offset: 2px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-cover-box {
+  width: 118px;
+  height: 118px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #1b120b;
+  border: 1px solid rgba(213, 166, 98, 0.28);
+  box-shadow: 0 10px 18px -6px rgba(0, 0, 0, 0.72);
+  display: grid;
+  place-items: center;
+  color: var(--cs-brass);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve.is-active .cs-pl-cover-box {
+  border-color: rgba(245, 214, 152, 0.76);
+  box-shadow: 0 10px 20px -4px rgba(0, 0, 0, 0.80);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-cover-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-nameplate {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: rgba(28, 18, 11, 0.88);
+  border: 1px solid rgba(213, 166, 98, 0.24);
+  min-width: 0;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve.is-active .cs-pl-nameplate {
+  border-color: rgba(240, 207, 149, 0.62);
+  background: rgba(54, 35, 20, 0.94);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-led,
+:root[data-theme="classic-shelf"] .cs-pl-track-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 38% 35%, #5b4322 0%, #2d2010 75%, #170f06 100%);
+  border: 1px solid rgba(36, 22, 10, 0.9);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-led.is-on,
+:root[data-theme="classic-shelf"] .cs-pl-track-led.is-on {
+  background: radial-gradient(circle at 42% 40%, #fffbe0 0%, #ffd56e 40%, #e08218 82%, #9a4708 100%);
+  border-color: rgba(255, 232, 168, 0.78);
+  box-shadow: 0 0 6px 2px rgba(255, 198, 86, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f6ead7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve.is-active .cs-pl-sleeve-name {
+  color: #ffe8ba;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-sleeve-count {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-ledge {
+  height: 12px;
+  width: 100%;
+  background: linear-gradient(180deg, #8a623f 0%, #593b24 45%, #2b1a0e 100%);
+  border-top: 1px solid rgba(246, 214, 162, 0.30);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-empty-bay {
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-empty-title {
+  margin: 0;
+  font-family: var(--cs-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff2dc;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-empty-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Single-scroll tracks console */
+:root[data-theme="classic-shelf"] .cs-pl-tracks-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(28, 18, 11, 0.88);
+  border: 1px solid rgba(213, 166, 98, 0.30);
+  box-shadow: inset 0 1px 0 rgba(245, 214, 162, 0.12), 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: linear-gradient(180deg, rgba(64, 42, 26, 0.90) 0%, rgba(42, 27, 17, 0.94) 100%);
+  border-bottom: 1px solid rgba(213, 166, 98, 0.22);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-cover {
+  width: 42px;
+  height: 42px;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #1b120b;
+  border: 1px solid rgba(213, 166, 98, 0.36);
+  display: grid;
+  place-items: center;
+  color: var(--cs-brass);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-title {
+  margin: 0;
+  font-family: var(--cs-serif);
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff2dc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-sub {
+  margin: 1px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-panel-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: rgba(24, 15, 9, 0.72);
+  border: 1px solid rgba(213, 166, 98, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  color: #f3dcae;
+  flex-shrink: 0;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-tracks-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-tracks-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-row {
+  display: grid;
+  grid-template-columns: 24px 38px minmax(0, 1fr) 48px auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  outline: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 150ms cubic-bezier(0.25, 1, 0.5, 1), opacity 150ms ease, background 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-row:hover,
+:root[data-theme="classic-shelf"] .cs-pl-track-row:focus-visible {
+  background: rgba(213, 166, 98, 0.11);
+  border-color: rgba(213, 166, 98, 0.22);
+  transform: translate3d(4px, 0, 0);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-row:focus-visible {
+  outline: 2px solid var(--cs-brass-hi);
+  outline-offset: -2px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-row.is-playing {
+  background: rgba(213, 166, 98, 0.14);
+  border-color: rgba(213, 166, 98, 0.34);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-idx-col {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #1a110a;
+  border: 1px solid rgba(213, 166, 98, 0.22);
+  display: grid;
+  place-items: center;
+  color: var(--cs-brass);
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-thumb-svg {
+  width: 18px;
+  height: 18px;
+  opacity: 0.72;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-title {
+  font-family: var(--cs-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f6ead7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-row.is-playing .cs-pl-track-title {
+  color: #ffe6b2;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-artist {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-dur {
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-track-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-icon-btn,
+:root[data-theme="classic-shelf"] .cs-pl-text-btn {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 7px;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-icon-btn {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-icon-btn:hover,
+:root[data-theme="classic-shelf"] .cs-pl-text-btn:hover {
+  background: rgba(213, 166, 98, 0.14);
+  border-color: rgba(213, 166, 98, 0.28);
+  color: #fff4df;
+}
+
+:root[data-theme="classic-shelf"] .cs-pl-like-btn.is-liked {
+  color: #f3c878;
+}
+
+/* ============================================================================
+ * 5. Real-Asset Turntable Now-Playing View & Aged Paper Right Panel
+ * Exact anchors measured from turntable-base.png (704x550) & turntable-tonearm.png (178x505):
+ * - Platter outer brass ring center: cx = 40.34% (284px), cy = 49.82% (274px)
+ * - Inner mat diameter: 63.07% -> vinyl layer 62.5%
+ * - Tonearm pivot hub: base=(576px, 125px) -> 81.82%, 22.73% | arm=(89px, 122px) -> 50%, 24.16%
+ * - Progressive sweep: --tt-arm-angle (19deg outer -> 35deg inner, 0deg parked)
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .now-playing-grid {
+  padding: 10px 10px 14px;
+  overflow: visible;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel {
+  position: relative;
+  overflow: visible;
+  padding: clamp(28px, 4.4%, 40px) clamp(32px, 6.2%, 46px) clamp(30px, 4.4%, 40px);
+  border: 0;
+  border-radius: 0;
+  color: #2D1E14;
+  background: url("/assets/classic-shelf/parts/papel-manchado.png") center / 100% 100% no-repeat;
+  background-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  filter: drop-shadow(2px 6px 12px rgba(0, 0, 0, 0.44));
+  transform: rotate(-0.5deg);
+  transform-origin: center center;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 6px 12px;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-lyrics-container {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 10px 44px;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-tabs {
+  padding: 0 4px;
+  border-bottom: 1px solid rgba(72, 46, 24, 0.24);
+  background: transparent;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-tab {
+  font-family: var(--cs-serif);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #5c4028;
+  padding: 8px 10px 9px;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-tab:hover {
+  color: #2D1E14;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-tab.active {
+  color: #2D1E14;
+  font-weight: 700;
+  border-bottom: 2px solid #7d4e21;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-queue-subcard {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed rgba(74, 48, 24, 0.26);
+  border-radius: 0;
+  margin: 4px 0 6px;
+  padding: 8px 4px 10px;
+  box-shadow: none;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-queue-ctx {
+  font-family: var(--cs-serif);
+  color: #2D1E14;
+  font-weight: 700;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .switch-label {
+  font-family: var(--cs-serif);
+  color: #3B281B;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-row {
+  background: transparent;
+  border-radius: 3px;
+  padding: 7px 8px;
+  border-bottom: 1px solid rgba(76, 50, 26, 0.13);
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-row .track-thumb {
+  border: 1px solid rgba(74, 48, 24, 0.34);
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(32, 18, 6, 0.24);
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-row:hover {
+  background: rgba(124, 82, 38, 0.09);
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-row.active {
+  background: rgba(154, 104, 46, 0.13);
+  box-shadow:
+    inset 0 0 0 1px rgba(108, 68, 28, 0.32),
+    inset 3px 0 0 rgba(125, 78, 33, 0.78);
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-title {
+  font-family: var(--cs-serif);
+  font-weight: 700;
+  color: #2D1E14;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-sub,
+:root[data-theme="classic-shelf"] .np-glass-panel .np-track-dur {
+  color: #5B4029;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel #np-save-queue-pl,
+:root[data-theme="classic-shelf"] .np-glass-panel .btn-ghost,
+:root[data-theme="classic-shelf"] .np-glass-panel .btn-secondary {
+  color: #2D1E14;
+  font-family: var(--cs-serif);
+  font-weight: 700;
+  border-radius: 4px;
+  border: 1px solid rgba(92, 60, 28, 0.46);
+  background: linear-gradient(180deg, rgba(226, 202, 158, 0.72) 0%, rgba(196, 164, 112, 0.78) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 232, 0.55), 0 1px 2px rgba(42, 24, 10, 0.16);
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel #np-save-queue-pl:hover,
+:root[data-theme="classic-shelf"] .np-glass-panel .btn-ghost:hover,
+:root[data-theme="classic-shelf"] .np-glass-panel .btn-secondary:hover {
+  background: linear-gradient(180deg, rgba(218, 188, 138, 0.86) 0%, rgba(184, 148, 92, 0.90) 100%);
+  color: #1c1006;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-remove-q {
+  color: #543A24;
+  border: 0;
+  background: transparent;
+  border-radius: 3px;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-remove-q:hover {
+  background: rgba(116, 76, 36, 0.14);
+  color: #24150B;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .lyric-line {
+  font-family: var(--cs-serif);
+  color: #5A4028;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .lyric-line.past {
+  color: #7A6147;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .lyric-line.active {
+  color: #24150B;
+  font-weight: 700;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .np-lyrics-source {
+  color: #6b5136;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .empty-state {
+  background: transparent;
+  border: 1px dashed rgba(90, 58, 28, 0.28);
+  box-shadow: none;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .empty-state h2 {
+  font-family: var(--cs-serif);
+  color: #2D1E14;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .empty-state p {
+  color: #5A4028;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .eq-bar {
+  background: #7d4e21;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .switch-btn {
+  background: rgba(126, 92, 52, 0.30);
+  border-color: rgba(92, 60, 28, 0.44);
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel .switch-btn[aria-checked="true"] {
+  background: #7d4e21;
+  border-color: #5e3914;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel ::-webkit-scrollbar {
+  width: 5px;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel ::-webkit-scrollbar-thumb {
+  background: rgba(102, 68, 34, 0.34);
+  border-radius: 3px;
+}
+
+:root[data-theme="classic-shelf"] .np-glass-panel ::-webkit-scrollbar-thumb:hover {
+  background: rgba(102, 68, 34, 0.56);
+}
+
+@media (max-width: 960px) {
+  :root[data-theme="classic-shelf"] .np-glass-panel {
+    transform: none;
+  }
+}
+
+:root[data-theme="classic-shelf"] .classic-turntable {
+  --tt-platter-cx: 42.40%;
+  --tt-platter-cy: 49.45%;
+  --tt-platter-size: 73.13%;
+  --tt-arm-anchor-x: 84.17%;
+  --tt-arm-anchor-y: 19.31%;
+  --tt-arm-pivot-x: 76.82%;
+  --tt-arm-pivot-y: 22.27%;
+  --tt-arm-angle: -26deg;
+
+  position: relative;
+  width: min(440px, 100%);
+  aspect-ratio: 960 / 813;
+  user-select: none;
+  filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.52));
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-base {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-vinyl-layer {
+  position: absolute;
+  z-index: 2;
+  left: var(--tt-platter-cx);
+  top: var(--tt-platter-cy);
+  width: var(--tt-platter-size);
+  aspect-ratio: 1 / 1;
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-spin-group {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+  transform: rotate(var(--tt-spin-angle, 0deg));
+  will-change: transform;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-vinyl-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+@keyframes classicVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-cover-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 35.6%;
+  height: 35.6%;
+  transform: translate3d(-50%, -50%, 0);
+  transform-origin: 50% 50%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #c99a58;
+  background: #22160e;
+  display: grid;
+  place-items: center;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-cover-label img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-cover-label img.cs-tt-cover-fallback {
+  width: 48%;
+  height: 48%;
+  object-fit: contain;
+  object-position: center;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-spindle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4.0%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f6dfb2, #8c632e);
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+  z-index: 2;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-tonearm-layer {
+  position: absolute;
+  left: var(--tt-arm-anchor-x);
+  top: var(--tt-arm-anchor-y);
+  width: 70.83%;
+  aspect-ratio: 1 / 1;
+  transform: translate3d(calc(var(--tt-arm-pivot-x) * -1), calc(var(--tt-arm-pivot-y) * -1), 0) rotate(var(--tt-arm-angle, -26deg));
+  transform-origin: var(--tt-arm-pivot-x) var(--tt-arm-pivot-y);
+  transition: transform 460ms cubic-bezier(0.25, 1, 0.5, 1);
+  pointer-events: none;
+  z-index: 3;
+}
+
+:root[data-theme="classic-shelf"] .cs-tt-tonearm-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* ============================================================================
+ * 6. Photo-Matched Mechanical Pomodoro (PmodoroNuevaVersion.jpeg)
+ * - Masked foreground PNG with transparent glass slits between wooden slats
+ * - Live spawning & trickling rain <canvas> behind the blinds (static fallback)
+ * - 4 live 3D split-flap cards aligned directly over the clock bays (0-9 incl. 8)
+ * - 3 miniature amber pilot LEDs + mapped interactive hotspots (%, zero 3D press)
+ * - Mechanical rotary mode selector (left=25 min / right=5 min)
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .app-shell.view-pomodoro .view-container {
+  padding: 0 !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-scene {
+  container-type: size;
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: #140d08;
+}
+
+/* Top bar floating pill (rain is always active in classic-shelf) */
+:root[data-theme="classic-shelf"] .pom-classic-topbar {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  right: 18px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-fullscreen-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: rgba(34, 22, 14, 0.72);
+  border: 1px solid rgba(213, 166, 98, 0.42);
+  color: #f4dfba;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 198, 0.14), 0 4px 12px rgba(0, 0, 0, 0.42);
+  transition: border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .pom-fullscreen-pill:hover {
+  border-color: var(--cs-brass-hi);
+  color: #fff6e6;
+}
+
+/* Full-bleed locked 1600x844 stage so every hotspot aligns 1:1 at any window size */
+:root[data-theme="classic-shelf"] .pom-classic-photo-stage {
+  position: relative;
+  width: max(100cqw, calc(100cqh * 1.895734));
+  aspect-ratio: 1600 / 844;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* Rain window layer positioned strictly behind the 7 masked blind slits */
+:root[data-theme="classic-shelf"] .pom-classic-window-bg {
+  position: absolute;
+  left: 16.5%;
+  top: 0%;
+  width: 66.0%;
+  height: 39.0%;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-window-fallback {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 68% 62% at 50% 34%, rgba(208, 224, 234, 0.22) 0%, rgba(142, 166, 178, 0.10) 54%, rgba(18, 26, 32, 0.24) 100%),
+    linear-gradient(180deg, #33454f 0%, #4e636f 42%, #3e515c 100%);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-rain-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: opacity 200ms ease;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-window-bg.is-rain-fallback .pom-classic-rain-canvas {
+  opacity: 0;
+}
+
+/* Masked foreground photo (blinds, bell, cabinet, desk, watch, pen) */
+:root[data-theme="classic-shelf"] .pom-scene-fg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 4 live 3D split-flap card bays matched exactly over PmodoroNuevaVersion.jpeg */
+:root[data-theme="classic-shelf"] .pom-flip-slot {
+  position: absolute;
+  top: 41.0%;
+  height: 21.0%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-slot-m1 { left: 30.35%; width: 7.95%; }
+:root[data-theme="classic-shelf"] .pom-slot-m2 { left: 38.80%; width: 7.90%; }
+:root[data-theme="classic-shelf"] .pom-slot-s1 { left: 50.65%; width: 8.05%; }
+:root[data-theme="classic-shelf"] .pom-slot-s2 { left: 59.20%; width: 8.05%; }
+
+:root[data-theme="classic-shelf"] .pom-flap-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  perspective: 460px;
+  transform-style: preserve-3d;
+  border: 1px solid #2b1d12;
+  box-shadow: inset 0 0 0 1px rgba(255, 248, 232, 0.22), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-half,
+:root[data-theme="classic-shelf"] .pom-flap-leaf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-leaf {
+  will-change: transform;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-half.is-top,
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-top {
+  top: 0;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #f1e6cf 0%, #e4d5b6 76%, #d5c19d 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 242, 0.78), inset 0 -1px 0 rgba(26, 15, 8, 0.28);
+  transform-origin: center bottom;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-half.is-bottom,
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-bottom {
+  bottom: 0;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, #eadcc0 0%, #dccaa4 68%, #c9b288 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 232, 0.36), inset 0 -2px 0 rgba(92, 66, 36, 0.44);
+  transform-origin: center top;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-glyph {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 200%;
+  display: grid;
+  place-items: center;
+  color: #1f1712;
+  font-family: "Arial Narrow", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  font-size: clamp(32px, 10.6cqw, 140px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  -webkit-font-smoothing: antialiased;
+  text-shadow: 0 1px 0 rgba(255, 250, 236, 0.38);
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-half.is-top .pom-flap-glyph,
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-top .pom-flap-glyph {
+  top: 0;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-half.is-bottom .pom-flap-glyph,
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-bottom .pom-flap-glyph {
+  top: -100%;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-top {
+  z-index: 2;
+  animation: csFlapTopFall 190ms cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-bottom {
+  z-index: 2;
+  transform: perspective(460px) rotateX(90deg);
+  animation: csFlapBottomLand 200ms cubic-bezier(0.22, 1, 0.36, 1) 185ms forwards;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-leaf::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, rgba(16, 9, 4, 0.56), rgba(16, 9, 4, 0.18));
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-top::after {
+  animation: csFlapShadowIn 190ms ease-in forwards;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-leaf.is-bottom::after {
+  opacity: 0.72;
+  animation: csFlapShadowOut 200ms ease-out 185ms forwards;
+}
+
+@keyframes csFlapTopFall {
+  0% { transform: perspective(460px) translate3d(0, 0, 0) rotateX(0deg); }
+  100% { transform: perspective(460px) translate3d(0, 2px, 0) rotateX(-90deg); }
+}
+
+@keyframes csFlapBottomLand {
+  0% { transform: perspective(460px) translate3d(0, -1px, 0) rotateX(90deg); }
+  100% { transform: perspective(460px) translate3d(0, 0, 0) rotateX(0deg); }
+}
+
+@keyframes csFlapShadowIn {
+  0% { opacity: 0; }
+  100% { opacity: 0.85; }
+}
+
+@keyframes csFlapShadowOut {
+  0% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-split {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(180deg, rgba(22, 13, 7, 0.90) 0%, rgba(255, 240, 210, 0.24) 100%);
+  z-index: 4;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-hinge {
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, #dfbc7c 0%, #8b6330 60%, #563a19 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  z-index: 5;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-flap-hinge-l { left: 0; }
+:root[data-theme="classic-shelf"] .pom-flap-hinge-r { right: 0; }
+
+/* 3 miniature warm amber pilot LEDs beside INICIAR, PAUSAR, REINICIAR */
+:root[data-theme="classic-shelf"] .pom-pilot-led {
+  position: absolute;
+  width: 0.76%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  transform: translate3d(-50%, -50%, 0);
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(circle at 38% 35%, #5b4322 0%, #2d2010 75%, #170f06 100%);
+  border: 1px solid rgba(40, 26, 12, 0.85);
+  box-shadow: inset 0 1px 1px rgba(255, 224, 168, 0.14);
+}
+
+:root[data-theme="classic-shelf"] .pom-pilot-led.is-on {
+  background: radial-gradient(circle at 42% 40%, #fffbe0 0%, #ffd56e 40%, #e08218 82%, #9a4708 100%);
+  border-color: rgba(255, 232, 168, 0.75);
+  box-shadow:
+    0 0 6px 2px rgba(255, 198, 86, 0.82),
+    0 0 16px 5px rgba(255, 168, 48, 0.44);
+}
+
+:root[data-theme="classic-shelf"] .pom-led-start { left: 30.44%; top: 74.41%; }
+:root[data-theme="classic-shelf"] .pom-led-pause { left: 37.78%; top: 74.41%; }
+:root[data-theme="classic-shelf"] .pom-led-reset { left: 45.02%; top: 74.41%; }
+:root[data-theme="classic-shelf"] .pom-led-mode-focus { left: 56.56%; top: 78.55%; }
+:root[data-theme="classic-shelf"] .pom-led-mode-break { left: 66.19%; top: 78.55%; }
+
+/* Tight circular interactive zones for brass pushbuttons (strictly circular halo, zero rectangular box) */
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-round-btn {
+  position: absolute;
+  z-index: 4;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  transform: translate3d(-50%, -50%, 0);
+  transition: opacity 140ms ease, background 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-round-btn:hover,
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-round-btn:focus-visible {
+  outline: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 224, 152, 0.22) 0%,
+    rgba(255, 204, 110, 0.10) 56%,
+    rgba(255, 204, 110, 0) 72%
+  );
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-round-btn:active {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 232, 174, 0.30) 0%,
+    rgba(255, 204, 110, 0.14) 58%,
+    rgba(255, 204, 110, 0) 72%
+  );
+}
+
+:root[data-theme="classic-shelf"] .pom-hit-start { left: 34.06%; top: 75.24%; width: 4.55%; }
+:root[data-theme="classic-shelf"] .pom-hit-pause { left: 41.50%; top: 75.65%; width: 4.55%; }
+:root[data-theme="classic-shelf"] .pom-hit-reset { left: 48.62%; top: 75.59%; width: 4.55%; }
+
+/* Soft pill-feathered plaque zones (25 min, 5 min, bottom settings — zero rectangular box/outline) */
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-plaque-hit {
+  position: absolute;
+  z-index: 4;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  transition: background 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-plaque-hit:hover,
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-plaque-hit:focus-visible {
+  outline: none;
+  background: radial-gradient(
+    ellipse 66% 58% at 50% 50%,
+    rgba(255, 226, 158, 0.13) 0%,
+    rgba(255, 226, 158, 0) 75%
+  );
+}
+
+:root[data-theme="classic-shelf"] .pom-hit-mode-focus { left: 54.0%; top: 72.8%; width: 5.1%; height: 4.2%; }
+:root[data-theme="classic-shelf"] .pom-hit-mode-break { left: 63.8%; top: 72.8%; width: 4.9%; height: 4.2%; }
+:root[data-theme="classic-shelf"] .pom-hit-settings   { left: 37.8%; top: 82.8%; width: 22.4%; height: 4.6%; }
+
+/* Mechanical rotary mode selector knob (2 clean aligned states: left=25 min, right=5 min) */
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-mode-knob-btn {
+  position: absolute;
+  left: 61.50%;
+  top: 74.76%;
+  width: 4.78%;
+  aspect-ratio: 1 / 1;
+  transform: translate3d(-50%, -50%, 0);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  z-index: 4;
+  outline: none;
+  transition: background 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-mode-knob-btn:hover,
+:root[data-theme="classic-shelf"] .pom-classic-scene .pom-mode-knob-btn:focus-visible {
+  outline: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 224, 152, 0.18) 0%,
+    rgba(255, 204, 110, 0.08) 58%,
+    rgba(255, 204, 110, 0) 74%
+  );
+}
+
+:root[data-theme="classic-shelf"] .pom-knob-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(14, 8, 3, 0.62));
+}
+
+/* Regenerated pomodoro-knob.png points cleanly left (25 min) upright;
+ * Break mirrors horizontally so pointer points right (5 min) while keeping top-down lighting upright.
+ */
+:root[data-theme="classic-shelf"] .pom-mode-knob-btn.is-focus .pom-knob-img {
+  transform: translate3d(0, 0, 0);
+}
+
+:root[data-theme="classic-shelf"] .pom-mode-knob-btn.is-break .pom-knob-img {
+  transform: scaleX(-1);
+}
+
+/* Subtle glowing amber pointer dot at active tip */
+:root[data-theme="classic-shelf"] .pom-knob-pip {
+  position: absolute;
+  top: 50%;
+  width: 10%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  transform: translate3d(0, -50%, 0);
+  background: radial-gradient(circle, #fff8d8 0%, #ffcf66 55%, #b86812 100%);
+  box-shadow: 0 0 5px rgba(255, 202, 92, 0.80);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .pom-mode-knob-btn.is-focus .pom-knob-pip {
+  left: 8%;
+}
+
+:root[data-theme="classic-shelf"] .pom-mode-knob-btn.is-break .pom-knob-pip {
+  right: 8%;
+}
+
+/* Explicit tooltip suppression inside Classic Pomodoro */
+:root[data-theme="classic-shelf"] .pom-classic-scene [data-tooltip]::before,
+:root[data-theme="classic-shelf"] .pom-classic-scene [data-tooltip]::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Pomodoro Times & Soft Alarm Modal (classic-shelf styling) */
+:root[data-theme="classic-shelf"] .pom-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+:root[data-theme="classic-shelf"] .pom-modal-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+:root[data-theme="classic-shelf"] .pom-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="classic-shelf"] .pom-modal-sounds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:root[data-theme="classic-shelf"] .pom-modal-pause-row {
+  justify-content: space-between;
+}
+
+:root[data-theme="classic-shelf"] .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@media (max-width: 860px) {
+  :root[data-theme="classic-shelf"] .vinyl-detail-panel {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  :root[data-theme="classic-shelf"] .vinyl-detail-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="classic-shelf"] .cs-boot-spin,
+  :root[data-theme="classic-shelf"] .cs-pl-sleeve,
+  :root[data-theme="classic-shelf"] .cs-pl-track-row,
+  :root[data-theme="classic-shelf"] .cs-tt-tonearm-layer,
+  :root[data-theme="classic-shelf"] .cs-tt-spin-group,
+  :root[data-theme="classic-shelf"] .cs-tt-vinyl-img,
+  :root[data-theme="classic-shelf"] .cs-tt-cover-label,
+  :root[data-theme="classic-shelf"] .vd-drawer,
+  :root[data-theme="classic-shelf"] .vd-card,
+  :root[data-theme="classic-shelf"] .vd-disc-peek,
+  :root[data-theme="classic-shelf"] .vd-spotlight {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  :root[data-theme="classic-shelf"] .pom-classic-rain-canvas {
+    transition: none !important;
+  }
+
+  :root[data-theme="classic-shelf"] .pom-flap-leaf {
+    animation: none !important;
+    display: none !important;
+  }
+}
+/* ============================================================================
+ * 7. Physical Dark Walnut & Aged-Brass Vinyl Crate — Favorites (Single Scroll)
+ * - Natural vertical growth (ZERO internal overflow, ZERO fixed height/max-height)
+ * - Bottom plaque recessed cleanly inside bottom wooden rail (never overlaps spines)
+ * - Muted editorial cardboard spines, clean right-aligned duration + ♥ + +
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .app-shell.view-favorites .view-container {
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+:root[data-theme="classic-shelf"] .vd-full-view {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 1120px;
+  height: auto;
+  margin: 0 auto 36px;
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-theme="classic-shelf"] .vd-crate {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 5px;
+  border: 2px solid #191009;
+  outline: 1px solid rgba(196, 158, 100, 0.16);
+  background-color: #26180f;
+  background-image:
+    linear-gradient(180deg, rgba(16, 10, 5, 0.24) 0%, rgba(10, 6, 3, 0.18) 50%, rgba(6, 3, 1, 0.36) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg");
+  background-size: auto, 340px auto;
+  background-position: top left;
+  background-repeat: no-repeat, repeat;
+  box-shadow:
+    inset 0 1px 0 rgba(232, 198, 146, 0.18),
+    0 16px 38px rgba(0, 0, 0, 0.62);
+  overflow: visible;
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+:root[data-theme="classic-shelf"] .vd-crate.is-entering {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0);
+}
+
+:root[data-theme="classic-shelf"] .vd-crate.is-loading {
+  animation: vdDrawerSlideIn 260ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+@keyframes vdDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 4 muted brushed-brass corner brackets with discreet screws */
+:root[data-theme="classic-shelf"] .vd-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(135deg, #9c7a45 0%, #6d5228 62%, #473216 100%);
+  border: 1px solid rgba(226, 192, 134, 0.24);
+  box-shadow: inset 0 1px 0 rgba(244, 218, 172, 0.26), 0 1px 4px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="classic-shelf"] .vd-corner::after {
+  content: "";
+  position: absolute;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #d8bc86 0%, #5b401b 70%, #2b1b08 100%);
+  box-shadow: inset 0 0.5px 0.5px rgba(20, 10, 3, 0.8);
+}
+
+:root[data-theme="classic-shelf"] .vd-corner.tl {
+  top: -1px; left: -1px; border-radius: 4px 0 5px 0;
+}
+:root[data-theme="classic-shelf"] .vd-corner.tl::after { top: 4.5px; left: 4.5px; }
+
+:root[data-theme="classic-shelf"] .vd-corner.tr {
+  top: -1px; right: -1px; border-radius: 0 4px 0 5px;
+}
+:root[data-theme="classic-shelf"] .vd-corner.tr::after { top: 4.5px; right: 4.5px; }
+
+:root[data-theme="classic-shelf"] .vd-corner.bl {
+  bottom: -1px; left: -1px; border-radius: 0 5px 0 4px;
+}
+:root[data-theme="classic-shelf"] .vd-corner.bl::after { bottom: 4.5px; left: 4.5px; }
+
+:root[data-theme="classic-shelf"] .vd-corner.br {
+  bottom: -1px; right: -1px; border-radius: 5px 0 4px 0;
+}
+:root[data-theme="classic-shelf"] .vd-corner.br::after { bottom: 4.5px; right: 4.5px; }
+
+/* Solid walnut top rail holding centered aged-brass FAVORITOS plaque */
+:root[data-theme="classic-shelf"] .vd-rail-top {
+  flex-shrink: 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 38px;
+  background:
+    linear-gradient(180deg, rgba(255, 224, 176, 0.05) 0%, rgba(16, 9, 4, 0.24) 68%, rgba(8, 4, 2, 0.46) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") top left / 340px auto repeat;
+  border-bottom: 2px solid #140b05;
+  border-radius: 3px 3px 0 0;
+  box-shadow: inset 0 1px 0 rgba(232, 198, 146, 0.20), 0 4px 10px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .vd-top-plaque,
+:root[data-theme="classic-shelf"] .vd-bottom-plaque {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 214, 0.16) 0%, transparent 50%, rgba(36, 20, 6, 0.22) 100%),
+    linear-gradient(90deg, #876332 0%, #b0894b 20%, #c8a66c 50%, #aa8346 80%, #7d5b2c 100%);
+  border: 1px solid rgba(42, 26, 9, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 232, 192, 0.42),
+    inset 0 -1px 0 rgba(46, 28, 10, 0.58),
+    0 2px 5px rgba(4, 2, 1, 0.72);
+  font-family: var(--cs-serif);
+  color: #1a1006;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.26);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .vd-top-plaque::before,
+:root[data-theme="classic-shelf"] .vd-top-plaque::after,
+:root[data-theme="classic-shelf"] .vd-bottom-plaque::before,
+:root[data-theme="classic-shelf"] .vd-bottom-plaque::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #dfc690 0%, #6d4d20 64%, #2b1a07 100%);
+  box-shadow: inset 0 0.5px 0.6px rgba(24, 12, 3, 0.78);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .vd-top-plaque {
+  padding: 5px 24px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  max-width: 72%;
+}
+
+:root[data-theme="classic-shelf"] .vd-top-plaque::before { left: 8px; }
+:root[data-theme="classic-shelf"] .vd-top-plaque::after { right: 8px; }
+
+/* Solid walnut side walls framing the recessed interior well */
+:root[data-theme="classic-shelf"] .vd-body {
+  flex: 0 0 auto;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0 18px;
+  background:
+    linear-gradient(90deg, rgba(8, 4, 2, 0.24) 0%, rgba(12, 7, 3, 0.10) 50%, rgba(8, 4, 2, 0.24) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") top left / 340px auto repeat;
+}
+
+/* Deep recessed ebony/felt well — expands naturally with ALL tracks (zero internal scroll) */
+:root[data-theme="classic-shelf"] .vd-well {
+  position: relative;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  background: linear-gradient(180deg, #110a06 0%, #160e09 50%, #0f0905 100%);
+  border-left: 2px solid #1b1109;
+  border-right: 2px solid #1b1109;
+  box-shadow:
+    inset 0 16px 24px -6px rgba(0, 0, 0, 0.88),
+    inset 14px 0 22px -10px rgba(0, 0, 0, 0.78),
+    inset -14px 0 22px -10px rgba(0, 0, 0, 0.78),
+    inset 0 -14px 20px -6px rgba(0, 0, 0, 0.82);
+}
+
+/* Natural top-to-bottom stack (zero overlaps, zero negative margins) */
+:root[data-theme="classic-shelf"] .vd-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 12px;
+}
+
+/* Realistic matte editorial vinyl spine */
+:root[data-theme="classic-shelf"] .vd-spine-row {
+  position: relative;
+  min-height: 50px;
+  width: 100%;
+  flex-shrink: 0;
+  border-radius: 3px;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 14px 6px 10px;
+  cursor: pointer;
+  outline: none;
+  border-top: 1px solid rgba(212, 174, 114, 0.22);
+  border-bottom: 1px solid rgba(8, 4, 2, 0.84);
+  border-left: 1px solid rgba(212, 174, 114, 0.12);
+  border-right: 1px solid rgba(0, 0, 0, 0.48);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(242, 214, 166, 0.10);
+  background:
+    linear-gradient(180deg, rgba(255, 240, 212, 0.05) 0%, transparent 40%, rgba(0, 0, 0, 0.18) 100%),
+    linear-gradient(
+      90deg,
+      var(--spine-c2, #39191b) 0%,
+      var(--spine-c1, #52272a) 16%,
+      var(--spine-c3, #643236) 50%,
+      var(--spine-c1, #52272a) 84%,
+      var(--spine-c2, #39191b) 100%
+    );
+  transform: translate3d(0, 0, 0);
+  transition: transform 180ms cubic-bezier(0.25, 1, 0.5, 1), border-top-color 160ms ease, filter 160ms ease;
+  user-select: none;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Deterministic organic wear layers (strictly below thumb/text/icons at z-index: 2) */
+/* ~35% clean/mint rows (.is-wear-mint) intentionally receive zero overlays */
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  mix-blend-mode: normal;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve.is-wear-tear::before {
+  mix-blend-mode: multiply;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear.is-tear-1::before {
+  top: 0;
+  left: 0;
+  width: 48px;
+  height: 50px;
+  opacity: 0.78;
+  background-image: url("/assets/classic-shelf/parts/wear/wear-tear-tl.png");
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear.is-tear-2::before {
+  top: 0;
+  right: 0;
+  width: 52px;
+  height: 48px;
+  opacity: 0.78;
+  background-image: url("/assets/classic-shelf/parts/wear/wear-tear-tr.png");
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear.is-tear-3::before {
+  bottom: 0;
+  right: 0;
+  width: 48px;
+  height: 48px;
+  opacity: 0.76;
+  background-image: url("/assets/classic-shelf/parts/wear/wear-tear-br.png");
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear.is-tear-4::before {
+  top: 0;
+  left: var(--tear-x, 28%);
+  width: 210px;
+  height: 17px;
+  opacity: 0.74;
+  background-image: url("/assets/classic-shelf/parts/wear/wear-tear-top.png");
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear.is-tear-5::before {
+  bottom: 0;
+  left: var(--tear-x, 42%);
+  width: 210px;
+  height: 16px;
+  opacity: 0.72;
+  background-image: url("/assets/classic-shelf/parts/wear/wear-tear-bot.png");
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-coffee::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-repeat: no-repeat;
+  mix-blend-mode: multiply;
+  opacity: var(--coffee-op, 0.34);
+  background-position: var(--coffee-x, 38%) var(--coffee-y, 50%);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-coffee.is-coffee-1::after {
+  background-image: url("/assets/classic-shelf/parts/wear/wear-coffee-1.png");
+  background-size: auto 82px;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-coffee.is-coffee-2::after {
+  background-image: url("/assets/classic-shelf/parts/wear/wear-coffee-2.png");
+  background-size: auto 52px;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-coffee.is-coffee-3::after {
+  background-image: url("/assets/classic-shelf/parts/wear/wear-coffee-3.png");
+  background-size: auto 68px;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-coffee.is-coffee-4::after {
+  background-image: url("/assets/classic-shelf/parts/wear/wear-coffee-4.png");
+  background-size: auto 50px;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-wear-tear.is-wear-coffee::after {
+  opacity: calc(var(--coffee-op, 0.34) * 0.86);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-skel {
+  pointer-events: none;
+  cursor: default;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row:hover,
+:root[data-theme="classic-shelf"] .vd-spine-row:focus-visible {
+  transform: translate3d(4px, 0, 0);
+  border-top-color: rgba(226, 190, 126, 0.56);
+  filter: brightness(1.06);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row:focus-visible {
+  outline: 1px solid rgba(226, 190, 126, 0.72);
+  outline-offset: -1px;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-playing {
+  border-top-color: rgba(226, 190, 126, 0.64);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-playing .vd-spine-title,
+:root[data-theme="classic-shelf"] .vd-spine-row:hover .vd-spine-title {
+  color: #ebd09a;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve .vd-spine-title {
+  color: #22150b;
+  text-shadow: 0 1px 0 rgba(255, 248, 232, 0.45);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve.is-playing .vd-spine-title,
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve:hover .vd-spine-title {
+  color: #6d4418;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve .vd-spine-dur {
+  color: rgba(42, 26, 14, 0.76);
+  text-shadow: none;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve .vd-icon-btn {
+  color: rgba(42, 26, 14, 0.74);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve .vd-icon-btn:hover {
+  color: #6d4418;
+  background: rgba(90, 56, 26, 0.14);
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-row.is-light-sleeve .vd-btn-like.is-liked {
+  color: #7a4d1d;
+}
+
+/* Square cover thumbnail anchored left with warm dark fallback */
+:root[data-theme="classic-shelf"] .vd-thumb-frame {
+  position: relative;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid rgba(226, 192, 134, 0.28);
+  background: radial-gradient(circle at 38% 32%, #352215 0%, #191009 78%, #100a05 100%);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.56);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+:root[data-theme="classic-shelf"] .vd-thumb-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .vd-thumb-frame img.aether-fallback-mark {
+  width: 48%;
+  height: 48%;
+  object-fit: contain;
+  object-position: center;
+  opacity: 0.72;
+  filter: sepia(0.65) saturate(1.35);
+}
+
+/* Ellipsized serif track title */
+:root[data-theme="classic-shelf"] .vd-spine-title {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  font-family: var(--cs-serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #efe3cc;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Right-aligned duration + ♥ + + cluster */
+:root[data-theme="classic-shelf"] .vd-spine-right {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+:root[data-theme="classic-shelf"] .vd-spine-dur {
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(235, 218, 190, 0.78);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .vd-icon-btn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(235, 218, 190, 0.76);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  outline: none;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .vd-icon-btn:hover,
+:root[data-theme="classic-shelf"] .vd-icon-btn:focus-visible {
+  outline: none;
+  color: #ebd09a;
+  background: rgba(226, 190, 126, 0.14);
+}
+
+:root[data-theme="classic-shelf"] .vd-btn-like:not(.is-liked) svg {
+  fill: none;
+  stroke-width: 2;
+}
+
+:root[data-theme="classic-shelf"] .vd-btn-like.is-liked {
+  color: #dfb76d;
+}
+
+/* Independent solid walnut bottom rail housing COLECCIÓN / FAVORITOS plaque */
+:root[data-theme="classic-shelf"] .vd-rail-bottom {
+  flex-shrink: 0;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 38px;
+  background:
+    linear-gradient(180deg, rgba(8, 4, 2, 0.42) 0%, rgba(16, 9, 4, 0.18) 54%, rgba(6, 3, 1, 0.52) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") top left / 340px auto repeat;
+  border-top: 2px solid #140b05;
+  border-radius: 0 0 3px 3px;
+  box-shadow: inset 0 1px 0 rgba(232, 198, 146, 0.16);
+}
+
+:root[data-theme="classic-shelf"] .vd-bottom-plaque {
+  padding: 4px 20px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  max-width: 78%;
+}
+
+:root[data-theme="classic-shelf"] .vd-bottom-plaque::before { left: 7px; }
+:root[data-theme="classic-shelf"] .vd-bottom-plaque::after { right: 7px; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="classic-shelf"] .vd-crate,
+  :root[data-theme="classic-shelf"] .vd-spine-row,
+  :root[data-theme="classic-shelf"] .vd-icon-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ============================================================================
+ * 9. What's New Modal — Torn Aged Parchment with Coffee Stains (classic-shelf)
+ * Live-adapts via pure CSS when switching theme while modal is open.
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .whats-new-backdrop {
+  background: rgba(10, 6, 3, 0.76);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-sheet {
+  width: min(600px, 94vw);
+  max-height: min(86vh, 690px);
+  padding: clamp(40px, 6.2%, 52px) clamp(42px, 7.4%, 58px) clamp(38px, 6.0%, 50px);
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: url("/assets/classic-shelf/parts/papel-limpio.png");
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: #2D1E14;
+  filter: drop-shadow(0 20px 38px rgba(0, 0, 0, 0.68));
+  transform: rotate(-0.35deg);
+  animation: none;
+  overflow: visible;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/assets/classic-shelf/parts/papel-manchas.png") center / 100% 100% no-repeat;
+  mix-blend-mode: multiply;
+  opacity: 0.76;
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-sheet > * {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-header {
+  border-bottom: 1px solid rgba(72, 46, 24, 0.28);
+  padding-bottom: 12px;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-badge {
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(164, 122, 58, 0.26) 0%, rgba(122, 82, 32, 0.22) 100%);
+  border: 1px solid rgba(92, 58, 22, 0.56);
+  color: #5C3A16;
+  font-family: var(--cs-serif);
+}
+
+:root[data-theme="classic-shelf"] .whats-new-title {
+  font-family: var(--cs-serif);
+  font-weight: 700;
+  color: #24150B;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-subtitle {
+  font-family: var(--cs-serif);
+  font-style: italic;
+  color: #4A3321;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-close-btn {
+  border-radius: 4px;
+  border: 1px solid rgba(92, 58, 22, 0.36);
+  background: rgba(122, 82, 32, 0.10);
+  color: #3E2716;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-close-btn:hover {
+  background: rgba(122, 82, 32, 0.22);
+  border-color: rgba(92, 58, 22, 0.60);
+  color: #1F1208;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-item {
+  font-family: var(--cs-serif);
+  color: #3A2516;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-item strong {
+  color: #1E1108;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-footer {
+  border-top: 1px solid rgba(72, 46, 24, 0.26);
+  padding-top: 12px;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-ack-btn {
+  border-radius: 4px;
+  font-family: var(--cs-serif);
+  font-weight: 700;
+  background: linear-gradient(180deg, #9B6F36 0%, #6E4A1E 100%);
+  border: 1px solid #4B3011;
+  color: #FDF3DF;
+  box-shadow: inset 0 1px 0 rgba(255, 238, 202, 0.34), 0 3px 8px rgba(34, 18, 6, 0.34);
+}
+
+:root[data-theme="classic-shelf"] .whats-new-ack-btn:hover {
+  background: linear-gradient(180deg, #AC7D40 0%, #7C5424 100%);
+}
+
+:root[data-theme="classic-shelf"] .whats-new-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root[data-theme="classic-shelf"] .whats-new-body::-webkit-scrollbar-thumb {
+  background: rgba(102, 68, 34, 0.36);
+  border-radius: 3px;
+}
+
+@media (max-width: 600px) {
+  :root[data-theme="classic-shelf"] .whats-new-sheet {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="classic-shelf"] .whats-new-sheet {
+    transform: none !important;
+  }
+}
+
+/* Section 8 (Classic Artist Shelf) moved to ui/styles/artistView.css (imported above). */

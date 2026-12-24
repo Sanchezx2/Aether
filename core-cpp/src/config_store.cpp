@@ -1,5 +1,6 @@
 #include "aether/config_store.hpp"
 #include "aether/utf8_util.hpp"
+#include "aether/version.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -19,6 +20,16 @@ std::string utc_now_iso() {
     gmtime_s(&tm_utc, &t);
     char buf[32];
     std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
+    return std::string(buf);
+}
+
+std::string utc_now_compact() {
+    auto now = std::chrono::system_clock::now();
+    std::time_t t = std::chrono::system_clock::to_time_t(now);
+    std::tm tm_utc{};
+    gmtime_s(&tm_utc, &t);
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tm_utc);
     return std::string(buf);
 }
 
@@ -196,6 +207,7 @@ std::string favorite_item_key(const JsonValue& item) {
 
 JsonValue AppConfig::to_json() const {
     JsonObject obj;
+    obj["schema_version"] = schema_version > 0 ? schema_version : kCurrentDataSchemaVersion;
     obj["musicFolder"] = music_folder;
     obj["volume"] = volume;
     obj["shuffle"] = shuffle;
@@ -206,6 +218,7 @@ JsonValue AppConfig::to_json() const {
     obj["theme"] = theme;
     obj["downloadPauseSec"] = download_pause_sec;
     obj["miniPosition"] = mini_position;
+    obj["lastSeenChangelogVersion"] = last_seen_changelog_version;
     JsonArray recent;
     recent.reserve(recent_artists.size());
     for (const auto& artist : recent_artists) {
@@ -233,6 +246,9 @@ JsonValue AppConfig::to_json() const {
 
 AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults) {
     AppConfig cfg = defaults;
+    if (const auto* v = json.get("schema_version"); v && v->is_number()) {
+        cfg.schema_version = static_cast<int>(v->as_int(kCurrentDataSchemaVersion));
+    }
     if (const auto* v = json.get("musicFolder"); v && v->is_string()) {
         cfg.music_folder = v->as_string();
     }
@@ -260,7 +276,7 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
     if (const auto* v = json.get("theme"); v && v->is_string()) {
         auto t = trim_ascii(v->as_string());
         if (t == "aether-violet" || t == "midnight-blue" || t == "emerald-noir" ||
-            t == "crimson-dusk" || t == "obsidian-mono") {
+            t == "crimson-dusk" || t == "obsidian-mono" || t == "classic-shelf") {
             cfg.theme = std::move(t);
         }
     }
@@ -271,6 +287,12 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
         auto pos = aether::ascii_lower(trim_ascii(v->as_string()));
         if (pos == "top" || pos == "left" || pos == "right") {
             cfg.mini_position = std::move(pos);
+        }
+    }
+    if (const auto* v = json.get("lastSeenChangelogVersion"); v && v->is_string()) {
+        auto ver = trim_ascii(v->as_string());
+        if (ver.size() <= 32) {
+            cfg.last_seen_changelog_version = std::move(ver);
         }
     }
     if (const auto* v = json.get("recentArtists"); v && v->is_array()) {
@@ -370,11 +392,20 @@ void ConfigStore::load() {
     if (auto raw = read_text_file(paths_.config_file)) {
         if (auto parsed = JsonValue::parse(*raw)) {
             config_ = AppConfig::from_json(*parsed, defaults);
+            bool needs_save = false;
+            const auto* sv = parsed->get("schema_version");
+            if (!sv || !sv->is_number() || sv->as_int(0) < kCurrentDataSchemaVersion) {
+                config_.schema_version = kCurrentDataSchemaVersion;
+                needs_save = true;
+            }
             std::error_code ec;
             if (config_.music_folder.empty() ||
                 !std::filesystem::exists(path_from_utf8(config_.music_folder), ec) ||
                 !std::filesystem::is_directory(path_from_utf8(config_.music_folder), ec)) {
                 config_.music_folder = defaults.music_folder;
+                needs_save = true;
+            }
+            if (needs_save) {
                 save_config_locked();
             }
         } else {
@@ -593,6 +624,7 @@ bool ConfigStore::save_playlists_locked() const {
         arr.push_back(pl.to_json());
     }
     JsonObject root;
+    root["schema_version"] = kCurrentDataSchemaVersion;
     root["version"] = 1;
     root["playlists"] = JsonValue(std::move(arr));
     return write_text_file_atomic(paths_.playlists_file, JsonValue(std::move(root)).dump(true));
@@ -600,9 +632,220 @@ bool ConfigStore::save_playlists_locked() const {
 
 bool ConfigStore::save_favorites_locked() const {
     JsonObject root;
+    root["schema_version"] = kCurrentDataSchemaVersion;
     root["version"] = 1;
     root["favorites"] = JsonValue(favorites_);
     return write_text_file_atomic(paths_.favorites_file, JsonValue(std::move(root)).dump(true));
+}
+
+JsonValue ConfigStore::export_bundle(const JsonValue& ui_prefs) const {
+    std::lock_guard lock(mutex_);
+    JsonObject root;
+    root["format"] = "aether-backup";
+    root["schema_version"] = kCurrentDataSchemaVersion;
+    root["app_version"] = std::string(kAppVersion);
+    root["exported_at"] = utc_now_iso();
+    root["config"] = config_.to_json();
+
+    JsonArray pl_arr;
+    pl_arr.reserve(playlists_.size());
+    for (const auto& pl : playlists_) {
+        pl_arr.push_back(pl.to_json());
+    }
+    root["playlists"] = JsonValue(std::move(pl_arr));
+    root["favorites"] = JsonValue(favorites_);
+    root["uiPrefs"] = ui_prefs.is_object() ? ui_prefs : JsonValue(JsonObject{});
+    return JsonValue(std::move(root));
+}
+
+bool ConfigStore::export_bundle_to_file(const std::filesystem::path& target_path,
+                                        const JsonValue& ui_prefs,
+                                        std::string& error_out) const {
+    JsonValue bundle = export_bundle(ui_prefs);
+    if (!write_text_file_atomic(target_path, bundle.dump(true))) {
+        error_out = "No se pudo escribir el archivo de copia de seguridad.";
+        return false;
+    }
+    return true;
+}
+
+DataImportResult ConfigStore::import_bundle_from_file(const std::filesystem::path& source_path, bool merge_mode) {
+    DataImportResult result;
+
+    auto raw = read_text_file(source_path);
+    if (!raw || raw->empty()) {
+        result.error = "No se pudo leer el archivo seleccionado.";
+        return result;
+    }
+
+    auto parsed = JsonValue::parse(*raw);
+    if (!parsed || !parsed->is_object()) {
+        result.error = "El archivo no contiene un JSON válido de Aether.";
+        return result;
+    }
+
+    const auto* fmt = parsed->get("format");
+    const bool has_format_tag = fmt && fmt->is_string() && fmt->as_string() == "aether-backup";
+    const auto* cfg_v = parsed->get("config");
+    const auto* pls_v = parsed->get("playlists");
+    const auto* favs_v = parsed->get("favorites");
+    if (!has_format_tag && !cfg_v && !pls_v && !favs_v) {
+        result.error = "El archivo no corresponde a una copia de seguridad de Aether.";
+        return result;
+    }
+
+    int incoming_schema = kCurrentDataSchemaVersion;
+    if (const auto* sv = parsed->get("schema_version"); sv && sv->is_number()) {
+        incoming_schema = static_cast<int>(sv->as_int(0));
+        if (incoming_schema < 1 || incoming_schema > kCurrentDataSchemaVersion) {
+            result.error = "Versión de esquema no compatible (" + std::to_string(incoming_schema) + ").";
+            return result;
+        }
+    }
+
+    std::lock_guard lock(mutex_);
+    paths_.ensure_user_dirs();
+
+    // Create automatic safety backup before modifying any persisted data
+    const std::filesystem::path backups_dir = paths_.appdata_dir / L"backups";
+    std::error_code ec;
+    std::filesystem::create_directories(backups_dir, ec);
+    const std::filesystem::path backup_file = backups_dir / utf8_to_wide("pre-import-" + utc_now_compact() + ".json");
+
+    JsonObject pre_backup;
+    pre_backup["format"] = "aether-backup";
+    pre_backup["schema_version"] = kCurrentDataSchemaVersion;
+    pre_backup["app_version"] = std::string(kAppVersion);
+    pre_backup["exported_at"] = utc_now_iso();
+    pre_backup["config"] = config_.to_json();
+    JsonArray pre_pls;
+    for (const auto& pl : playlists_) {
+        pre_pls.push_back(pl.to_json());
+    }
+    pre_backup["playlists"] = JsonValue(std::move(pre_pls));
+    pre_backup["favorites"] = JsonValue(favorites_);
+    if (!write_text_file_atomic(backup_file, JsonValue(std::move(pre_backup)).dump(true))) {
+        result.error = "No se pudo crear el respaldo automático previo a la importación.";
+        return result;
+    }
+    result.backup_path = path_to_utf8(backup_file);
+
+    // Snapshot current state for rollback if saving fails
+    const AppConfig prev_config = config_;
+    const std::vector<Playlist> prev_playlists = playlists_;
+    const JsonArray prev_favorites = favorites_;
+
+    // Apply config
+    if (cfg_v && cfg_v->is_object()) {
+        AppConfig incoming_cfg = AppConfig::from_json(*cfg_v, prev_config);
+        incoming_cfg.schema_version = kCurrentDataSchemaVersion;
+
+        // Protect local musicFolder if imported folder does not exist on this PC
+        std::error_code folder_ec;
+        if (incoming_cfg.music_folder.empty() ||
+            !std::filesystem::exists(path_from_utf8(incoming_cfg.music_folder), folder_ec) ||
+            !std::filesystem::is_directory(path_from_utf8(incoming_cfg.music_folder), folder_ec)) {
+            incoming_cfg.music_folder = prev_config.music_folder;
+        }
+
+        if (merge_mode) {
+            // Merge followed artists (preserve existing order, append new unique ones)
+            JsonArray merged_followed = prev_config.followed_artists;
+            for (const auto& item : incoming_cfg.followed_artists) {
+                merged_followed.push_back(item);
+            }
+            incoming_cfg.followed_artists = normalize_followed_artists(merged_followed);
+
+            // Merge recent artists
+            JsonArray merged_recent;
+            for (const auto& a : prev_config.recent_artists) merged_recent.emplace_back(a);
+            for (const auto& a : incoming_cfg.recent_artists) merged_recent.emplace_back(a);
+            incoming_cfg.recent_artists = normalize_recent_artists(merged_recent);
+
+            // Merge dismissed lists
+            JsonArray merged_da;
+            for (const auto& a : prev_config.dismissed_artists) merged_da.emplace_back(a);
+            for (const auto& a : incoming_cfg.dismissed_artists) merged_da.emplace_back(a);
+            incoming_cfg.dismissed_artists = normalize_string_set(merged_da, 128);
+
+            JsonArray merged_dc;
+            for (const auto& c : prev_config.dismissed_cards) merged_dc.emplace_back(c);
+            for (const auto& c : incoming_cfg.dismissed_cards) merged_dc.emplace_back(c);
+            incoming_cfg.dismissed_cards = normalize_string_set(merged_dc, 128);
+        }
+
+        result.artists_imported = static_cast<int>(incoming_cfg.followed_artists.size());
+        config_ = std::move(incoming_cfg);
+    }
+
+    // Apply playlists
+    if (pls_v && pls_v->is_array()) {
+        std::vector<Playlist> incoming_pls;
+        for (const auto& entry : *pls_v->as_array()) {
+            if (auto pl = Playlist::from_json(entry)) {
+                incoming_pls.push_back(std::move(*pl));
+            }
+        }
+        if (merge_mode) {
+            for (auto& pl : incoming_pls) {
+                auto it = std::find_if(playlists_.begin(), playlists_.end(), [&](const Playlist& existing) {
+                    return existing.id == pl.id;
+                });
+                if (it != playlists_.end()) {
+                    *it = pl;
+                } else {
+                    playlists_.push_back(pl);
+                }
+                result.playlists_imported += 1;
+            }
+        } else {
+            playlists_ = std::move(incoming_pls);
+            result.playlists_imported = static_cast<int>(playlists_.size());
+        }
+    }
+
+    // Apply favorites
+    if (favs_v && favs_v->is_array()) {
+        JsonArray incoming_favs;
+        for (const auto& entry : *favs_v->as_array()) {
+            if (entry.is_object() && !favorite_item_key(entry).empty()) {
+                incoming_favs.push_back(entry);
+            }
+        }
+        if (merge_mode) {
+            for (const auto& entry : incoming_favs) {
+                const std::string key = favorite_item_key(entry);
+                auto it = std::find_if(favorites_.begin(), favorites_.end(), [&](const JsonValue& ex) {
+                    return favorite_item_key(ex) == key;
+                });
+                if (it == favorites_.end()) {
+                    favorites_.push_back(entry);
+                    result.favorites_imported += 1;
+                }
+            }
+        } else {
+            favorites_ = std::move(incoming_favs);
+            result.favorites_imported = static_cast<int>(favorites_.size());
+        }
+    }
+
+    if (const auto* up = parsed->get("uiPrefs"); up && up->is_object()) {
+        result.ui_prefs = *up;
+    }
+
+    if (!save_config_locked() || !save_playlists_locked() || !save_favorites_locked()) {
+        config_ = prev_config;
+        playlists_ = prev_playlists;
+        favorites_ = prev_favorites;
+        save_config_locked();
+        save_playlists_locked();
+        save_favorites_locked();
+        result.error = "Error al guardar los datos importados; se restauró el estado anterior.";
+        return result;
+    }
+
+    result.ok = true;
+    return result;
 }
 
 }  // namespace aether

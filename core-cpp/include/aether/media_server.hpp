@@ -18,6 +18,7 @@ using RpcHandler = std::function<JsonValue(const std::string& method, const Json
 class LocalMediaServer {
 public:
     LocalMediaServer(std::filesystem::path ui_dir,
+                     std::filesystem::path thumb_cache_dir,
                      LibraryScanner& library,
                      EngineManager& engine,
                      std::string session_token,
@@ -36,6 +37,7 @@ public:
 
 private:
     std::filesystem::path ui_dir_;
+    std::filesystem::path thumb_cache_dir_;
     LibraryScanner& library_;
     EngineManager& engine_;
     std::string session_token_;

@@ -500,7 +500,7 @@ class HybridRemoteProvider:
                 explore_raw = raw.get("explore")
                 if (
                     isinstance(explore_raw, dict)
-                    and explore_raw.get("version") == 2
+                    and explore_raw.get("version") == 3
                     and (explore_raw.get("moods") or explore_raw.get("genres"))
                 ):
                     def _clean_cached_cats(raw_list: Any) -> list[dict[str, Any]]:
@@ -515,8 +515,31 @@ class HybridRemoteProvider:
                             sq = str(it.get("searchQuery") or t).strip()
                             if not t or not p or _is_excluded_explore_category(sq) or _is_excluded_explore_category(t):
                                 continue
-                            thumb = _upgrade_thumbnail_url(it.get("thumbnailUrl"))
-                            cleaned.append({"title": t, "params": p, "searchQuery": sq, "thumbnailUrl": thumb})
+                            urls: list[str] = []
+                            seen_urls: set[str] = set()
+                            raw_urls = it.get("thumbnailUrls")
+                            if isinstance(raw_urls, list):
+                                for u in raw_urls:
+                                    norm_u = _upgrade_thumbnail_url(u)
+                                    if norm_u and norm_u not in seen_urls:
+                                        seen_urls.add(norm_u)
+                                        urls.append(norm_u)
+                                        if len(urls) >= 12:
+                                            break
+                            single_thumb = _upgrade_thumbnail_url(it.get("thumbnailUrl"))
+                            if single_thumb and single_thumb not in seen_urls:
+                                urls.insert(0, single_thumb)
+                                urls = urls[:12]
+                            thumb = urls[0] if urls else None
+                            cleaned.append(
+                                {
+                                    "title": t,
+                                    "params": p,
+                                    "searchQuery": sq,
+                                    "thumbnailUrl": thumb,
+                                    "thumbnailUrls": urls,
+                                }
+                            )
                         return cleaned
 
                     moods_cached = _clean_cached_cats(explore_raw.get("moods"))[:8]
@@ -527,7 +550,7 @@ class HybridRemoteProvider:
                         self._explore_cache = (
                             now_mono,
                             {
-                                "version": 2,
+                                "version": 3,
                                 "moods": moods_cached,
                                 "genres": genres_cached,
                                 "activeParams": "",
@@ -1134,6 +1157,7 @@ class HybridRemoteProvider:
 
         songs: list[RemoteTrack] = []
         seen_vids: set[str] = set()
+        extra_dur_map: dict[str, int] = {}
         raw_songs = (art.get("songs") or {}).get("results") or []
         for item in raw_songs:
             mapped = self._map_ytmusic_song_item(item)
@@ -1145,15 +1169,48 @@ class HybridRemoteProvider:
             seen_vids.add(tr.video_id)
             songs.append(tr)
 
-        if len(songs) < 10:
+        # Pull additional songs from the artist's full songs playlist (up to 30 total)
+        songs_bid = str((art.get("songs") or {}).get("browseId") or "").strip()
+        if songs_bid.startswith("VL"):
+            songs_bid = songs_bid[2:]
+        if songs_bid and len(songs) < 30:
             try:
-                extra_songs, _ = self._search_ytmusic_ranked(canonical_name, 12)
+                pl = ytm.get_playlist(songs_bid, limit=30) or {}
+                for p_item in pl.get("tracks") or []:
+                    if not isinstance(p_item, dict):
+                        continue
+                    p_vid = str(p_item.get("videoId") or "").strip()
+                    if not p_vid:
+                        continue
+                    p_dur = p_item.get("duration_seconds")
+                    if not isinstance(p_dur, int):
+                        p_dur = _parse_duration_seconds(p_dur if p_dur is not None else p_item.get("duration"))
+                    if p_dur > 0:
+                        extra_dur_map[p_vid] = p_dur
+                    if p_vid in seen_vids:
+                        continue
+                    mapped = self._map_ytmusic_song_item(p_item)
+                    if mapped is None:
+                        continue
+                    tr = mapped[0]
+                    if not tr.duration_sec and p_dur > 0:
+                        tr.duration_sec = p_dur
+                    seen_vids.add(tr.video_id)
+                    songs.append(tr)
+                    if len(songs) >= 30:
+                        break
+            except Exception:
+                pass
+
+        if len(songs) < 25:
+            try:
+                extra_songs, _ = self._search_ytmusic_ranked(canonical_name, 30)
                 for tr in extra_songs:
                     if tr.video_id in seen_vids:
                         continue
                     seen_vids.add(tr.video_id)
                     songs.append(tr)
-                    if len(songs) >= 12:
+                    if len(songs) >= 30:
                         break
             except Exception:
                 pass
@@ -1184,30 +1241,10 @@ class HybridRemoteProvider:
                 break
 
         desc = str(art.get("description") or "").strip()
-        if len(desc) > 260:
-            desc = desc[:257].rstrip() + "..."
 
-        songs = _dedupe_tracks_prefer_explicit(songs)[:12]
+        songs = _dedupe_tracks_prefer_explicit(songs)[:30]
 
-        extra_dur_map: dict[str, int] = {}
         if any((s.duration_sec or 0) <= 0 for s in songs):
-            songs_bid = str((art.get("songs") or {}).get("browseId") or "").strip()
-            if songs_bid.startswith("VL"):
-                songs_bid = songs_bid[2:]
-            if songs_bid:
-                try:
-                    pl = ytm.get_playlist(songs_bid, limit=20) or {}
-                    for p_item in pl.get("tracks") or []:
-                        p_vid = str((p_item or {}).get("videoId") or "").strip()
-                        if not p_vid:
-                            continue
-                        p_dur = p_item.get("duration_seconds")
-                        if not isinstance(p_dur, int):
-                            p_dur = _parse_duration_seconds(p_dur if p_dur is not None else p_item.get("duration"))
-                        if p_dur > 0:
-                            extra_dur_map[p_vid] = p_dur
-                except Exception:
-                    pass
             songs = self._fill_missing_durations(songs, ytm, extra_dur_map)
 
         payload = {
@@ -1493,38 +1530,52 @@ class HybridRemoteProvider:
         title = str(item.get("title") or "").strip()
         params = str(item.get("params") or "").strip()
         search_term = str(item.get("searchQuery") or title).strip()
-        thumb_url: str | None = _upgrade_thumbnail_url(item.get("thumbnailUrl"))
-        if not thumb_url and self._has_ytmusicapi and self._ytmusic_cls is not None:
+        cover_pool: list[str] = []
+        seen_urls: set[str] = set()
+
+        def _push_cover(raw_url: Any) -> None:
+            norm = _upgrade_thumbnail_url(raw_url)
+            if norm and norm not in seen_urls and len(cover_pool) < 10:
+                seen_urls.add(norm)
+                cover_pool.append(norm)
+
+        raw_existing_list = item.get("thumbnailUrls")
+        if isinstance(raw_existing_list, list):
+            for u in raw_existing_list:
+                _push_cover(u)
+        _push_cover(item.get("thumbnailUrl"))
+
+        if len(cover_pool) < 6 and self._has_ytmusicapi and self._ytmusic_cls is not None:
             ytm = self._get_ytmusic()
             if search_term:
                 for search_filter in ("albums", "songs"):
+                    if len(cover_pool) >= 6:
+                        break
                     try:
-                        found = ytm.search(search_term, filter=search_filter, limit=2) or []
+                        found = ytm.search(search_term, filter=search_filter, limit=8) or []
                         for row in found:
                             if isinstance(row, dict):
-                                cand = _best_thumbnail_url(row.get("thumbnails") or row.get("thumbnail"))
-                                if cand:
-                                    thumb_url = cand
+                                _push_cover(_best_thumbnail_url(row.get("thumbnails") or row.get("thumbnail")))
+                                if len(cover_pool) >= 10:
                                     break
-                        if thumb_url:
-                            break
                     except Exception:
                         continue
-            if not thumb_url:
+            if len(cover_pool) < 4:
                 try:
-                    res = self.get_mood_playlists(params, title=search_term, limit=2)
+                    res = self.get_mood_playlists(params, title=search_term, limit=8)
                     for pl in res.get("playlists") or []:
-                        cand = _upgrade_thumbnail_url(pl.get("thumbnailUrl") if isinstance(pl, dict) else None)
-                        if cand:
-                            thumb_url = cand
-                            break
+                        if isinstance(pl, dict):
+                            _push_cover(pl.get("thumbnailUrl"))
+                            if len(cover_pool) >= 10:
+                                break
                 except Exception:
                     pass
         return {
             "title": title,
             "params": params,
             "searchQuery": search_term,
-            "thumbnailUrl": thumb_url,
+            "thumbnailUrl": cover_pool[0] if cover_pool else None,
+            "thumbnailUrls": cover_pool,
         }
 
     def get_explore_discovery(self) -> dict[str, Any]:
@@ -1533,7 +1584,7 @@ class HybridRemoteProvider:
             if (
                 self._explore_cache
                 and (now - self._explore_cache[0]) < self.EXPLORE_TTL_SEC
-                and self._explore_cache[1].get("version") == 2
+                and self._explore_cache[1].get("version") == 3
             ):
                 return self._explore_cache[1]
 
@@ -1607,7 +1658,7 @@ class HybridRemoteProvider:
                 pool.shutdown(wait=False, cancel_futures=True)
 
         payload = {
-            "version": 2,
+            "version": 3,
             "moods": moods,
             "genres": genres,
             "activeParams": "",

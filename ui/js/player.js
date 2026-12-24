@@ -10,7 +10,7 @@ import {
   state,
 } from "./state.js";
 import { applyTrackBackdrop } from "./theme.js";
-import { syncLyricsProgress } from "./views/nowPlayingView.js";
+import { notifyTurntableSeek, syncLyricsProgress, syncTurntableProgress } from "./views/nowPlayingView.js";
 
 function sanitizeQueueTracks(tracks, startIndex = -1) {
   const source = Array.isArray(tracks) ? tracks.map((t) => ({ ...t })) : [];
@@ -321,24 +321,30 @@ class AetherPlayer {
     this.audio.volume = clamped;
     this.audio.muted = state.muted;
     bridge.request("config.update", { volume: clamped }).catch(() => {});
-    notify("controls");
+    notify("volume");
   }
 
   toggleMute() {
     state.muted = !state.muted;
     this.audio.muted = state.muted;
-    notify("controls");
+    notify("volume");
   }
 
   seekFraction(fraction) {
     if (!Number.isFinite(this.audio.duration) || this.audio.duration <= 0) return;
-    this.audio.currentTime = Math.max(0, Math.min(1, fraction)) * this.audio.duration;
+    const prev = this.audio.currentTime || 0;
+    const next = Math.max(0, Math.min(1, fraction)) * this.audio.duration;
+    this.audio.currentTime = next;
+    notifyTurntableSeek(prev, next, this.audio.duration);
     this._syncProgress();
   }
 
   seekSeconds(seconds) {
     if (!Number.isFinite(this.audio.duration) || this.audio.duration <= 0) return;
-    this.audio.currentTime = Math.max(0, Math.min(this.audio.duration, seconds));
+    const prev = this.audio.currentTime || 0;
+    const next = Math.max(0, Math.min(this.audio.duration, seconds));
+    this.audio.currentTime = next;
+    notifyTurntableSeek(prev, next, this.audio.duration);
     this._syncProgress();
   }
 
@@ -445,6 +451,9 @@ class AetherPlayer {
     document.querySelectorAll(".eq-badge").forEach((el) => {
       el.classList.toggle("paused", !state.isPlaying);
     });
+    const cur = this.audio.currentTime || 0;
+    const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
+    syncTurntableProgress(cur, dur || getCurrentTrack()?.durationSec || 0);
   }
 
   _syncProgress() {
@@ -456,6 +465,7 @@ class AetherPlayer {
     document.getElementById("seek-slider").value = String(Math.round(ratio * 1000));
     document.documentElement.style.setProperty("--progress-pct", `${(ratio * 100).toFixed(2)}%`);
     syncLyricsProgress(cur, dur || getCurrentTrack()?.durationSec || 0);
+    syncTurntableProgress(cur, dur || getCurrentTrack()?.durationSec || 0);
   }
 }
 

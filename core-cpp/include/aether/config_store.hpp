@@ -10,7 +10,10 @@
 
 namespace aether {
 
+inline constexpr int kCurrentDataSchemaVersion = 1;
+
 struct AppConfig {
+    int schema_version = kCurrentDataSchemaVersion;
     std::string music_folder;
     double volume = 0.85;
     bool shuffle = false;
@@ -21,6 +24,7 @@ struct AppConfig {
     std::string theme = "aether-violet";
     int download_pause_sec = 5;
     std::string mini_position = "top";
+    std::string last_seen_changelog_version;
     std::vector<std::string> recent_artists;
     JsonArray followed_artists;
     std::vector<std::string> dismissed_artists;
@@ -45,6 +49,16 @@ struct Playlist {
     static std::optional<Playlist> from_json(const JsonValue& json);
 };
 
+struct DataImportResult {
+    bool ok = false;
+    std::string error;
+    std::string backup_path;
+    int playlists_imported = 0;
+    int favorites_imported = 0;
+    int artists_imported = 0;
+    JsonValue ui_prefs{JsonObject{}};
+};
+
 class ConfigStore {
 public:
     explicit ConfigStore(AppPaths paths);
@@ -65,6 +79,12 @@ public:
     JsonArray list_favorites() const;
     JsonArray toggle_favorite(const JsonValue& item, bool& liked_out);
     JsonArray remove_favorite(const std::string& key);
+
+    JsonValue export_bundle(const JsonValue& ui_prefs = JsonValue(JsonObject{})) const;
+    bool export_bundle_to_file(const std::filesystem::path& target_path,
+                               const JsonValue& ui_prefs,
+                               std::string& error_out) const;
+    DataImportResult import_bundle_from_file(const std::filesystem::path& source_path, bool merge_mode);
 
 private:
     AppPaths paths_;

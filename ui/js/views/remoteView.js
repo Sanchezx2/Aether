@@ -1,4 +1,115 @@
-import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, isTrackFavorite, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, isClassicShelfTheme, isTrackFavorite, state } from "../state.js";
+
+let activeExploreResizeObserver = null;
+
+function getClassicExploreHostWidth(container) {
+  if (container?.clientWidth > 0) {
+    return Math.min(container.clientWidth - 56, 1280);
+  }
+  return Math.max(320, (typeof window !== "undefined" ? window.innerWidth : 1200) - 316);
+}
+
+function getClassicExploreCols(width) {
+  return width >= 980 ? 5 : width >= 740 ? 4 : width >= 520 ? 3 : 2;
+}
+
+function buildClassicExploreSectionRowsHtml(items, cols) {
+  const rowsHtml = [];
+  for (let start = 0; start < items.length; start += cols) {
+    const slice = items.slice(start, start + cols);
+    const cubbies = slice
+      .map((item) => {
+        const thumbUrl = item.thumbnailUrl ? buildThumbUrl(item.thumbnailUrl) : "";
+        return `
+          <button
+            class="explore-v2-cubby"
+            type="button"
+            data-cat-params="${escapeHtml(item.params)}"
+            data-cat-title="${escapeHtml(item.title)}"
+          >
+            <span class="explore-v2-niche">
+              <span class="explore-v2-vinyl-stage">
+                <img class="explore-v2-vinyl" src="/assets/classic-shelf/parts/artist-v2-vinyl-disc.png" alt="" aria-hidden="true" draggable="false" />
+                <span class="explore-v2-sleeve remote-img-box ${thumbUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+                  ${
+                    thumbUrl
+                      ? `<img data-remote-img="1" data-src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(item.title)}" draggable="false" />`
+                      : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
+                  }
+                </span>
+              </span>
+            </span>
+            <span class="explore-v2-plaque-wrap">
+              <span class="explore-v2-plaque">
+                <span class="explore-v2-plaque-label">${escapeHtml(item.title)}</span>
+              </span>
+            </span>
+          </button>
+        `;
+      })
+      .join("");
+
+    rowsHtml.push(`
+      <div class="explore-v2-shelf" style="--exp-cols: ${cols};">
+        <div class="explore-v2-plank" aria-hidden="true"></div>
+        <div class="explore-v2-grid">${cubbies}</div>
+      </div>
+    `);
+  }
+  return rowsHtml.join("");
+}
+
+function renderClassicExploreSkeleton(cols) {
+  const buildSkelRow = (label) => {
+    const cubbies = Array.from({ length: cols }, () => `
+      <div class="explore-v2-cubby is-skel" aria-hidden="true">
+        <div class="explore-v2-niche">
+          <div class="explore-v2-vinyl-stage">
+            <div class="explore-v2-sleeve is-skeleton"></div>
+          </div>
+        </div>
+        <div class="explore-v2-plaque-wrap">
+          <div class="explore-v2-plaque">
+            <span class="skel-bar is-skeleton" style="width:68%;height:9px;margin:0 auto;"></span>
+          </div>
+        </div>
+      </div>
+    `).join("");
+
+    return `
+      <section class="explore-v2-section">
+        <div class="explore-v2-beam">
+          <h2 class="explore-v2-beam-plaque">
+            <span class="explore-v2-beam-star" aria-hidden="true">★</span>
+            <span>${escapeHtml(label)}</span>
+            <span class="explore-v2-beam-star" aria-hidden="true">★</span>
+          </h2>
+        </div>
+        <div class="explore-v2-section-rows">
+          <div class="explore-v2-shelf" style="--exp-cols: ${cols};">
+            <div class="explore-v2-plank" aria-hidden="true"></div>
+            <div class="explore-v2-grid">${cubbies}</div>
+          </div>
+        </div>
+      </section>
+    `;
+  };
+
+  return `
+    <div class="explore-v2-cabinet skeleton-section-wrap" aria-busy="true">
+      <div class="aether-slow-badge explore-slow-badge ${state.exploreSlow ? "is-visible" : ""}" aria-hidden="true">
+        <img src="/assets/aether-icon.svg" alt="" />
+      </div>
+      <span class="explore-v2-corner tl" aria-hidden="true"></span>
+      <span class="explore-v2-corner tr" aria-hidden="true"></span>
+      <span class="explore-v2-corner bl" aria-hidden="true"></span>
+      <span class="explore-v2-corner br" aria-hidden="true"></span>
+      ${buildSkelRow("ESTADOS DE ÁNIMO Y MOMENTOS")}
+      ${buildSkelRow("EXPLORAR POR GÉNERO")}
+      <div class="explore-v2-base" aria-hidden="true"></div>
+    </div>
+  `;
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -34,12 +145,54 @@ function renderDownloadButton(track) {
   return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Descargar</button>`;
 }
 
+function renderTrackSkeletonRows(count = 6) {
+  return Array.from({ length: count }, (_, idx) => `
+    <tr class="track-row skel-track-row">
+      <td><span class="skel-bar is-skeleton" style="width:16px;height:11px;"></span></td>
+      <td>
+        <div class="remote-track-cell">
+          <div class="skel-thumb is-skeleton"></div>
+          <div class="track-primary" style="gap:6px;flex:1;">
+            <span class="skel-bar is-skeleton" style="width:${52 + ((idx * 17) % 34)}%;height:12px;"></span>
+            <span class="skel-bar is-skeleton" style="width:${32 + ((idx * 13) % 24)}%;height:10px;"></span>
+          </div>
+        </div>
+      </td>
+      <td><span class="skel-bar is-skeleton" style="width:${55 + ((idx * 11) % 30)}%;height:11px;"></span></td>
+      <td><span class="skel-bar is-skeleton" style="width:36px;height:11px;"></span></td>
+      <td><div class="row-actions"><span class="skel-pill sm is-skeleton"></span></div></td>
+    </tr>
+  `).join("");
+}
+
+function renderCatSkeletonGrid(count = 6) {
+  return Array.from({ length: count }, () => `<div class="skel-cat-card is-skeleton"></div>`).join("");
+}
+
+function renderExplorePlaylistSkeletons(count = 6) {
+  return Array.from({ length: count }, (_, idx) => `
+    <div class="skel-album-card">
+      <div class="skel-album-cover is-skeleton"></div>
+      <span class="skel-bar is-skeleton" style="width:${64 + ((idx * 17) % 28)}%;height:12px;"></span>
+      <span class="skel-bar is-skeleton" style="width:46%;height:10px;"></span>
+    </div>
+  `).join("");
+}
+
 export function renderRemoteView(container, actions) {
+  if (activeExploreResizeObserver) {
+    activeExploreResizeObserver.disconnect();
+    activeExploreResizeObserver = null;
+  }
   const current = getCurrentTrack();
   const q = state.remoteQuery.trim();
   const resolved = (state.remoteResolvedQuery || "").trim();
+  const animateRemoteArrival = Boolean(state.remoteResultsJustLoaded);
+  const animateExploreArrival = Boolean(state.exploreJustLoaded);
+  if (q && state.remoteResults.length > 0) state.remoteResultsJustLoaded = false;
+  if (!q && (state.exploreMoods.length > 0 || state.explorePlaylists.length > 0)) state.exploreJustLoaded = false;
   const subLabel = state.remoteLoading
-    ? "Actualizando en tiempo real..."
+    ? "Actualizando resultados..."
     : resolved && resolved.toLowerCase() !== q.toLowerCase()
       ? `Mostrando resultados destacados para "${resolved}"`
       : "Géneros, estados de ánimo y listas reales de YouTube Music";
@@ -56,21 +209,48 @@ export function renderRemoteView(container, actions) {
   let bodyHtml = "";
 
   if (!q) {
+    const isClassicExplore = isClassicShelfTheme();
+    const initialExploreWidth = getClassicExploreHostWidth(container);
+    const initialExploreCols = getClassicExploreCols(initialExploreWidth);
+
     if (state.exploreLoading && state.exploreMoods.length === 0 && state.exploreGenres.length === 0) {
-      bodyHtml += `
-        <div class="empty-state">
-          <h2>Cargando categorías de descubrimiento...</h2>
-          <p>Obteniendo estados de ánimo, géneros y selecciones curadas.</p>
-        </div>
-      `;
+      if (isClassicExplore && !state.exploreActiveParams) {
+        bodyHtml += renderClassicExploreSkeleton(initialExploreCols);
+      } else {
+        bodyHtml += `
+          <div class="skeleton-section-wrap">
+            <div class="aether-slow-badge explore-slow-badge ${state.exploreSlow ? "is-visible" : ""}" aria-hidden="true">
+              <img src="/assets/aether-icon.svg" alt="" />
+            </div>
+            <div class="explore-group">
+              <span class="skel-bar skel-label is-skeleton" style="width:210px;"></span>
+              <div class="explore-cat-grid">${renderCatSkeletonGrid(6)}</div>
+            </div>
+            <div class="explore-group">
+              <span class="skel-bar skel-label is-skeleton" style="width:170px;"></span>
+              <div class="explore-cat-grid">${renderCatSkeletonGrid(6)}</div>
+            </div>
+          </div>
+        `;
+      }
     } else if (state.exploreMoods.length === 0 && state.exploreGenres.length === 0) {
-      bodyHtml += `
-        <div class="empty-state">
-          <h2>Explorar géneros y ambientes</h2>
-          <p>No se pudieron cargar las categorías en este momento.</p>
-          <button id="explore-retry-btn" class="btn btn-secondary btn-sm">Reintentar</button>
-        </div>
-      `;
+      if (state.offlineMode) {
+        bodyHtml += `
+          <div class="empty-state">
+            <h2>Modo sin conexión</h2>
+            <p>Explorar requiere conexión a internet. Tu biblioteca local, favoritos y playlists siguen disponibles.</p>
+            <button id="explore-reconnect-btn" class="btn btn-primary btn-sm" type="button">Reintentar conexión</button>
+          </div>
+        `;
+      } else {
+        bodyHtml += `
+          <div class="empty-state">
+            <h2>Explorar géneros y ambientes</h2>
+            <p>No se pudieron cargar las categorías en este momento.</p>
+            <button id="explore-retry-btn" class="btn btn-secondary btn-sm">Reintentar</button>
+          </div>
+        `;
+      }
     } else {
       const renderChipGroup = (label, items) => {
         if (!items || items.length === 0) return "";
@@ -89,39 +269,69 @@ export function renderRemoteView(container, actions) {
       };
 
       if (!state.exploreActiveParams) {
-        const renderShowcaseGroup = (label, items, hueOffset) => {
-          if (!items || items.length === 0) return "";
-          const cards = items
-            .map((item, idx) => {
-              const hue = (hueOffset + idx * 24) % 360;
-              const thumbUrl = item.thumbnailUrl ? buildThumbUrl(item.thumbnailUrl) : "";
-              const artHtml = thumbUrl
-                ? `<div class="explore-cat-art remote-img-box is-skeleton"><img data-remote-img="1" src="${escapeHtml(thumbUrl)}" alt="" /></div>`
-                : `<div class="explore-cat-art remote-img-box is-fallback is-loaded"><img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" /></div>`;
-              return `
-                <button
-                  class="explore-cat-card"
-                  type="button"
-                  style="--cat-hue:${hue};"
-                  data-cat-params="${escapeHtml(item.params)}"
-                  data-cat-title="${escapeHtml(item.title)}"
-                >
-                  <span class="explore-cat-title">${escapeHtml(item.title)}</span>
-                  ${artHtml}
-                </button>
-              `;
-            })
-            .join("");
-          return `
-            <div class="explore-group">
-              <div class="home-section-label">${label}</div>
-              <div class="explore-cat-grid">${cards}</div>
+        if (isClassicExplore) {
+          const buildClassicSec = (key, label, items) => {
+            if (!items || items.length === 0) return "";
+            return `
+              <section class="explore-v2-section" data-exp-sec="${key}" aria-label="${escapeHtml(label)}">
+                <div class="explore-v2-beam">
+                  <h2 class="explore-v2-beam-plaque">
+                    <span class="explore-v2-beam-star" aria-hidden="true">★</span>
+                    <span>${escapeHtml(label.toUpperCase())}</span>
+                    <span class="explore-v2-beam-star" aria-hidden="true">★</span>
+                  </h2>
+                </div>
+                <div class="explore-v2-section-rows">${buildClassicExploreSectionRowsHtml(items, initialExploreCols)}</div>
+              </section>
+            `;
+          };
+
+          bodyHtml += `
+            <div class="explore-v2-cabinet ${animateExploreArrival ? "content-crossfade" : ""}">
+              <span class="explore-v2-corner tl" aria-hidden="true"></span>
+              <span class="explore-v2-corner tr" aria-hidden="true"></span>
+              <span class="explore-v2-corner bl" aria-hidden="true"></span>
+              <span class="explore-v2-corner br" aria-hidden="true"></span>
+              ${buildClassicSec("moods", "Estados de ánimo y momentos", state.exploreMoods)}
+              ${buildClassicSec("genres", "Explorar por género", state.exploreGenres)}
+              <div class="explore-v2-base" aria-hidden="true"></div>
             </div>
           `;
-        };
+        } else {
+          const renderShowcaseGroup = (label, items, hueOffset) => {
+            if (!items || items.length === 0) return "";
+            const cards = items
+              .map((item, idx) => {
+                const hue = (hueOffset + idx * 24) % 360;
+                const thumbUrl = item.thumbnailUrl ? buildThumbUrl(item.thumbnailUrl) : "";
+                const artHtml = thumbUrl
+                  ? `<div class="explore-cat-art remote-img-box is-skeleton"><img data-remote-img="1" src="${escapeHtml(thumbUrl)}" alt="" /></div>`
+                  : `<div class="explore-cat-art remote-img-box is-fallback is-loaded"><img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" /></div>`;
+                return `
+                  <button
+                    class="explore-cat-card"
+                    type="button"
+                    style="--cat-hue:${hue};"
+                    data-cat-params="${escapeHtml(item.params)}"
+                    data-cat-title="${escapeHtml(item.title)}"
+                  >
+                    <span class="explore-cat-title">${escapeHtml(item.title)}</span>
+                    ${artHtml}
+                  </button>
+                `;
+              })
+              .join("");
+            return `
+              <div class="explore-group ${animateExploreArrival ? "content-crossfade" : ""}">
+                <div class="home-section-label">${label}</div>
+                <div class="explore-cat-grid">${cards}</div>
+              </div>
+            `;
+          };
 
-        bodyHtml += renderShowcaseGroup("Estados de ánimo y momentos", state.exploreMoods, 258);
-        bodyHtml += renderShowcaseGroup("Explorar por género", state.exploreGenres, 196);
+          bodyHtml += renderShowcaseGroup("Estados de ánimo y momentos", state.exploreMoods, 258);
+          bodyHtml += renderShowcaseGroup("Explorar por género", state.exploreGenres, 196);
+        }
       } else {
         bodyHtml += `
           <div class="explore-filter-bar">
@@ -136,9 +346,12 @@ export function renderRemoteView(container, actions) {
         const activeTitle = state.exploreActiveTitle || "Selecciones destacadas";
         if (state.exploreLoading && state.explorePlaylists.length === 0) {
           bodyHtml += `
-            <div class="explore-group">
+            <div class="explore-group skeleton-section-wrap">
+              <div class="aether-slow-badge explore-slow-badge ${state.exploreSlow ? "is-visible" : ""}" aria-hidden="true">
+                <img src="/assets/aether-icon.svg" alt="" />
+              </div>
               <div class="home-section-label">${escapeHtml(activeTitle)}</div>
-              <p class="explore-hint">Cargando playlists...</p>
+              <div class="explore-playlists-grid">${renderExplorePlaylistSkeletons(6)}</div>
             </div>
           `;
         } else if (state.explorePlaylists.length > 0) {
@@ -164,7 +377,7 @@ export function renderRemoteView(container, actions) {
             })
             .join("");
           bodyHtml += `
-            <div class="explore-group">
+            <div class="explore-group ${animateExploreArrival ? "content-crossfade" : ""}">
               <div class="home-section-label">${escapeHtml(activeTitle)}</div>
               <div class="explore-playlists-grid">${plCards}</div>
             </div>
@@ -178,6 +391,9 @@ export function renderRemoteView(container, actions) {
     container.querySelector("#explore-retry-btn")?.addEventListener("click", () => {
       actions.loadExploreDiscovery(true);
     });
+    container.querySelector("#explore-reconnect-btn")?.addEventListener("click", () => {
+      actions.reconnectOnline?.();
+    });
     container.querySelector("#explore-clear-filter")?.addEventListener("click", () => {
       actions.clearExploreCategory();
     });
@@ -186,6 +402,44 @@ export function renderRemoteView(container, actions) {
         actions.selectExploreCategory(chip.dataset.catParams, chip.dataset.catTitle);
       });
     });
+
+    const cabinet = container.querySelector(".explore-v2-cabinet");
+    if (cabinet && !state.exploreActiveParams) {
+      cabinet.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".explore-v2-cubby");
+        if (!btn || btn.classList.contains("is-skel")) return;
+        actions.selectExploreCategory(btn.dataset.catParams, btn.dataset.catTitle);
+      });
+
+      if (typeof ResizeObserver !== "undefined" && (state.exploreMoods.length > 0 || state.exploreGenres.length > 0)) {
+        const secState = new Map([
+          ["moods", { items: state.exploreMoods, cols: initialExploreCols }],
+          ["genres", { items: state.exploreGenres, cols: initialExploreCols }],
+        ]);
+        const ro = new ResizeObserver((entries) => {
+          if (!cabinet.isConnected) {
+            ro.disconnect();
+            if (activeExploreResizeObserver === ro) activeExploreResizeObserver = null;
+            return;
+          }
+          const w = entries[0]?.contentRect?.width || cabinet.clientWidth;
+          const nextCols = getClassicExploreCols(w);
+          for (const [key, info] of secState.entries()) {
+            if (!info.items || info.items.length === 0) continue;
+            if (nextCols !== info.cols) {
+              info.cols = nextCols;
+              const rowsEl = cabinet.querySelector(`.explore-v2-section[data-exp-sec="${key}"] .explore-v2-section-rows`);
+              if (rowsEl) {
+                rowsEl.innerHTML = buildClassicExploreSectionRowsHtml(info.items, nextCols);
+                bindRemoteImages(rowsEl);
+              }
+            }
+          }
+        });
+        ro.observe(cabinet);
+        activeExploreResizeObserver = ro;
+      }
+    }
     container.querySelectorAll(".explore-pl-card").forEach((card) => {
       card.addEventListener("click", () => {
         const pl = state.explorePlaylists[Number(card.dataset.expIdx)];
@@ -209,7 +463,7 @@ export function renderRemoteView(container, actions) {
   if (topArtist && topArtist.name && q.length >= 2) {
     const artThumb = topArtist.thumbnailUrl ? buildThumbUrl(topArtist.thumbnailUrl) : "";
     bodyHtml += `
-      <div class="search-artist-wrap">
+      <div class="search-artist-wrap ${animateRemoteArrival ? "content-crossfade" : ""}">
         <div class="sug-section-label">Artista principal</div>
         <div class="search-artist-card" role="button" tabindex="0" id="remote-top-artist-card">
           <div class="search-artist-avatar remote-img-box ${artThumb ? "is-skeleton" : "is-fallback is-loaded"}">
@@ -282,9 +536,34 @@ export function renderRemoteView(container, actions) {
 
   if (state.remoteLoading && state.remoteResults.length === 0) {
     bodyHtml += `
-      <div class="empty-state">
-        <h2>Buscando "${escapeHtml(q)}"...</h2>
-        <p>Cargando resultados en tiempo real sin interrumpir tu reproducción actual.</p>
+      <div class="skeleton-section-wrap">
+        <div class="aether-slow-badge remote-slow-badge ${state.remoteSearchSlow ? "is-visible" : ""}" aria-hidden="true">
+          <img src="/assets/aether-icon.svg" alt="" />
+        </div>
+        ${
+          !topArtist && q.length >= 2
+            ? `
+              <div class="search-artist-wrap">
+                <span class="skel-bar skel-tag is-skeleton" style="width:110px;"></span>
+                <div class="search-artist-card skel-artist-card">
+                  <div class="skel-artist-avatar is-skeleton"></div>
+                  <div class="search-artist-meta" style="gap:7px;">
+                    <span class="skel-bar skel-tag is-skeleton" style="width:86px;margin:0;"></span>
+                    <span class="skel-bar is-skeleton" style="width:180px;height:20px;"></span>
+                    <span class="skel-bar is-skeleton" style="width:128px;height:11px;"></span>
+                  </div>
+                  <div class="search-artist-actions">
+                    <span class="skel-pill is-skeleton" style="width:94px;height:32px;"></span>
+                    <span class="skel-pill is-skeleton" style="width:88px;height:32px;"></span>
+                  </div>
+                </div>
+              </div>
+            `
+            : ""
+        }
+        <table class="track-table">
+          <tbody>${renderTrackSkeletonRows(6)}</tbody>
+        </table>
       </div>
     `;
   } else if (state.remoteResults.length === 0) {
@@ -305,12 +584,16 @@ export function renderRemoteView(container, actions) {
       .map((track, idx) => {
         const isPlaying = current && current.isRemote && current.videoId === track.videoId;
         const thumbUrl = track.thumbnailUrl ? buildThumbUrl(track.thumbnailUrl) : "";
+        const staggerClass = animateRemoteArrival && idx < 10 ? " stagger-row" : "";
+        const staggerStyle = animateRemoteArrival && idx < 10 ? ` style="--stagger-idx:${idx};"` : "";
         return `
-          <tr class="track-row remote-match-row ${isPlaying ? "playing" : ""}" data-idx="${idx}">
+          <tr class="track-row remote-match-row ${isPlaying ? "playing" : ""}${staggerClass}" data-idx="${idx}"${staggerStyle}>
             <td>${isPlaying ? "&#9654;" : idx + 1}</td>
             <td>
               <div class="remote-track-cell">
-                ${thumbUrl ? `<img class="track-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" />` : `<div class="track-thumb">&#9835;</div>`}
+                <div class="track-thumb remote-img-box ${thumbUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+                  ${thumbUrl ? `<img data-remote-img="1" data-src="${escapeHtml(thumbUrl)}" alt="" />` : "&#9835;"}
+                </div>
                 <div class="track-primary">
                   <span class="track-name">${escapeHtml(track.title)}</span>
                   <span class="track-sub">${escapeHtml(track.artist)}</span>
@@ -335,18 +618,20 @@ export function renderRemoteView(container, actions) {
       .join("");
 
     bodyHtml += `
-      <table class="track-table">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Título / Artista</th>
-            <th>Álbum</th>
-            <th>Duración</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
+      <div class="${animateRemoteArrival ? "content-crossfade" : ""}">
+        <table class="track-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Título / Artista</th>
+              <th>Álbum</th>
+              <th>Duración</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
     `;
   }
 
@@ -361,6 +646,7 @@ export function renderRemoteView(container, actions) {
     const openProfile = () => actions.openArtistProfile({
       name: topArtist.name,
       browseId: topArtist.browseId || "",
+      thumbnailUrl: topArtist.thumbnailUrl || "",
     });
     container.querySelector("#remote-top-artist-card")?.addEventListener("click", (ev) => {
       if (ev.target.closest("button")) return;

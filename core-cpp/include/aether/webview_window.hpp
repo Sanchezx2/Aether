@@ -28,6 +28,8 @@ public:
 
     void post_event(const std::string& event_name, const JsonValue& payload);
     std::optional<std::string> pick_folder_dialog();
+    std::optional<std::string> save_backup_dialog(const std::string& default_name);
+    std::optional<std::string> open_backup_dialog();
 
     void minimize_window();
     bool toggle_maximize_window();

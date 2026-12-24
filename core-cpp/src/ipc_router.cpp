@@ -1,6 +1,7 @@
 #include "aether/ipc_router.hpp"
 #include "aether/startup_registry.hpp"
 #include "aether/utf8_util.hpp"
+#include "aether/version.hpp"
 
 #include <windows.h>
 #include <winhttp.h>
@@ -8,6 +9,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <utility>
 
@@ -157,17 +159,39 @@ JsonValue probe_internet_connectivity() {
     return JsonValue(std::move(res));
 }
 
+std::string probe_local_ytdlp_path(const AppPaths& paths) {
+    std::error_code ec;
+    const std::array<std::filesystem::path, 3> candidates = {
+        paths.localappdata_dir / L"bin" / L"yt-dlp.exe",
+        paths.venv_dir / L"Scripts" / L"yt-dlp.exe",
+        paths.engine_dir / L".venv" / L"Scripts" / L"yt-dlp.exe",
+    };
+    for (const auto& c : candidates) {
+        if (std::filesystem::exists(c, ec) && std::filesystem::is_regular_file(c, ec)) {
+            return path_to_utf8(c);
+        }
+    }
+    wchar_t buf[MAX_PATH]{};
+    DWORD len = SearchPathW(nullptr, L"yt-dlp.exe", nullptr, MAX_PATH, buf, nullptr);
+    if (len > 0 && len < MAX_PATH) {
+        return wide_to_utf8(std::wstring(buf, len));
+    }
+    return {};
+}
+
 }  // namespace
 
 IpcRouter::IpcRouter(AppPaths paths,
                      ConfigStore& config,
                      LibraryScanner& library,
                      EngineManager& engine,
+                     AppUpdater& app_updater,
                      std::string session_token)
     : paths_(std::move(paths)),
       config_(config),
       library_(library),
       engine_(engine),
+      app_updater_(app_updater),
       session_token_(std::move(session_token)) {}
 
 JsonValue IpcRouter::make_ok(JsonValue result) {
@@ -191,13 +215,14 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
     if (method == "app.info") {
         JsonObject info;
         info["name"] = "Aether";
-        info["version"] = "1.1.0";
+        info["version"] = std::string(kAppVersion);
         info["phase"] = 1;
         info["mediaBaseUrl"] = media_base_url_;
         info["sessionToken"] = session_token_;
         info["appdataDir"] = path_to_utf8(paths_.appdata_dir);
         info["config"] = config_.get_config().to_json();
         info["engine"] = engine_.get_status();
+        info["appUpdate"] = app_updater_.get_state();
         info["launchAtStartup"] = is_run_at_startup_enabled();
         JsonObject win_info;
         win_info["maximized"] = window_cbs_.is_maximized ? window_cbs_.is_maximized() : false;
@@ -409,8 +434,123 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         return make_ok(engine_.get_status());
     }
 
+    if (method == "engine.restart") {
+        engine_.restart_async();
+        return make_ok(engine_.get_status());
+    }
+
     if (method == "engine.checkUpdate") {
         return make_ok(engine_.trigger_update_check());
+    }
+
+    if (method == "data.export") {
+        JsonValue ui_prefs{JsonObject{}};
+        if (auto it = params.find("uiPrefs"); it != params.end() && it->second.is_object()) {
+            ui_prefs = it->second;
+        }
+        std::string target_path;
+        if (auto it = params.find("filePath"); it != params.end() && it->second.is_string() && !it->second.as_string().empty()) {
+            target_path = it->second.as_string();
+        } else if (save_backup_cb_) {
+            std::time_t now = std::time(nullptr);
+            std::tm tm_utc{};
+            gmtime_s(&tm_utc, &now);
+            char date_buf[16]{};
+            std::strftime(date_buf, sizeof(date_buf), "%Y%m%d", &tm_utc);
+            auto chosen = save_backup_cb_(std::string("aether-backup-") + date_buf + ".json");
+            if (!chosen) {
+                JsonObject res;
+                res["cancelled"] = true;
+                return make_ok(JsonValue(std::move(res)));
+            }
+            target_path = *chosen;
+        } else {
+            return make_error("unavailable", "El selector nativo de archivo solo está disponible en la app de escritorio.");
+        }
+
+        std::string err;
+        if (!config_.export_bundle_to_file(path_from_utf8(target_path), ui_prefs, err)) {
+            return make_error("export_failed", err);
+        }
+        JsonObject res;
+        res["cancelled"] = false;
+        res["path"] = target_path;
+        res["playlistsCount"] = static_cast<int>(config_.list_playlists().size());
+        res["favoritesCount"] = static_cast<int>(config_.list_favorites().size());
+        res["artistsCount"] = static_cast<int>(config_.get_config().followed_artists.size());
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "data.import") {
+        std::string mode = "merge";
+        if (auto it = params.find("mode"); it != params.end() && it->second.is_string()) {
+            if (it->second.as_string() == "replace") {
+                mode = "replace";
+            }
+        }
+        std::string source_path;
+        if (auto it = params.find("filePath"); it != params.end() && it->second.is_string() && !it->second.as_string().empty()) {
+            source_path = it->second.as_string();
+        } else if (open_backup_cb_) {
+            auto chosen = open_backup_cb_();
+            if (!chosen) {
+                JsonObject res;
+                res["cancelled"] = true;
+                return make_ok(JsonValue(std::move(res)));
+            }
+            source_path = *chosen;
+        } else {
+            return make_error("unavailable", "El selector nativo de archivo solo está disponible en la app de escritorio.");
+        }
+
+        auto imp = config_.import_bundle_from_file(path_from_utf8(source_path), mode == "merge");
+        if (!imp.ok) {
+            return make_error("import_failed", imp.error);
+        }
+
+        AppConfig updated_cfg = config_.get_config();
+        if (window_cbs_.set_mini_position) {
+            window_cbs_.set_mini_position(updated_cfg.mini_position);
+        }
+
+        JsonArray pl_arr;
+        for (const auto& pl : config_.list_playlists()) {
+            pl_arr.push_back(pl.to_json());
+        }
+
+        JsonObject res;
+        res["cancelled"] = false;
+        res["mode"] = mode;
+        res["backupPath"] = imp.backup_path;
+        res["playlistsImported"] = imp.playlists_imported;
+        res["favoritesImported"] = imp.favorites_imported;
+        res["artistsImported"] = imp.artists_imported;
+        res["config"] = updated_cfg.to_json();
+        res["playlists"] = JsonValue(std::move(pl_arr));
+        res["favorites"] = JsonValue(config_.list_favorites());
+        res["uiPrefs"] = imp.ui_prefs;
+        return make_ok(JsonValue(std::move(res)));
+    }
+
+    if (method == "appUpdate.status") {
+        return make_ok(app_updater_.get_state());
+    }
+
+    if (method == "appUpdate.check") {
+        bool manual = false;
+        if (auto it = params.find("manual"); it != params.end() && it->second.is_bool()) {
+            manual = it->second.as_bool(false);
+        }
+        app_updater_.check_async(manual);
+        return make_ok(app_updater_.get_state());
+    }
+
+    if (method == "appUpdate.apply") {
+        bool started = app_updater_.download_and_apply_async(window_cbs_.close);
+        if (!started) {
+            return make_error("update_unavailable", "No hay una actualización descargable disponible.");
+        }
+        return make_ok(app_updater_.get_state());
     }
 
     if (method == "remote.search") {
@@ -886,8 +1026,72 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         return make_ok(JsonValue(std::move(res)));
     }
 
+    if (method == "system.logBoot") {
+        std::string stage;
+        std::string detail;
+        if (auto it = params.find("stage"); it != params.end() && it->second.is_string()) {
+            stage = it->second.as_string();
+        }
+        if (auto it = params.find("detail"); it != params.end() && it->second.is_string()) {
+            detail = it->second.as_string();
+        }
+        engine_.append_log("[ui-boot] " + (stage.empty() ? "event" : stage) + (detail.empty() ? "" : (": " + detail)));
+        return make_ok(JsonValue(JsonObject{{"ok", true}}));
+    }
+
     if (method == "system.checkConnectivity") {
         return make_ok(probe_internet_connectivity());
+    }
+
+    if (method == "system.checkStartupReadiness") {
+        JsonValue net = probe_internet_connectivity();
+        JsonValue eng = engine_.get_status();
+
+        const bool online = net.get("online") && net.get("online")->as_bool(false);
+        const int latency_ms = net.get("latencyMs") ? static_cast<int>(net.get("latencyMs")->as_int(0)) : 0;
+        const std::string net_err = (net.get("error") && net.get("error")->is_string())
+                                        ? net.get("error")->as_string()
+                                        : "";
+
+        const bool eng_ready = eng.get("ready") && eng.get("ready")->as_bool(false);
+        const std::string eng_state = (eng.get("state") && eng.get("state")->is_string())
+                                          ? eng.get("state")->as_string()
+                                          : "starting";
+
+        std::string ytdlp_path;
+        std::string ytdlp_status = "pending";
+        std::string ytdlp_msg;
+        if (const auto* upd = eng.get("updater"); upd && upd->is_object()) {
+            if (const auto* bp = upd->get("binary_path"); bp && bp->is_string()) {
+                ytdlp_path = bp->as_string();
+            }
+            if (const auto* st = upd->get("status"); st && st->is_string()) {
+                ytdlp_status = st->as_string();
+            }
+            if (const auto* msg = upd->get("message"); msg && msg->is_string()) {
+                ytdlp_msg = msg->as_string();
+            }
+        }
+        if (ytdlp_path.empty()) {
+            ytdlp_path = probe_local_ytdlp_path(paths_);
+        }
+
+        std::error_code ec;
+        const bool ytdlp_file_ok = !ytdlp_path.empty() &&
+                                   std::filesystem::exists(path_from_utf8(ytdlp_path), ec);
+        const bool ytdlp_available = ytdlp_file_ok && (ytdlp_status != "not_found");
+
+        JsonObject res;
+        res["online"] = online;
+        res["latencyMs"] = latency_ms;
+        res["networkError"] = net_err;
+        res["engineReady"] = eng_ready;
+        res["engineState"] = eng_state;
+        res["ytDlpAvailable"] = ytdlp_available;
+        res["ytDlpPath"] = ytdlp_path;
+        res["ytDlpStatus"] = ytdlp_status;
+        res["ytDlpMessage"] = ytdlp_msg;
+        return make_ok(JsonValue(std::move(res)));
     }
 
     if (method == "system.getStartup") {

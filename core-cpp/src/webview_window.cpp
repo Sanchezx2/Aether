@@ -349,7 +349,7 @@ void WebViewWindow::handle_web_message(std::string_view raw_json) {
     if (parsed && parsed->is_object()) {
         if (const auto* m = parsed->get("method"); m && m->is_string()) {
             const std::string& method = m->as_string();
-            if (method == "library.pickFolder") {
+            if (method == "library.pickFolder" || method == "data.export" || method == "data.import") {
                 auto* heap_copy = new std::string(raw_json);
                 PostMessageW(static_cast<HWND>(hwnd_), WM_AETHER_PICK_FOLDER, 0, reinterpret_cast<LPARAM>(heap_copy));
                 return;
@@ -357,8 +357,11 @@ void WebViewWindow::handle_web_message(std::string_view raw_json) {
             const bool async_method =
                 (method.rfind("remote.", 0) == 0) ||
                 (method == "engine.checkUpdate") ||
+                (method == "appUpdate.check") ||
+                (method == "appUpdate.apply") ||
                 (method == "library.scan") ||
-                (method == "system.checkConnectivity");
+                (method == "system.checkConnectivity") ||
+                (method == "system.checkStartupReadiness");
             if (async_method) {
                 std::string payload(raw_json);
                 auto alive = alive_flag_;
@@ -398,6 +401,89 @@ std::optional<std::string> WebViewWindow::pick_folder_dialog() {
         dialog->SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
     }
     dialog->SetTitle(L"Seleccionar carpeta de música para Aether");
+
+    std::optional<std::string> result;
+    if (SUCCEEDED(dialog->Show(static_cast<HWND>(hwnd_)))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dialog->GetResult(&item)) && item) {
+            PWSTR path_w = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_w)) && path_w) {
+                result = wide_to_utf8(path_w);
+                CoTaskMemFree(path_w);
+            }
+            item->Release();
+        }
+    }
+    dialog->Release();
+    return result;
+}
+
+std::optional<std::string> WebViewWindow::save_backup_dialog(const std::string& default_name) {
+    IFileSaveDialog* dialog = nullptr;
+    HRESULT hr = CoCreateInstance(
+        CLSID_FileSaveDialog,
+        nullptr,
+        CLSCTX_ALL,
+        IID_IFileSaveDialog,
+        reinterpret_cast<void**>(&dialog));
+    if (FAILED(hr) || !dialog) {
+        return std::nullopt;
+    }
+
+    COMDLG_FILTERSPEC filters[] = {
+        {L"Copia de seguridad de Aether (*.json)", L"*.json"},
+        {L"Todos los archivos (*.*)", L"*.*"},
+    };
+    dialog->SetFileTypes(2, filters);
+    dialog->SetDefaultExtension(L"json");
+    dialog->SetTitle(L"Exportar datos y copia de seguridad de Aether");
+    std::wstring def_w = utf8_to_wide(default_name.empty() ? "aether-backup.json" : default_name);
+    dialog->SetFileName(def_w.c_str());
+
+    DWORD opts = 0;
+    if (SUCCEEDED(dialog->GetOptions(&opts))) {
+        dialog->SetOptions(opts | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM);
+    }
+
+    std::optional<std::string> result;
+    if (SUCCEEDED(dialog->Show(static_cast<HWND>(hwnd_)))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dialog->GetResult(&item)) && item) {
+            PWSTR path_w = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_w)) && path_w) {
+                result = wide_to_utf8(path_w);
+                CoTaskMemFree(path_w);
+            }
+            item->Release();
+        }
+    }
+    dialog->Release();
+    return result;
+}
+
+std::optional<std::string> WebViewWindow::open_backup_dialog() {
+    IFileOpenDialog* dialog = nullptr;
+    HRESULT hr = CoCreateInstance(
+        CLSID_FileOpenDialog,
+        nullptr,
+        CLSCTX_ALL,
+        IID_IFileOpenDialog,
+        reinterpret_cast<void**>(&dialog));
+    if (FAILED(hr) || !dialog) {
+        return std::nullopt;
+    }
+
+    COMDLG_FILTERSPEC filters[] = {
+        {L"Copia de seguridad de Aether (*.json)", L"*.json"},
+        {L"Todos los archivos (*.*)", L"*.*"},
+    };
+    dialog->SetFileTypes(2, filters);
+    dialog->SetTitle(L"Importar copia de seguridad de Aether");
+
+    DWORD opts = 0;
+    if (SUCCEEDED(dialog->GetOptions(&opts))) {
+        dialog->SetOptions(opts | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
+    }
 
     std::optional<std::string> result;
     if (SUCCEEDED(dialog->Show(static_cast<HWND>(hwnd_)))) {

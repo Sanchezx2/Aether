@@ -17,6 +17,7 @@ const THEME_PALETTE_HSL = {
   "emerald-noir": { hue: 158, hue2: 170, sat: 70 },
   "crimson-dusk": { hue: 348, hue2: 326, sat: 78 },
   "obsidian-mono": { hue: 218, hue2: 212, sat: 16 },
+  "classic-shelf": { hue: 34, hue2: 26, sat: 46 },
 };
 
 let activeRequestId = 0;
@@ -319,8 +320,13 @@ export function applyTrackBackdrop(track) {
   }
 
   const proxiedThumb = getTrackCoverUrl(track);
+  const isClassicShelf = document.documentElement.dataset.theme === "classic-shelf";
   if (!proxiedThumb) {
     if (artEl) artEl.innerHTML = DEFAULT_DISC_SVG;
+    if (isClassicShelf) {
+      setAmbientCss(null, "");
+      return;
+    }
     const pal = hashPalette(`${track.artist || ""}|${track.album || ""}|${track.title || ""}`);
     setAmbientCss(pal, "");
     return;
@@ -337,6 +343,11 @@ export function applyTrackBackdrop(track) {
       }
     };
     artEl.appendChild(imgThumb);
+  }
+
+  if (isClassicShelf) {
+    setAmbientCss(null, "");
+    return;
   }
 
   const probe = new Image();

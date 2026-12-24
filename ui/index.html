@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles/tokens.css" />
   <link rel="stylesheet" href="/styles/layout.css" />
   <link rel="stylesheet" href="/styles/components.css" />
+  <link rel="stylesheet" href="/styles/classicShelf.css" />
 </head>
 <body>
   <!-- Generative Lily Boot Overlay (stops canvas loop and removes itself once ready) -->
@@ -35,7 +36,10 @@
         </div>
         <h2 id="lily-offline-title" class="lily-offline-title">No hay conexión a internet</h2>
         <p id="lily-offline-desc" class="lily-offline-desc">Comprueba tu conexión a internet para continuar</p>
-        <button id="lily-retry-btn" class="btn btn-primary lily-retry-btn" type="button">Reintentar</button>
+        <div class="lily-offline-actions">
+          <button id="lily-retry-btn" class="btn btn-primary lily-retry-btn" type="button">Reintentar</button>
+          <button id="lily-offline-enter-btn" class="btn btn-secondary lily-offline-btn" type="button">Entrar en modo sin conexión</button>
+        </div>
       </div>
     </div>
   </div>
@@ -46,6 +50,7 @@
   </div>
 
   <div id="app" class="app-shell no-track">
+    <canvas id="pomodoro-backdrop-canvas" class="pom-page-canvas" aria-hidden="true"></canvas>
     <!-- Fixed Non-Collapsible Sidebar -->
     <aside class="sidebar">
       <div class="brand">
@@ -55,6 +60,7 @@
       </div>
 
       <nav class="nav-group" aria-label="Navegación principal">
+        <div id="nav-active-pill" class="nav-active-pill" aria-hidden="true"></div>
         <button class="nav-item active" data-view="home">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
@@ -156,13 +162,21 @@
               autocomplete="off"
               spellcheck="false"
             />
+            <span id="search-slow-indicator" class="search-slow-indicator" aria-hidden="true" title="Buscando...">
+              <img src="/assets/aether-icon.svg" alt="" />
+            </span>
             <span id="search-spinner" class="search-spinner hidden" aria-hidden="true"></span>
             <button id="btn-search-clear" class="icon-btn search-clear hidden" type="button" aria-label="Limpiar búsqueda">&times;</button>
+            <span id="search-progress-beam" class="search-progress-beam" aria-hidden="true"></span>
           </div>
           <div id="search-suggestions" class="suggestions-dropdown hidden" role="listbox"></div>
         </div>
 
         <div class="topbar-actions">
+          <button id="btn-offline-pill" class="offline-pill-btn hidden" type="button" title="Pulsa para intentar reconectar">
+            <span class="status-dot warn" aria-hidden="true"></span>
+            <span id="offline-pill-label">Sin conexión · Reconectar</span>
+          </button>
           <div class="window-controls" aria-label="Controles de ventana">
             <button id="btn-win-min" class="win-ctrl-btn" aria-label="Minimizar">
               <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -290,6 +304,26 @@
         <button id="modal-close" class="icon-btn">&times;</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- One-time What's New Modal (explicit dismiss only) -->
+  <div id="whats-new-backdrop" class="whats-new-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+    <div class="whats-new-sheet">
+      <div class="whats-new-header">
+        <div class="whats-new-title-wrap">
+          <span id="whats-new-badge" class="whats-new-badge">Versión 1.3.0</span>
+          <h2 id="whats-new-title" class="whats-new-title">Novedades de Aether 1.3</h2>
+          <p id="whats-new-subtitle" class="whats-new-subtitle"></p>
+        </div>
+        <button id="whats-new-close" class="whats-new-close-btn" type="button" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="whats-new-body">
+        <ul id="whats-new-list" class="whats-new-list"></ul>
+      </div>
+      <div class="whats-new-footer">
+        <button id="whats-new-ack" class="btn btn-primary whats-new-ack-btn" type="button">Entendido</button>
+      </div>
     </div>
   </div>
 

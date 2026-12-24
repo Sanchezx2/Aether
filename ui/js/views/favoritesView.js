@@ -4,8 +4,10 @@ import {
   formatTime,
   getCurrentTrack,
   getTrackKey,
+  isClassicShelfTheme,
   state,
 } from "../state.js";
+import { mountVinylDrawer } from "../vinylDrawer.js";
 
 function escapeHtml(text) {
   return String(text || "")
@@ -70,6 +72,25 @@ export function renderFavoritesView(container, actions) {
     `;
     container.querySelector("#fav-go-explore")?.addEventListener("click", () => {
       actions.navigate("remote");
+    });
+    return;
+  }
+
+  if (isClassicShelfTheme()) {
+    container.innerHTML = `<div id="favorites-vinyl-drawer" class="vd-full-view"></div>`;
+    mountVinylDrawer(container.querySelector("#favorites-vinyl-drawer"), {
+      drawerId: "favorites",
+      topLabel: "FAVORITOS",
+      bottomLabel: "COLECCIÓN / FAVORITOS",
+      tracks: favorites,
+      currentTrackKey: currentKey,
+      actions,
+      animateSlideIn: true,
+      onPlay: (idx) => {
+        actions.playList(favorites, idx, "Favoritos");
+        actions.navigate("now-playing");
+      },
+      formatDuration: (track) => formatTime(track?.durationSec || 0),
     });
     return;
   }

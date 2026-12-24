@@ -1,0 +1,151 @@
+export const CHANGELOG_ENTRIES = {
+  "1.3.0": {
+    title: "Novedades de Aether 1.3.0",
+    subtitle: "Nuevo tema clásico en nogal y latón, mejoras físicas de interacción y actualizador blindado.",
+    highlights: [
+      {
+        label: "Tema físico classic-shelf",
+        text: "Nogal aceitado, latón envejecido, iluminación cálida y texturas orgánicas en toda la aplicación.",
+      },
+      {
+        label: "Cajón de Favoritos con desgaste",
+        text: "Lomos de vinilo con desgaste determinista/semialeatorio (cantos rasgados, esquinas peladas y cercos de café).",
+      },
+      {
+        label: "Letra y canción en papel envejecido",
+        text: "Panel lateral sobre hoja con bordes rotos, arrugas y manchas de café en tinta sepia.",
+      },
+      {
+        label: "Explorar en cubículos de madera",
+        text: "5 columnas con placas de latón compactas, portadas alineadas sin giros y rotación dinámica al entrar.",
+      },
+      {
+        label: "Inicio unificado y tocadiscos físico",
+        text: "Cabeceras con placas sobre listón, baldas continuas y medallones de latón; el vinilo ya no se reinicia al interactuar (solo reacciona al cambiar de pista o hacer seek).",
+      },
+      {
+        label: "Novedades por versión y actualizador blindado",
+        text: "Modal/hoja de novedades una sola vez por versión (adaptable al tema activo) y actualización verificada con updater.log.",
+      },
+    ],
+  },
+};
+
+const BLOCKED_UPDATE_STATUSES = new Set(["downloading", "installing", "error", "cancelled"]);
+
+export function normalizeVersion(raw) {
+  const cleaned = String(raw ?? "")
+    .trim()
+    .replace(/^[vV]/, "")
+    .split(/[-+]/)[0]
+    .trim();
+  if (!cleaned) return "";
+  const parts = cleaned.split(".").map((p) => p.replace(/\D/g, ""));
+  if (!parts[0]) return "";
+  const major = String(Number(parts[0] || 0));
+  const minor = String(Number(parts[1] || 0));
+  const patch = String(Number(parts[2] || 0));
+  return `${major}.${minor}.${patch}`;
+}
+
+export function getChangelogForVersion(version, fallbackNotes = "") {
+  const norm = normalizeVersion(version) || "1.3.0";
+  if (CHANGELOG_ENTRIES[norm]) {
+    return { version: norm, ...CHANGELOG_ENTRIES[norm] };
+  }
+  const lines = String(fallbackNotes || "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[-*•]\s*/, "").trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  const highlights = lines.length > 0
+    ? lines.map((text) => ({ label: "", text }))
+    : [{ label: "Actualización instalada", text: `Aether se ha actualizado correctamente a la versión ${norm}.` }];
+  return {
+    version: norm,
+    title: `Novedades de Aether ${norm}`,
+    subtitle: "Resumen de cambios incluidos en esta versión.",
+    highlights,
+  };
+}
+
+export function shouldShowWhatsNew({ currentVersion, lastSeenVersion, appUpdateStatus } = {}) {
+  const cur = normalizeVersion(currentVersion);
+  if (!cur) return false;
+  if (BLOCKED_UPDATE_STATUSES.has(String(appUpdateStatus || "").toLowerCase())) {
+    return false;
+  }
+  const seen = normalizeVersion(lastSeenVersion);
+  return cur !== seen;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+let activeDismissCallback = null;
+
+export function isWhatsNewOpen() {
+  const backdrop = document.getElementById("whats-new-backdrop");
+  return Boolean(backdrop && !backdrop.classList.contains("hidden"));
+}
+
+export function closeWhatsNewModal(invokeCallback = false) {
+  const backdrop = document.getElementById("whats-new-backdrop");
+  if (!backdrop) return;
+  const ver = backdrop.dataset.version || "";
+  backdrop.classList.add("hidden");
+  const cb = activeDismissCallback;
+  activeDismissCallback = null;
+  if (invokeCallback && typeof cb === "function" && ver) {
+    cb(ver);
+  }
+}
+
+export function openWhatsNewModal({ currentVersion, releaseNotes = "", onDismiss } = {}) {
+  const backdrop = document.getElementById("whats-new-backdrop");
+  if (!backdrop) return false;
+
+  const entry = getChangelogForVersion(currentVersion, releaseNotes);
+  backdrop.dataset.version = entry.version;
+  activeDismissCallback = typeof onDismiss === "function" ? onDismiss : null;
+
+  const badgeEl = document.getElementById("whats-new-badge");
+  const titleEl = document.getElementById("whats-new-title");
+  const subEl = document.getElementById("whats-new-subtitle");
+  const listEl = document.getElementById("whats-new-list");
+  const ackBtn = document.getElementById("whats-new-ack");
+  const closeBtn = document.getElementById("whats-new-close");
+
+  if (badgeEl) badgeEl.textContent = `Versión ${entry.version}`;
+  if (titleEl) titleEl.textContent = entry.title;
+  if (subEl) subEl.textContent = entry.subtitle;
+  if (listEl) {
+    listEl.innerHTML = entry.highlights
+      .map((item) => {
+        const labelHtml = item.label ? `<strong>${escapeHtml(item.label)}:</strong> ` : "";
+        return `<li class="whats-new-item">${labelHtml}<span>${escapeHtml(item.text)}</span></li>`;
+      })
+      .join("");
+  }
+
+  const handleExplicitClose = () => closeWhatsNewModal(true);
+  if (ackBtn) ackBtn.onclick = handleExplicitClose;
+  if (closeBtn) closeBtn.onclick = handleExplicitClose;
+
+  backdrop.classList.remove("hidden");
+  if (ackBtn) {
+    setTimeout(() => {
+      try {
+        ackBtn.focus({ preventScroll: true });
+      } catch {
+        ackBtn.focus();
+      }
+    }, 30);
+  }
+  return true;
+}

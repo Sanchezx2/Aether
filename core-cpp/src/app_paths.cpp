@@ -72,6 +72,7 @@ AppPaths AppPaths::resolve() {
     paths.favorites_file = paths.appdata_dir / L"favorites.json";
     paths.webview_user_data_dir = paths.localappdata_dir / L"WebView2";
     paths.logs_dir = paths.localappdata_dir / L"logs";
+    paths.venv_dir = paths.localappdata_dir / L"venv";
 
     paths.ui_dir = find_project_subdir(paths.exe_dir, L"ui");
     paths.engine_dir = find_project_subdir(paths.exe_dir, L"engine-python");

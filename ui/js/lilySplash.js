@@ -14,8 +14,10 @@ export function createLilySplash(initialTheme = "") {
   const offlineTitleEl = document.getElementById("lily-offline-title");
   const offlineDescEl = document.getElementById("lily-offline-desc");
   const retryBtn = document.getElementById("lily-retry-btn");
+  const offlineEnterBtn = document.getElementById("lily-offline-enter-btn");
   const closeBtn = document.getElementById("lily-boot-close");
   let retryCallback = null;
+  let enterOfflineCallback = null;
 
   if (!overlay || !canvas) {
     return {
@@ -31,6 +33,12 @@ export function createLilySplash(initialTheme = "") {
   retryBtn?.addEventListener("click", () => {
     if (typeof retryCallback === "function" && !retryBtn.disabled) {
       retryCallback();
+    }
+  });
+
+  offlineEnterBtn?.addEventListener("click", () => {
+    if (typeof enterOfflineCallback === "function" && !offlineEnterBtn.disabled) {
+      enterOfflineCallback();
     }
   });
 
@@ -78,6 +86,7 @@ export function createLilySplash(initialTheme = "") {
   };
 
   let activeTheme = initialTheme || document.documentElement.dataset.theme || "aether-violet";
+  let isClassicBoot = activeTheme === "classic-shelf";
   if (!LILY_THEME_PALETTES[activeTheme]) {
     activeTheme = "aether-violet";
   }
@@ -299,9 +308,62 @@ export function createLilySplash(initialTheme = "") {
     rafId = requestAnimationFrame(frame);
   }
 
-  resize();
-  window.addEventListener("resize", resize);
-  rafId = requestAnimationFrame(frame);
+  const bootCard = overlay.querySelector(".lily-boot-card");
+  let classicTurntableEl = null;
+
+  function ensureClassicTurntableBoot() {
+    if (!bootCard || classicTurntableEl) return classicTurntableEl;
+    const el = document.createElement("div");
+    el.className = "cs-boot-turntable";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = `
+      <img class="cs-boot-tt-base" src="/assets/classic-shelf/parts/turntable-base-real.png" alt="" draggable="false" />
+      <div class="cs-boot-vinyl-layer">
+        <div class="cs-boot-spin">
+          <img class="cs-boot-vinyl-img" src="/assets/classic-shelf/parts/vinyl-record-blank.png" alt="" draggable="false" />
+          <div class="cs-boot-label">
+            <img src="/assets/aether-icon.svg" alt="" draggable="false" />
+          </div>
+        </div>
+        <span class="cs-boot-spindle"></span>
+      </div>
+      <div class="cs-boot-tonearm-layer">
+        <img class="cs-boot-tonearm-img" src="/assets/classic-shelf/parts/turntable-arm-real.png" alt="" draggable="false" />
+      </div>
+    `;
+    const logo = bootCard.querySelector(".lily-boot-logo");
+    if (logo) {
+      bootCard.insertBefore(el, logo);
+    } else {
+      bootCard.prepend(el);
+    }
+    classicTurntableEl = el;
+    return el;
+  }
+
+  function applyBootMode() {
+    if (isClassicBoot) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      window.removeEventListener("resize", resize);
+      canvas.style.display = "none";
+      const tt = ensureClassicTurntableBoot();
+      if (tt) tt.classList.remove("hidden");
+    } else {
+      canvas.style.display = "";
+      classicTurntableEl?.classList.add("hidden");
+      resize();
+      window.removeEventListener("resize", resize);
+      window.addEventListener("resize", resize);
+      if (!rafId && !dismissed) {
+        rafId = requestAnimationFrame(frame);
+      }
+    }
+  }
+
+  applyBootMode();
 
   return {
     setStatus(text) {
@@ -310,15 +372,18 @@ export function createLilySplash(initialTheme = "") {
       }
     },
     setTheme(themeId) {
+      isClassicBoot = themeId === "classic-shelf";
       if (LILY_THEME_PALETTES[themeId]) {
         activeTheme = themeId;
       } else {
         activeTheme = "aether-violet";
       }
+      applyBootMode();
     },
-    showOfflineError({ title, message, onRetry } = {}) {
+    showOfflineError({ title, message, onRetry, onEnterOffline } = {}) {
       if (dismissed) return;
       retryCallback = typeof onRetry === "function" ? onRetry : null;
+      enterOfflineCallback = typeof onEnterOffline === "function" ? onEnterOffline : null;
       if (offlineTitleEl && title) offlineTitleEl.textContent = title;
       if (offlineDescEl && message) offlineDescEl.textContent = message;
       statusEl?.classList.add("hidden");
@@ -328,9 +393,16 @@ export function createLilySplash(initialTheme = "") {
         retryBtn.disabled = false;
         retryBtn.textContent = "Reintentar";
       }
+      if (offlineEnterBtn) {
+        offlineEnterBtn.disabled = false;
+        offlineEnterBtn.classList.toggle("hidden", !enterOfflineCallback);
+      }
     },
     setRetrying(text = "Comprobando conexión...") {
       if (dismissed) return;
+      if (statusEl && offlineBox?.classList.contains("hidden")) {
+        statusEl.textContent = text;
+      }
       if (retryBtn) {
         retryBtn.disabled = true;
         retryBtn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${text}</span>`;
@@ -339,6 +411,7 @@ export function createLilySplash(initialTheme = "") {
     clearOfflineError(statusText = "Conexión detectada. Cargando Aether...") {
       if (dismissed) return;
       retryCallback = null;
+      enterOfflineCallback = null;
       offlineBox?.classList.add("hidden");
       closeBtn?.classList.add("hidden");
       statusEl?.classList.remove("hidden");
@@ -348,6 +421,9 @@ export function createLilySplash(initialTheme = "") {
       if (retryBtn) {
         retryBtn.disabled = false;
         retryBtn.textContent = "Reintentar";
+      }
+      if (offlineEnterBtn) {
+        offlineEnterBtn.disabled = false;
       }
     },
     dismiss() {

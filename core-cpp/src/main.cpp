@@ -5,6 +5,7 @@
 #include <shellapi.h>
 
 #include "aether/app_paths.hpp"
+#include "aether/app_updater.hpp"
 #include "aether/config_store.hpp"
 #include "aether/engine_manager.hpp"
 #include "aether/ipc_router.hpp"
@@ -112,6 +113,7 @@ int run_self_test(const aether::AppPaths& paths,
                   aether::LibraryScanner& library,
                   aether::LocalMediaServer& media_server,
                   aether::EngineManager& engine,
+                  aether::AppUpdater& app_updater,
                   const std::string& session_token) {
     attach_parent_console_if_needed();
     std::cout << "[SELF-TEST] AppData: " << aether::path_to_utf8(paths.appdata_dir) << "\n";
@@ -337,6 +339,80 @@ int run_self_test(const aether::AppPaths& paths,
     }
     std::cout << "[SELF-TEST] PASS: favorites.json persistence roundtrip\n";
 
+    // Data export / import backup roundtrip (non-destructive)
+    const auto backup_tmp = std::filesystem::temp_directory_path() / L"aether_selftest_backup.json";
+    std::string exp_err;
+    aether::JsonObject dummy_ui;
+    dummy_ui["focusMinutes"] = 25;
+    if (!config_store.export_bundle_to_file(backup_tmp, aether::JsonValue(dummy_ui), exp_err)) {
+        std::cerr << "[SELF-TEST] FAIL: Data export failed: " << exp_err << "\n";
+        return 1;
+    }
+    auto imp_res = config_store.import_bundle_from_file(backup_tmp, true);
+    std::error_code rm_ec;
+    std::filesystem::remove(backup_tmp, rm_ec);
+    if (!imp_res.backup_path.empty()) {
+        std::filesystem::remove(aether::path_from_utf8(imp_res.backup_path), rm_ec);
+    }
+    if (!imp_res.ok || imp_res.backup_path.empty()) {
+        std::cerr << "[SELF-TEST] FAIL: Data import roundtrip failed: " << imp_res.error << "\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: Data export/import backup roundtrip\n";
+
+    // Semver comparison check (1.2.x -> 1.3.0 -> 1.4.0)
+    const bool semver_ok =
+        aether::AppUpdater::compare_versions("1.3.0", "1.2.0") > 0 &&
+        aether::AppUpdater::compare_versions("1.3.0", "1.2.9") > 0 &&
+        aether::AppUpdater::compare_versions("1.3.0", "1.3.0") == 0 &&
+        aether::AppUpdater::compare_versions("1.4.0", "1.3.0") > 0 &&
+        aether::AppUpdater::compare_versions("1.2.0", "1.3.0") < 0;
+    if (!semver_ok) {
+        std::cerr << "[SELF-TEST] FAIL: AppUpdater semver comparison checks failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: AppUpdater semver comparisons (1.2.x -> 1.3.0 -> 1.4.0)\n";
+
+    // lastSeenChangelogVersion persistence roundtrip (non-destructive)
+    const std::string orig_seen_ver = config_store.get_config().last_seen_changelog_version;
+    aether::JsonObject seen_patch;
+    seen_patch["lastSeenChangelogVersion"] = "1.3.0";
+    config_store.update_config(seen_patch);
+    aether::ConfigStore reloaded_seen(paths);
+    reloaded_seen.load();
+    const bool seen_ok = reloaded_seen.get_config().last_seen_changelog_version == "1.3.0";
+    aether::JsonObject restore_seen;
+    restore_seen["lastSeenChangelogVersion"] = orig_seen_ver;
+    config_store.update_config(restore_seen);
+    if (!seen_ok) {
+        std::cerr << "[SELF-TEST] FAIL: lastSeenChangelogVersion persistence roundtrip failed\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: lastSeenChangelogVersion persistence roundtrip\n";
+
+    // AppUpdater non-blocking terminal-state check (verifies no mutex deadlock & dev build detection)
+    app_updater.check_async(true);
+    std::string upd_status = "checking";
+    std::string upd_msg;
+    for (int i = 0; i < 60; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        auto st = app_updater.get_state();
+        if (const auto* s = st.get("status"); s && s->is_string()) {
+            upd_status = s->as_string();
+        }
+        if (const auto* m = st.get("message"); m && m->is_string()) {
+            upd_msg = m->as_string();
+        }
+        if (upd_status != "checking" && upd_status != "idle") {
+            break;
+        }
+    }
+    if (upd_status == "checking" || upd_status == "idle") {
+        std::cerr << "[SELF-TEST] FAIL: AppUpdater remained stuck in '" << upd_status << "'\n";
+        return 1;
+    }
+    std::cout << "[SELF-TEST] PASS: AppUpdater terminal state=" << upd_status << " msg=\"" << upd_msg << "\"\n";
+
     // HKCU\...\Run\Aether startup registry roundtrip (non-destructive)
     const bool orig_startup = aether::is_run_at_startup_enabled();
     const bool toggled_ok = aether::set_run_at_startup(!orig_startup);
@@ -383,10 +459,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const std::string session_token = aether::generate_random_hex(24);
 
     aether::EngineManager engine(paths, run_update, cfg.update_timeout_sec);
-    aether::IpcRouter router(paths, config_store, library, engine, session_token);
+    aether::AppUpdater app_updater(paths);
+    aether::IpcRouter router(paths, config_store, library, engine, app_updater, session_token);
 
     aether::LocalMediaServer media_server(
         paths.ui_dir,
+        paths.localappdata_dir / L"thumb-cache",
         library,
         engine,
         session_token,
@@ -405,12 +483,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     int exit_code = 0;
     if (opts.self_test) {
-        exit_code = run_self_test(paths, config_store, library, media_server, engine, session_token);
+        exit_code = run_self_test(paths, config_store, library, media_server, engine, app_updater, session_token);
     } else {
         aether::WebViewWindow window(paths, router, media_server.base_url() + "/", opts.dev_mode);
         window.set_mini_position(cfg.mini_position);
         router.set_pick_folder_callback([&window]() {
             return window.pick_folder_dialog();
+        });
+        router.set_save_backup_callback([&window](const std::string& def_name) {
+            return window.save_backup_dialog(def_name);
+        });
+        router.set_open_backup_callback([&window]() {
+            return window.open_backup_dialog();
         });
         router.set_window_callbacks({
             .minimize = [&window]() { window.minimize_window(); },
@@ -425,6 +509,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             .get_mini_position = [&window]() { return window.get_mini_position(); },
         });
         engine.set_event_emitter([&window](const std::string& ev, const aether::JsonValue& payload) {
+            window.post_event(ev, payload);
+        });
+        app_updater.set_event_emitter([&window](const std::string& ev, const aether::JsonValue& payload) {
             window.post_event(ev, payload);
         });
 
@@ -455,9 +542,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (bg_scan.joinable()) {
             bg_scan.join();
         }
+        app_updater.set_event_emitter(nullptr);
         engine.set_event_emitter(nullptr);
     }
 
+    app_updater.stop();
     engine.stop();
     media_server.stop();
 

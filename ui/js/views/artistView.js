@@ -1,4 +1,138 @@
-import { bindRemoteImages, buildThumbUrl, formatTrackDuration, getCurrentTrack, isArtistFollowed, isTrackFavorite, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, formatTrackDuration, getCurrentTrack, getTrackKey, isArtistFollowed, isClassicShelfTheme, isTrackFavorite, state } from "../state.js";
+
+const CS_SLEEVES_PER_ROW = 5;
+
+function getClassicPopCols(width) {
+  if (width >= 960) return 5;
+  if (width >= 680) return 3;
+  return 2;
+}
+
+function getClassicAlbumCols(width) {
+  if (width >= 960) return 6;
+  if (width >= 740) return 4;
+  if (width >= 520) return 3;
+  return 2;
+}
+
+function getClassicHostWidth(container) {
+  if (container?.clientWidth > 0) {
+    return Math.min(container.clientWidth - 56, 1240);
+  }
+  return Math.max(320, (typeof window !== "undefined" ? window.innerWidth : 1200) - 316);
+}
+
+function buildClassicPopularShelvesHtml(songs, cols, currentKey, coverCounts) {
+  const shelfRowsHtml = [];
+  for (let start = 0; start < songs.length; start += cols) {
+    const slice = songs.slice(start, start + cols);
+    const cards = slice
+      .map((track, offset) => {
+        const idx = start + offset;
+        const trackKey = getTrackKey(track);
+        const isPlaying = Boolean(currentKey && trackKey && currentKey === trackKey);
+        const liked = isTrackFavorite(track);
+        const thumbUrl = track.thumbnailUrl ? buildThumbUrl(track.thumbnailUrl) : "";
+        const title = track.title || "Sin título";
+        const dur = formatTrackDuration(track);
+        const variantTag = getSharedCoverVariantTag(track, coverCounts);
+
+        return `
+          <article class="track-sleeve${isPlaying ? " is-playing" : ""}" data-idx="${idx}" tabindex="0" role="button" aria-label="${escapeHtml(title)}">
+            <div class="track-sleeve-stage">
+              <img class="track-vinyl-peek" src="/assets/classic-shelf/parts/artist-v2-vinyl-disc.png" alt="" draggable="false" />
+              <div class="track-sleeve-cover remote-img-box ${thumbUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+                ${
+                  thumbUrl
+                    ? `<img data-remote-img="1" data-src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(title)}" draggable="false" />`
+                    : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
+                }
+                ${variantTag ? `<span class="track-variant-tag" aria-hidden="true">${escapeHtml(variantTag)}</span>` : ""}
+              </div>
+            </div>
+            <div class="track-v2-ledge">
+              <span class="track-v2-led${isPlaying ? " is-on" : ""}" aria-hidden="true"></span>
+              <span class="track-v2-title">${idx + 1}. ${escapeHtml(title)}</span>
+              <span class="track-v2-dur">${escapeHtml(dur)}</span>
+              <button
+                class="track-v2-icon-btn btn-track-fav${liked ? " is-liked" : ""}"
+                type="button"
+                data-idx="${idx}"
+                aria-label="${liked ? "Quitar de Favoritos" : "Guardar en Favoritos"}"
+                aria-pressed="${liked ? "true" : "false"}"
+              >${liked ? "&#9829;" : "&#9825;"}</button>
+              <button
+                class="track-v2-icon-btn btn-track-add"
+                type="button"
+                data-idx="${idx}"
+                aria-label="Añadir a la cola"
+              >+</button>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    shelfRowsHtml.push(`
+      <div class="artist-v2-pop-row" style="--pop-cols: ${cols};">
+        <div class="artist-v2-pop-plank" aria-hidden="true"></div>
+        <div class="artist-v2-pop-grid">${cards}</div>
+        <div class="artist-v2-rail-front" aria-hidden="true">
+          <span class="artist-v2-rail-post is-left"></span>
+          <span class="artist-v2-rail-post is-inner-a"></span>
+          <span class="artist-v2-rail-post is-inner-b"></span>
+          <span class="artist-v2-rail-post is-right"></span>
+        </div>
+      </div>
+    `);
+  }
+  return shelfRowsHtml.join("");
+}
+
+function buildClassicAlbumShelvesHtml(albums, cols) {
+  const rowsHtml = [];
+  for (let start = 0; start < albums.length; start += cols) {
+    const slice = albums.slice(start, start + cols);
+    const items = slice
+      .map((alb, offset) => {
+        const idx = start + offset;
+        const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
+        const metaSub = [alb.year, alb.type].filter(Boolean).join(" · ");
+        const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
+
+        return `
+          <button class="artist-v2-album${isAlbLoading ? " is-loading" : ""}" type="button" data-alb-idx="${idx}">
+            <span class="artist-v2-album-niche">
+              <span class="artist-v2-album-stage">
+                <span class="artist-v2-album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
+                  ${
+                    thumb
+                      ? `<img data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" draggable="false" />`
+                      : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
+                  }
+                </span>
+              </span>
+            </span>
+            <span class="artist-v2-album-plaque-wrap">
+              <span class="artist-v2-album-plaque">
+                <span class="artist-v2-album-title">${escapeHtml(alb.title)}</span>
+                ${metaSub ? `<span class="artist-v2-album-year">${escapeHtml(metaSub)}</span>` : ""}
+              </span>
+            </span>
+          </button>
+        `;
+      })
+      .join("");
+
+    rowsHtml.push(`
+      <div class="artist-v2-alb-shelf" style="--alb-cols: ${cols};">
+        <div class="artist-v2-alb-plank" aria-hidden="true"></div>
+        <div class="artist-v2-alb-grid">${items}</div>
+      </div>
+    `);
+  }
+  return rowsHtml.join("");
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -6,6 +140,210 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+let bioDrawerCloseTimer = null;
+let bioDrawerKeyHandler = null;
+let activeMoreMenuCleanup = null;
+let activeAlbumResizeObserver = null;
+let activeMorePortal = null;
+let activeMorePortalCleanup = null;
+
+function closeClassicMorePortal() {
+  if (activeMorePortalCleanup) {
+    activeMorePortalCleanup();
+    activeMorePortalCleanup = null;
+  }
+  if (activeMorePortal) {
+    activeMorePortal.remove();
+    activeMorePortal = null;
+  }
+  const btn = document.getElementById("artist-more-btn");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function openClassicMorePortal(moreBtn, artist, songs, actions) {
+  const wasOpen = Boolean(activeMorePortal);
+  closeClassicMorePortal();
+  if (wasOpen) return;
+
+  const portal = document.createElement("div");
+  portal.id = "artist-v2-more-portal";
+  portal.className = "artist-v2-more-portal";
+  portal.setAttribute("role", "menu");
+  portal.innerHTML = `
+    <button class="artist-v2-portal-item" type="button" data-artist-action="shuffle" role="menuitem" ${songs.length === 0 ? "disabled" : ""}>• Reproducir aleatorio</button>
+    <button class="artist-v2-portal-item" type="button" data-artist-action="enqueue-top" role="menuitem" ${songs.length === 0 ? "disabled" : ""}>• Añadir a la cola</button>
+    <button class="artist-v2-portal-item" type="button" data-artist-action="share" role="menuitem">• Compartir perfil</button>
+    <button class="artist-v2-portal-item" type="button" data-artist-action="refresh" role="menuitem">• Actualizar perfil</button>
+  `;
+
+  document.body.appendChild(portal);
+  activeMorePortal = portal;
+  moreBtn.setAttribute("aria-expanded", "true");
+
+  const positionPortal = () => {
+    const rect = moreBtn.getBoundingClientRect();
+    const menuRect = portal.getBoundingClientRect();
+    const top = Math.min(window.innerHeight - menuRect.height - 12, Math.max(12, rect.bottom + 6));
+    const left = Math.min(window.innerWidth - menuRect.width - 12, Math.max(12, rect.left - 2));
+    portal.style.top = `${Math.round(top)}px`;
+    portal.style.left = `${Math.round(left)}px`;
+  };
+  positionPortal();
+
+  portal.querySelectorAll("[data-artist-action]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const action = btn.dataset.artistAction;
+      closeClassicMorePortal();
+      if (action === "shuffle" && songs.length > 0) {
+        actions.promotePlayedArtist(artist);
+        const shuffled = [...songs].sort(() => Math.random() - 0.5);
+        actions.playList(shuffled, 0, `${artist.name} · Aleatorio`);
+      } else if (action === "enqueue-top" && songs.length > 0) {
+        songs.slice(0, 10).forEach((track) => actions.enqueue(track));
+      } else if (action === "share") {
+        const shareUrl = artist.browseId
+          ? `https://music.youtube.com/channel/${artist.browseId}`
+          : String(artist.name || "");
+        try {
+          navigator.clipboard?.writeText(shareUrl)?.catch?.(() => {});
+        } catch {
+          // Clipboard unavailable
+        }
+        moreBtn.classList.add("is-copied");
+        setTimeout(() => moreBtn.classList.remove("is-copied"), 1100);
+      } else if (action === "refresh") {
+        actions.openArtistProfile(
+          { name: artist.name, browseId: artist.browseId || "", thumbnailUrl: artist.thumbnailUrl || "" },
+          true,
+          false
+        );
+      }
+    });
+  });
+
+  const onDocClick = (ev) => {
+    if (!portal.contains(ev.target) && !moreBtn.contains(ev.target)) {
+      closeClassicMorePortal();
+    }
+  };
+  const onDocKey = (ev) => {
+    if (ev.key === "Escape") {
+      closeClassicMorePortal();
+    }
+  };
+  const onReflowClose = () => {
+    closeClassicMorePortal();
+  };
+  const viewContainer = document.getElementById("view-container");
+
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onDocKey);
+  window.addEventListener("resize", onReflowClose);
+  viewContainer?.addEventListener("scroll", onReflowClose, { passive: true });
+
+  activeMorePortalCleanup = () => {
+    document.removeEventListener("click", onDocClick);
+    document.removeEventListener("keydown", onDocKey);
+    window.removeEventListener("resize", onReflowClose);
+    viewContainer?.removeEventListener("scroll", onReflowClose);
+  };
+}
+
+function cleanupMoreMenuListeners() {
+  closeClassicMorePortal();
+  if (activeMoreMenuCleanup) {
+    activeMoreMenuCleanup();
+    activeMoreMenuCleanup = null;
+  }
+  if (activeAlbumResizeObserver) {
+    activeAlbumResizeObserver.disconnect();
+    activeAlbumResizeObserver = null;
+  }
+}
+
+export function closeArtistBioDrawer() {
+  cleanupMoreMenuListeners();
+  const backdrop = document.getElementById("artist-bio-drawer-backdrop");
+  if (!backdrop) return;
+  if (bioDrawerKeyHandler) {
+    document.removeEventListener("keydown", bioDrawerKeyHandler);
+    bioDrawerKeyHandler = null;
+  }
+  backdrop.classList.remove("is-open");
+  clearTimeout(bioDrawerCloseTimer);
+  bioDrawerCloseTimer = setTimeout(() => {
+    backdrop.remove();
+  }, 240);
+}
+
+function openArtistBioDrawer(artist, avatarUrl, statsLabel) {
+  closeArtistBioDrawer();
+  clearTimeout(bioDrawerCloseTimer);
+  bioDrawerCloseTimer = null;
+
+  const paragraphs = String(artist.description || "")
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join("");
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "artist-bio-drawer-backdrop";
+  backdrop.className = "artist-bio-drawer-backdrop";
+  backdrop.setAttribute("role", "dialog");
+  backdrop.setAttribute("aria-modal", "true");
+  backdrop.setAttribute("aria-label", `Biografía de ${artist.name}`);
+  backdrop.innerHTML = `
+    <aside class="artist-bio-drawer">
+      <div class="artist-bio-drawer-head">
+        <div class="artist-bio-drawer-identity">
+          <div class="artist-bio-drawer-thumb">
+            ${
+              avatarUrl
+                ? `<img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(artist.name)}" />`
+                : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
+            }
+          </div>
+          <div class="artist-bio-drawer-titles">
+            <span class="artist-hero-badge-label">BIOGRAFÍA</span>
+            <h2>${escapeHtml(artist.name)}</h2>
+            ${statsLabel ? `<p>${escapeHtml(statsLabel)}</p>` : ""}
+          </div>
+        </div>
+        <button id="artist-bio-drawer-close" class="artist-bio-drawer-close" type="button" aria-label="Cerrar biografía">&times;</button>
+      </div>
+      <div class="artist-bio-drawer-body">
+        ${paragraphs || `<p>${escapeHtml(artist.description || "")}</p>`}
+      </div>
+    </aside>
+  `;
+
+  document.body.appendChild(backdrop);
+
+  const closeBtn = backdrop.querySelector("#artist-bio-drawer-close");
+  closeBtn?.addEventListener("click", closeArtistBioDrawer);
+  backdrop.addEventListener("click", (ev) => {
+    if (ev.target === backdrop) {
+      closeArtistBioDrawer();
+    }
+  });
+
+  bioDrawerKeyHandler = (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeArtistBioDrawer();
+    }
+  };
+  document.addEventListener("keydown", bioDrawerKeyHandler);
+
+  requestAnimationFrame(() => {
+    backdrop.classList.add("is-open");
+    closeBtn?.focus({ preventScroll: true });
+  });
 }
 
 function renderDownloadButton(track) {
@@ -33,14 +371,538 @@ function renderDownloadButton(track) {
   return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Descargar</button>`;
 }
 
+function renderArtistTrackSkeletonRows(count = 6) {
+  return Array.from({ length: count }, (_, idx) => `
+    <tr class="track-row skel-track-row">
+      <td><span class="skel-bar is-skeleton" style="width:16px;height:11px;"></span></td>
+      <td>
+        <div class="remote-track-cell">
+          <div class="skel-thumb is-skeleton"></div>
+          <div class="track-primary" style="gap:6px;flex:1;">
+            <span class="skel-bar is-skeleton" style="width:${54 + ((idx * 17) % 34)}%;height:12px;"></span>
+            <span class="skel-bar is-skeleton" style="width:${30 + ((idx * 13) % 24)}%;height:10px;"></span>
+          </div>
+        </div>
+      </td>
+      <td><span class="skel-bar is-skeleton" style="width:${58 + ((idx * 11) % 30)}%;height:11px;"></span></td>
+      <td><span class="skel-bar is-skeleton" style="width:36px;height:11px;"></span></td>
+      <td><div class="row-actions"><span class="skel-pill sm is-skeleton"></span></div></td>
+    </tr>
+  `).join("");
+}
+
+function renderArtistAlbumSkeletons(count = 5) {
+  return Array.from({ length: count }, (_, idx) => `
+    <div class="skel-album-card">
+      <div class="skel-album-cover is-skeleton"></div>
+      <span class="skel-bar is-skeleton" style="width:${64 + ((idx * 19) % 28)}%;height:12px;"></span>
+      <span class="skel-bar is-skeleton" style="width:42%;height:10px;"></span>
+    </div>
+  `).join("");
+}
+
+function getSharedCoverVariantTag(track, coverCounts) {
+  const thumb = String(track?.thumbnailUrl || "").trim();
+  if (!thumb || (coverCounts.get(thumb) || 0) <= 1) return "";
+  const title = String(track?.title || "");
+  if (/\bremix\b/i.test(title)) return "REMIX";
+  if (/\b(feat\.?|ft\.?)\b/i.test(title)) return "FEAT.";
+  return "";
+}
+
+function renderClassicArtistSkeleton(preview, isSlow, cols = 6) {
+  const hasPreviewName = Boolean(preview?.name);
+  const previewAvatarUrl = preview?.thumbnailUrl ? buildThumbUrl(preview.thumbnailUrl) : "";
+  const popCols = Math.min(CS_SLEEVES_PER_ROW, Math.max(2, cols === 6 ? 5 : cols === 4 ? 3 : cols));
+
+  const sleeveSkels = Array.from({ length: popCols }, (_, idx) => `
+    <div class="track-sleeve is-skel" aria-hidden="true">
+      <div class="track-sleeve-stage">
+        <div class="track-sleeve-cover is-skeleton"></div>
+      </div>
+      <div class="track-v2-ledge">
+        <span class="skel-bar is-skeleton" style="width:${64 + ((idx * 11) % 24)}%;height:9px;"></span>
+      </div>
+    </div>
+  `).join("");
+
+  const albumSkels = Array.from({ length: cols }, () => `
+    <div class="artist-v2-album is-skel" aria-hidden="true">
+      <div class="artist-v2-album-niche">
+        <div class="artist-v2-album-stage">
+          <div class="artist-v2-album-cover is-skeleton"></div>
+        </div>
+      </div>
+      <div class="artist-v2-album-plaque-wrap">
+        <div class="artist-v2-album-plaque">
+          <span class="skel-bar is-skeleton" style="width:72%;height:8px;margin:0 auto;"></span>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  return `
+    <div class="artist-shelf-container skeleton-section-wrap">
+      <div class="artist-v2-cabinet-light" aria-hidden="true"></div>
+      <div class="aether-slow-badge artist-slow-badge ${isSlow ? "is-visible" : ""}" aria-hidden="true">
+        <img src="/assets/aether-icon.svg" alt="" />
+      </div>
+
+      <header class="artist-v2-header">
+        <div class="artist-v2-lamp-glow" aria-hidden="true"></div>
+        <img class="artist-v2-lamp" src="/assets/classic-shelf/parts/artist-ref-lamp.png" alt="" aria-hidden="true" draggable="false" />
+        <div class="artist-v2-portrait-frame">
+          <span class="artist-v2-portrait-bar is-top" aria-hidden="true"></span>
+          <div class="artist-v2-portrait remote-img-box is-skeleton">
+            ${
+              previewAvatarUrl
+                ? `<img data-remote-img="1" data-src="${escapeHtml(previewAvatarUrl)}" alt="${escapeHtml(preview?.name || "")}" draggable="false" />`
+                : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
+            }
+          </div>
+          <span class="artist-v2-portrait-bar is-bottom" aria-hidden="true"></span>
+        </div>
+
+        <div class="artist-v2-meta">
+          ${
+            hasPreviewName
+              ? `<h1 class="artist-v2-name">${escapeHtml(preview.name)}</h1>`
+              : `<span class="skel-bar is-skeleton" style="width:240px;height:36px;"></span>`
+          }
+          <div class="artist-v2-controls">
+            <span class="skel-pill is-skeleton" style="width:136px;height:34px;border-radius:999px;"></span>
+            <span class="skel-pill is-skeleton" style="width:124px;height:34px;border-radius:999px;"></span>
+            <span class="skel-pill is-skeleton" style="width:34px;height:34px;border-radius:50%;"></span>
+          </div>
+          <span class="skel-bar is-skeleton" style="width:186px;height:18px;border-radius:3px;"></span>
+          <span class="skel-bar is-skeleton" style="width:82%;height:11px;"></span>
+          <span class="skel-bar is-skeleton" style="width:62%;height:11px;"></span>
+        </div>
+      </header>
+
+      <section class="artist-v2-popular" aria-label="Canciones populares">
+        <div class="artist-v2-section-beam">
+          <h2 class="artist-v2-beam-plaque">
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+            <span>CANCIONES POPULARES</span>
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+          </h2>
+        </div>
+        <div class="artist-v2-popular-case">
+          <div class="artist-v2-pop-row" style="--pop-cols: ${popCols};">
+            <div class="artist-v2-pop-plank" aria-hidden="true"></div>
+            <div class="artist-v2-pop-grid">${sleeveSkels}</div>
+            <div class="artist-v2-rail-front" aria-hidden="true">
+              <span class="artist-v2-rail-post is-left"></span>
+              <span class="artist-v2-rail-post is-inner-a"></span>
+              <span class="artist-v2-rail-post is-inner-b"></span>
+              <span class="artist-v2-rail-post is-right"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="artist-v2-albums" aria-label="Álbumes y lanzamientos">
+        <div class="artist-v2-section-beam">
+          <h2 class="artist-v2-beam-plaque">
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+            <span>ÁLBUMES Y LANZAMIENTOS</span>
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+          </h2>
+        </div>
+        <div class="artist-v2-albums-case">
+          <div class="artist-v2-alb-shelf" style="--alb-cols: ${cols};">
+            <div class="artist-v2-alb-plank" aria-hidden="true"></div>
+            <div class="artist-v2-alb-grid">${albumSkels}</div>
+          </div>
+        </div>
+        <div class="artist-v2-albums-base" aria-hidden="true"></div>
+      </section>
+    </div>
+  `;
+}
+
+function wireArtistHeaderInteractions(container, artist, songs, avatarUrl, statsLabel, actions) {
+  const bioExcerpt = container.querySelector("#artist-bio-excerpt");
+  const bioOpenBtn = container.querySelector("#artist-bio-open");
+  if (bioExcerpt && bioOpenBtn) {
+    const syncBioOverflow = () => {
+      const overflows = bioExcerpt.scrollHeight > bioExcerpt.clientHeight + 2;
+      bioOpenBtn.classList.toggle("hidden", !overflows);
+    };
+    syncBioOverflow();
+    requestAnimationFrame(syncBioOverflow);
+    bioOpenBtn.addEventListener("click", () => {
+      openArtistBioDrawer(artist, avatarUrl, statsLabel);
+    });
+  }
+
+  container.querySelector("#artist-play-all")?.addEventListener("click", () => {
+    if (songs.length > 0) {
+      actions.promotePlayedArtist(artist);
+      actions.playList(songs, 0, artist.name);
+    }
+  });
+
+  container.querySelector("#artist-follow-btn")?.addEventListener("click", () => {
+    actions.toggleFollowArtist({
+      name: artist.name,
+      browseId: artist.browseId || "",
+      thumbnailUrl: artist.thumbnailUrl || "",
+    });
+  });
+
+  const moreBtn = container.querySelector("#artist-more-btn");
+  const moreMenu = container.querySelector("#artist-more-menu");
+  if (moreBtn && moreMenu) {
+    const closeMenu = () => {
+      moreMenu.classList.add("hidden");
+      moreBtn.setAttribute("aria-expanded", "false");
+    };
+    const onDocClick = (ev) => {
+      if (!ev.target.closest(".artist-more-wrap")) {
+        closeMenu();
+      }
+    };
+    const onDocKey = (ev) => {
+      if (ev.key === "Escape") {
+        closeMenu();
+      }
+    };
+
+    moreBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const willOpen = moreMenu.classList.contains("hidden");
+      moreMenu.classList.toggle("hidden", !willOpen);
+      moreBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+
+    moreMenu.querySelectorAll("[data-artist-action]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const action = btn.dataset.artistAction;
+        closeMenu();
+        if (action === "shuffle" && songs.length > 0) {
+          actions.promotePlayedArtist(artist);
+          const shuffled = [...songs].sort(() => Math.random() - 0.5);
+          actions.playList(shuffled, 0, `${artist.name} · Aleatorio`);
+        } else if (action === "enqueue-top" && songs.length > 0) {
+          songs.slice(0, 10).forEach((track) => actions.enqueue(track));
+        } else if (action === "bio" && artist.description) {
+          openArtistBioDrawer(artist, avatarUrl, statsLabel);
+        } else if (action === "share") {
+          const shareUrl = artist.browseId
+            ? `https://music.youtube.com/channel/${artist.browseId}`
+            : String(artist.name || "");
+          try {
+            navigator.clipboard?.writeText(shareUrl)?.catch?.(() => {});
+          } catch {
+            // Clipboard unavailable
+          }
+          moreBtn.classList.add("is-copied");
+          setTimeout(() => moreBtn.classList.remove("is-copied"), 1100);
+        } else if (action === "refresh") {
+          actions.openArtistProfile(
+            { name: artist.name, browseId: artist.browseId || "", thumbnailUrl: artist.thumbnailUrl || "" },
+            true,
+            false
+          );
+        }
+      });
+    });
+
+    document.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onDocKey);
+    activeMoreMenuCleanup = () => {
+      document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onDocKey);
+    };
+  }
+}
+
+function renderClassicArtistCollector(container, ctx) {
+  const { artist, songs, albums, current, avatarUrl, followed, statsLabel, animateArrival, actions } = ctx;
+  const currentKey = getTrackKey(current);
+
+  const statsParts = [];
+  if (artist.subscribers) statsParts.push(`${artist.subscribers} suscriptores`);
+  if (artist.monthlyListeners) statsParts.push(`${artist.monthlyListeners} oyentes`);
+  const statsText = statsParts.join(" • ") || statsLabel;
+
+  // Count shared covers so Remix / feat. variants can show a tiny discreet badge
+  const coverCounts = new Map();
+  for (const s of songs) {
+    const key = String(s?.thumbnailUrl || "").trim();
+    if (key) coverCounts.set(key, (coverCounts.get(key) || 0) + 1);
+  }
+
+  const bioHtml = artist.description
+    ? `<p id="artist-v2-bio" class="artist-v2-bio ${animateArrival ? "content-crossfade" : ""}" tabindex="0">${escapeHtml(artist.description)}</p>`
+    : "";
+
+  const heroHtml = `
+    <header class="artist-v2-header">
+      <div class="artist-v2-lamp-glow" aria-hidden="true"></div>
+      <img class="artist-v2-lamp" src="/assets/classic-shelf/parts/artist-ref-lamp.png" alt="" aria-hidden="true" draggable="false" />
+      <div class="artist-v2-portrait-frame">
+        <span class="artist-v2-portrait-bar is-top" aria-hidden="true"></span>
+        <div class="artist-v2-portrait remote-img-box ${avatarUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+          ${
+            avatarUrl
+              ? `<img data-remote-img="1" data-src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(artist.name)}" draggable="false" />`
+              : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
+          }
+        </div>
+        <span class="artist-v2-portrait-bar is-bottom" aria-hidden="true"></span>
+      </div>
+
+      <div class="artist-v2-meta">
+        <h1 class="artist-v2-name">${escapeHtml(artist.name)}</h1>
+        <div class="artist-v2-controls ${animateArrival ? "content-crossfade" : ""}">
+          <button id="artist-play-all" class="artist-v2-brass-btn is-primary" type="button" ${songs.length === 0 ? "disabled" : ""}>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+            <span>REPRODUCIR</span>
+          </button>
+          <button id="artist-follow-btn" class="artist-v2-brass-btn is-follow${followed ? " following" : ""}" type="button" aria-pressed="${followed ? "true" : "false"}">
+            <span>${followed ? "SIGUIENDO &#10003;" : "SEGUIR"}</span>
+          </button>
+          <div class="artist-more-wrap">
+            <button id="artist-more-btn" class="artist-v2-more-btn" type="button" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <circle cx="5.5" cy="12" r="1.9" />
+                <circle cx="12" cy="12" r="1.9" />
+                <circle cx="18.5" cy="12" r="1.9" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        ${statsText ? `<p class="artist-v2-stats ${animateArrival ? "content-crossfade" : ""}">${escapeHtml(statsText)}</p>` : ""}
+        ${bioHtml}
+      </div>
+    </header>
+  `;
+
+  // Scalable Popular Tracks shelves (ALL songs rendered dynamically, zero 10-track cap)
+  const initialHostWidth = getClassicHostWidth(container);
+  const initialPopCols = getClassicPopCols(initialHostWidth);
+  let popularHtml = "";
+  if (songs.length > 0) {
+    popularHtml = `
+      <section class="artist-v2-popular ${animateArrival ? "content-crossfade" : ""}" aria-label="Canciones populares">
+        <div class="artist-v2-section-beam">
+          <h2 class="artist-v2-beam-plaque">
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+            <span>CANCIONES POPULARES</span>
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+          </h2>
+        </div>
+        <div class="artist-v2-popular-case">${buildClassicPopularShelvesHtml(songs, initialPopCols, currentKey, coverCounts)}</div>
+      </section>
+    `;
+  }
+
+  // Scalable Modular Albums Bookcase (6 vertical ebony-divided niches on desktop)
+  const initialCols = getClassicAlbumCols(initialHostWidth);
+  let albumsHtml = "";
+  if (albums.length > 0) {
+    albumsHtml = `
+      <section class="artist-v2-albums ${animateArrival ? "content-crossfade" : ""}" aria-label="Álbumes y lanzamientos">
+        <div class="artist-v2-section-beam">
+          <h2 class="artist-v2-beam-plaque">
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+            <span>ÁLBUMES Y LANZAMIENTOS</span>
+            <span class="artist-v2-beam-star" aria-hidden="true">★</span>
+          </h2>
+        </div>
+        <div class="artist-v2-albums-case">${buildClassicAlbumShelvesHtml(albums, initialCols)}</div>
+        <div class="artist-v2-albums-base" aria-hidden="true"></div>
+      </section>
+    `;
+  }
+
+  container.innerHTML = `<div class="artist-shelf-container"><div class="artist-v2-cabinet-light" aria-hidden="true"></div>${heroHtml}${popularHtml}${albumsHtml}</div>`;
+  bindRemoteImages(container);
+
+  wireArtistHeaderInteractions(container, artist, songs, avatarUrl, statsLabel, actions);
+
+  const moreBtn = container.querySelector("#artist-more-btn");
+  if (moreBtn) {
+    moreBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openClassicMorePortal(moreBtn, artist, songs, actions);
+    });
+  }
+
+  // Clicking integrated bio opens the full un-truncated bio drawer without any floating button
+  const bioEl = container.querySelector("#artist-v2-bio");
+  if (bioEl) {
+    const openBio = () => openArtistBioDrawer(artist, avatarUrl, statsLabel);
+    bioEl.addEventListener("click", openBio);
+    bioEl.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        openBio();
+      }
+    });
+  }
+
+  // Delegated popular track sleeve interactions (survives responsive reflow)
+  const popularCase = container.querySelector(".artist-v2-popular-case");
+  if (popularCase && songs.length > 0) {
+    const playTrackAt = (idx) => {
+      if (!songs[idx]) return;
+      actions.promotePlayedArtist(artist);
+      actions.playList(songs, idx, artist.name);
+      actions.navigate("now-playing");
+    };
+
+    popularCase.addEventListener("click", (ev) => {
+      const favBtn = ev.target.closest(".btn-track-fav");
+      if (favBtn) {
+        ev.stopPropagation();
+        const track = songs[Number(favBtn.dataset.idx)];
+        if (!track) return;
+        actions.toggleFavorite(track);
+        const liked = isTrackFavorite(track);
+        favBtn.classList.toggle("is-liked", liked);
+        favBtn.setAttribute("aria-pressed", liked ? "true" : "false");
+        favBtn.setAttribute("aria-label", liked ? "Quitar de Favoritos" : "Guardar en Favoritos");
+        favBtn.innerHTML = liked ? "&#9829;" : "&#9825;";
+        return;
+      }
+
+      const addBtn = ev.target.closest(".btn-track-add");
+      if (addBtn) {
+        ev.stopPropagation();
+        const track = songs[Number(addBtn.dataset.idx)];
+        if (track) actions.enqueue(track);
+        return;
+      }
+
+      const card = ev.target.closest(".track-sleeve");
+      if (card) {
+        playTrackAt(Number(card.dataset.idx));
+      }
+    });
+
+    popularCase.addEventListener("keydown", (ev) => {
+      const card = ev.target.closest(".track-sleeve");
+      if (!card || ev.target !== card) return;
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        playTrackAt(Number(card.dataset.idx));
+      }
+    });
+  }
+
+  // Delegated lower shelf album clicks + unified responsive row reflow
+  const albumsCase = container.querySelector(".artist-v2-albums-case");
+  if (albumsCase && albums.length > 0) {
+    albumsCase.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".artist-v2-album");
+      if (!btn) return;
+      const alb = albums[Number(btn.dataset.albIdx)];
+      if (alb) actions.playAlbum(alb, artist);
+    });
+  }
+
+  const shelfRoot = container.querySelector(".artist-shelf-container");
+  if (shelfRoot && typeof ResizeObserver !== "undefined" && (popularCase || albumsCase)) {
+    let currentPopCols = initialPopCols;
+    let currentAlbCols = initialCols;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width || shelfRoot.clientWidth;
+      if (popularCase && songs.length > 0) {
+        const nextPopCols = getClassicPopCols(w);
+        if (nextPopCols !== currentPopCols) {
+          currentPopCols = nextPopCols;
+          popularCase.innerHTML = buildClassicPopularShelvesHtml(songs, nextPopCols, currentKey, coverCounts);
+          bindRemoteImages(popularCase);
+        }
+      }
+      if (albumsCase && albums.length > 0) {
+        const nextAlbCols = getClassicAlbumCols(w);
+        if (nextAlbCols !== currentAlbCols) {
+          currentAlbCols = nextAlbCols;
+          albumsCase.innerHTML = buildClassicAlbumShelvesHtml(albums, nextAlbCols);
+          bindRemoteImages(albumsCase);
+        }
+      }
+    });
+    ro.observe(shelfRoot);
+    activeAlbumResizeObserver = ro;
+  }
+}
+
 export function renderArtistView(container, actions) {
+  cleanupMoreMenuListeners();
+
   if (state.artistProfileLoading && !state.activeArtistProfile) {
+    const preview = state.artistProfilePreview;
+    if (isClassicShelfTheme()) {
+      container.innerHTML = renderClassicArtistSkeleton(preview, state.artistProfileSlow, getClassicAlbumCols(getClassicHostWidth(container)));
+      bindRemoteImages(container);
+      return;
+    }
+    const hasPreviewName = Boolean(preview?.name);
+    const previewAvatarUrl = preview?.thumbnailUrl ? buildThumbUrl(preview.thumbnailUrl) : "";
+
     container.innerHTML = `
-      <div class="empty-state">
-        <h2>Cargando perfil de artista...</h2>
-        <p>Obteniendo canciones populares y discografía.</p>
+      <div class="artist-view skeleton-section-wrap">
+        <div class="aether-slow-badge artist-slow-badge ${state.artistProfileSlow ? "is-visible" : ""}" aria-hidden="true">
+          <img src="/assets/aether-icon.svg" alt="" />
+        </div>
+        <header class="artist-header">
+          <div class="artist-hero-avatar-box remote-img-box is-skeleton">
+            ${
+              previewAvatarUrl
+                ? `<img data-remote-img="1" data-src="${escapeHtml(previewAvatarUrl)}" alt="${escapeHtml(preview?.name || "")}" />`
+                : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
+            }
+          </div>
+          <div class="artist-hero-meta">
+            ${
+              hasPreviewName
+                ? `
+                  <div class="artist-hero-badge">
+                    <span class="artist-hero-badge-label">ARTISTA</span>
+                  </div>
+                  <h1 class="artist-hero-title">${escapeHtml(preview.name)}</h1>
+                `
+                : `
+                  <span class="skel-bar skel-tag is-skeleton"></span>
+                  <span class="skel-bar skel-title is-skeleton" style="height:30px;width:236px;"></span>
+                `
+            }
+            <div class="artist-hero-controls-row">
+              <span class="skel-pill is-skeleton" style="width:120px;height:36px;"></span>
+              <span class="skel-pill is-skeleton" style="width:104px;height:36px;"></span>
+              <span class="skel-pill is-skeleton" style="width:36px;height:36px;border-radius:50%;"></span>
+              <span class="skel-bar skel-meta is-skeleton" style="width:144px;"></span>
+            </div>
+            <div class="artist-bio-inline">
+              <span class="skel-bar is-skeleton" style="width:88%;height:11px;"></span>
+              <span class="skel-bar is-skeleton" style="width:66%;height:11px;margin-top:7px;"></span>
+            </div>
+          </div>
+        </header>
+
+        <section class="artist-popular-tracks">
+          <span class="skel-bar skel-label is-skeleton" style="width:168px;margin-bottom:6px;"></span>
+          <table class="track-table">
+            <tbody>${renderArtistTrackSkeletonRows(6)}</tbody>
+          </table>
+        </section>
+
+        <section class="artist-albums-section">
+          <span class="skel-bar skel-label is-skeleton" style="width:196px;margin-bottom:6px;"></span>
+          <div class="albums-grid">${renderArtistAlbumSkeletons(5)}</div>
+        </section>
       </div>
     `;
+    bindRemoteImages(container);
     return;
   }
 
@@ -53,7 +915,7 @@ export function renderArtistView(container, actions) {
     `;
     container.querySelector("#artist-retry-btn")?.addEventListener("click", () => {
       if (state.artistProfileKey) {
-        actions.openArtistProfile({ name: state.artistProfileKey }, true);
+        actions.openArtistProfile(state.artistProfilePreview || { name: state.artistProfileKey }, true);
       }
     });
     return;
@@ -76,35 +938,97 @@ export function renderArtistView(container, actions) {
   const current = getCurrentTrack();
   const avatarUrl = artist.thumbnailUrl ? buildThumbUrl(artist.thumbnailUrl) : "";
   const followed = isArtistFollowed(artist);
+  const animateArrival = Boolean(state.artistProfileJustLoaded);
+  state.artistProfileJustLoaded = false;
+
+  const isVerified = Boolean(artist.browseId || artist.subscribers);
+  const badgeLabel = isVerified ? "ARTISTA VERIFICADO" : "ARTISTA";
 
   const metaParts = [];
   if (artist.subscribers) metaParts.push(`${artist.subscribers} suscriptores`);
   if (artist.monthlyListeners) metaParts.push(`${artist.monthlyListeners} oyentes`);
+  const statsLabel = metaParts.join(" · ");
+
+  if (isClassicShelfTheme()) {
+    renderClassicArtistCollector(container, {
+      artist,
+      songs,
+      albums,
+      current,
+      avatarUrl,
+      followed,
+      isVerified,
+      statsLabel,
+      animateArrival,
+      actions,
+    });
+    return;
+  }
+
+  const bioInlineHtml = artist.description
+    ? `
+      <div class="artist-bio-inline ${animateArrival ? "content-crossfade" : ""}">
+        <p id="artist-bio-excerpt" class="artist-bio-excerpt">${escapeHtml(artist.description)}</p>
+        <button id="artist-bio-open" class="artist-bio-read-btn hidden" type="button">
+          <span>Leer más</span>
+          <svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 17 17 7" />
+            <path d="M8 7h9v9" />
+          </svg>
+        </button>
+      </div>
+    `
+    : "";
 
   const heroHtml = `
-    <div class="artist-hero">
-      <div class="artist-hero-avatar remote-img-box ${avatarUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+    <header class="artist-header">
+      <div class="artist-hero-avatar-box remote-img-box ${avatarUrl ? "is-skeleton" : "is-fallback is-loaded"}">
         ${
           avatarUrl
-            ? `<img data-remote-img="1" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(artist.name)}" />`
+            ? `<img data-remote-img="1" data-src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(artist.name)}" />`
             : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
         }
       </div>
-      <div class="artist-hero-info">
-        <span class="search-artist-tag">Artista</span>
+      <div class="artist-hero-meta">
+        <div class="artist-hero-badge">
+          ${
+            isVerified
+              ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 2l2.39 2.41 3.39-.28.9 3.28 3.06 1.54-.84 3.3L22 15.2l-2.66 2.13.18 3.4-3.32.78-1.64 3-3.26-.98L8 24l-2.06-2.73-3.4.07-.67-3.34L-1 16.29l1.09-3.23-.84-3.3 3.06-1.54.9-3.28 3.39.28L12 2zm-1.15 13.78 5.2-5.2-1.41-1.42-3.79 3.8-1.7-1.7-1.41 1.42 3.11 3.1z" transform="translate(1,0) scale(0.92)"/></svg>`
+              : ""
+          }
+          <span class="artist-hero-badge-label">${badgeLabel}</span>
+        </div>
         <h1 class="artist-hero-title">${escapeHtml(artist.name)}</h1>
-        ${metaParts.length > 0 ? `<p class="artist-hero-meta">${escapeHtml(metaParts.join(" · "))}</p>` : ""}
-        ${artist.description ? `<p class="artist-hero-desc">${escapeHtml(artist.description)}</p>` : ""}
-        <div class="hero-actions" style="margin-top:12px;">
-          <button id="artist-play-all" class="btn btn-primary" ${songs.length === 0 ? "disabled" : ""}>
-            Reproducir
+        <div class="artist-hero-controls-row ${animateArrival ? "content-crossfade" : ""}">
+          <button id="artist-play-all" class="btn-artist-play" type="button" ${songs.length === 0 ? "disabled" : ""}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+            <span>Reproducir</span>
           </button>
-          <button id="artist-follow-btn" class="btn btn-secondary btn-follow${followed ? " following" : ""}" aria-pressed="${followed ? "true" : "false"}">
+          <button id="artist-follow-btn" class="btn-artist-follow${followed ? " following" : ""}" type="button" aria-pressed="${followed ? "true" : "false"}">
             ${followed ? "Siguiendo &#10003;" : "Seguir"}
           </button>
+          <div class="artist-more-wrap">
+            <button id="artist-more-btn" class="btn-artist-more" type="button" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <circle cx="5.5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="18.5" cy="12" r="1.8" />
+              </svg>
+            </button>
+            <div id="artist-more-menu" class="artist-more-menu hidden" role="menu">
+              <button class="artist-more-item" type="button" data-artist-action="shuffle" role="menuitem" ${songs.length === 0 ? "disabled" : ""}>Reproducir aleatorio</button>
+              <button class="artist-more-item" type="button" data-artist-action="enqueue-top" role="menuitem" ${songs.length === 0 ? "disabled" : ""}>Añadir populares a la cola</button>
+              ${artist.description ? `<button class="artist-more-item" type="button" data-artist-action="bio" role="menuitem">Leer biografía completa</button>` : ""}
+              <button class="artist-more-item" type="button" data-artist-action="refresh" role="menuitem">Actualizar perfil</button>
+            </div>
+          </div>
+          ${statsLabel ? `<span class="artist-hero-stats">${escapeHtml(statsLabel)}</span>` : ""}
         </div>
+        ${bioInlineHtml}
       </div>
-    </div>
+    </header>
   `;
 
   let songsHtml = "";
@@ -113,12 +1037,16 @@ export function renderArtistView(container, actions) {
       .map((track, idx) => {
         const isPlaying = current && current.isRemote && current.videoId === track.videoId;
         const thumbUrl = track.thumbnailUrl ? buildThumbUrl(track.thumbnailUrl) : "";
+        const staggerClass = animateArrival && idx < 10 ? " stagger-row" : "";
+        const staggerStyle = animateArrival && idx < 10 ? ` style="--stagger-idx:${idx};"` : "";
         return `
-          <tr class="track-row artist-song-row ${isPlaying ? "playing" : ""}" data-idx="${idx}">
+          <tr class="track-row artist-song-row ${isPlaying ? "playing" : ""}${staggerClass}" data-idx="${idx}"${staggerStyle}>
             <td>${isPlaying ? "&#9654;" : idx + 1}</td>
             <td>
               <div class="remote-track-cell">
-                ${thumbUrl ? `<img class="track-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" />` : `<div class="track-thumb">&#9835;</div>`}
+                <div class="track-thumb remote-img-box ${thumbUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+                  ${thumbUrl ? `<img data-remote-img="1" data-src="${escapeHtml(thumbUrl)}" alt="" />` : "&#9835;"}
+                </div>
                 <div class="track-primary">
                   <span class="track-name">${escapeHtml(track.title)}</span>
                   <span class="track-sub">${escapeHtml(track.artist)}</span>
@@ -143,8 +1071,8 @@ export function renderArtistView(container, actions) {
       .join("");
 
     songsHtml = `
-      <div class="artist-block">
-        <div class="home-section-label">Canciones populares</div>
+      <section class="artist-popular-tracks ${animateArrival ? "content-crossfade" : ""}">
+        <div class="artist-section-heading">CANCIONES POPULARES</div>
         <table class="track-table">
           <thead>
             <tr>
@@ -157,7 +1085,7 @@ export function renderArtistView(container, actions) {
           </thead>
           <tbody>${rows}</tbody>
         </table>
-      </div>
+      </section>
     `;
   }
 
@@ -167,13 +1095,14 @@ export function renderArtistView(container, actions) {
       .map((alb, idx) => {
         const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
         const sub = [alb.year, alb.type].filter(Boolean).join(" · ");
+        const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
         return `
-          <button class="album-card" data-alb-idx="${idx}">
+          <button class="album-card ${isAlbLoading ? "is-loading" : ""}" data-alb-idx="${idx}">
             <div class="album-cover-wrap">
               <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
                 ${
                   thumb
-                    ? `<img data-remote-img="1" src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />`
+                    ? `<img data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />`
                     : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
                 }
               </div>
@@ -191,30 +1120,17 @@ export function renderArtistView(container, actions) {
       .join("");
 
     albumsHtml = `
-      <div class="artist-block">
-        <div class="home-section-label">Álbumes y lanzamientos</div>
+      <section class="artist-albums-section ${animateArrival ? "content-crossfade" : ""}">
+        <div class="artist-section-heading">ÁLBUMES Y LANZAMIENTOS</div>
         <div class="albums-grid">${cards}</div>
-      </div>
+      </section>
     `;
   }
 
-  container.innerHTML = heroHtml + songsHtml + albumsHtml;
+  container.innerHTML = `<div class="artist-view">${heroHtml}${songsHtml}${albumsHtml}</div>`;
   bindRemoteImages(container);
 
-  container.querySelector("#artist-play-all")?.addEventListener("click", () => {
-    if (songs.length > 0) {
-      actions.promotePlayedArtist(artist);
-      actions.playList(songs, 0, artist.name);
-    }
-  });
-
-  container.querySelector("#artist-follow-btn")?.addEventListener("click", () => {
-    actions.toggleFollowArtist({
-      name: artist.name,
-      browseId: artist.browseId || "",
-      thumbnailUrl: artist.thumbnailUrl || "",
-    });
-  });
+  wireArtistHeaderInteractions(container, artist, songs, avatarUrl, statsLabel, actions);
 
   container.querySelectorAll(".artist-song-row").forEach((row) => {
     row.addEventListener("click", (ev) => {

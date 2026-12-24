@@ -25,7 +25,9 @@ public:
 
     void set_event_emitter(EventEmitter emitter);
     bool start_async();
+    bool restart_async();
     void stop();
+    void append_log(const std::string& message) const;
 
     bool wait_until_ready(int timeout_ms = 5000);
     JsonValue get_status() const;
@@ -52,11 +54,14 @@ private:
     EventEmitter emitter_;
     std::string engine_state_{"starting"};
     std::string engine_error_;
+    std::string python_exe_;
+    std::string python_source_;
     uint16_t port_{0};
     JsonValue updater_state_;
 
     void* job_handle_{nullptr};
     void* process_handle_{nullptr};
+    void* stderr_log_handle_{nullptr};
     std::filesystem::path port_file_;
 
     std::atomic<bool> stop_requested_{false};

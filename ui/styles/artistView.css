@@ -1,0 +1,1100 @@
+/*
+ * Aether Theme: classic-shelf — Audiophile Walnut Cabinet (REFB571000.jpeg)
+ *
+ * STRICTLY ISOLATED: Every rule is scoped under :root[data-theme="classic-shelf"]
+ * Single native vertical scroll (ZERO nested overflow: auto).
+ * Zero native title tooltips, zero square hover/focus outlines, zero 3D overlaps.
+ */
+
+:root[data-theme="classic-shelf"] .artist-shelf-container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-width: 1280px;
+  margin: 0 auto 36px;
+  overflow: visible;
+  border-radius: 3px;
+  border: 14px solid #1b130d;
+  outline: 1px solid rgba(210, 174, 118, 0.16);
+  background-color: #24160d;
+  background-image:
+    linear-gradient(90deg, rgba(8, 4, 2, 0.22) 0%, transparent 18%, rgba(8, 4, 2, 0.06) 50%, transparent 82%, rgba(8, 4, 2, 0.22) 100%),
+    linear-gradient(180deg, rgba(8, 4, 2, 0.24) 0%, rgba(12, 7, 3, 0.12) 50%, rgba(6, 3, 1, 0.34) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg");
+  background-size: auto, auto, 340px auto;
+  background-position: top left;
+  background-repeat: no-repeat, no-repeat, repeat;
+  box-shadow:
+    inset 0 0 40px rgba(0, 0, 0, 0.85),
+    0 18px 44px rgba(0, 0, 0, 0.68);
+}
+
+/* Explicit tooltip suppression inside Classic Artist Shelf */
+:root[data-theme="classic-shelf"] .artist-shelf-container [data-tooltip]::before,
+:root[data-theme="classic-shelf"] .artist-shelf-container [data-tooltip]::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* ============================================================================
+ * 1. Header Bay — Brass-Stripped Portrait, Champagne Serif & Vintage Lamp
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .artist-v2-header {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  width: 100%;
+  min-height: 238px;
+  padding: 24px 30px 26px;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(10, 5, 2, 0.44) 0%, rgba(16, 9, 4, 0.08) 46%, rgba(8, 4, 2, 0.28) 100%);
+  box-shadow:
+    inset 0 22px 32px -8px rgba(0, 0, 0, 0.85),
+    inset 18px 0 28px -12px rgba(0, 0, 0, 0.65),
+    inset -18px 0 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Extended warm lamp cone overlay reaching title, buttons, and top popular shelf */
+:root[data-theme="classic-shelf"] .artist-v2-cabinet-light {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 640px;
+  z-index: 6;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 24% 34% at 84% 22%, rgba(255, 224, 152, 0.34) 0%, rgba(255, 188, 92, 0.16) 42%, rgba(232, 146, 52, 0.04) 70%, transparent 100%),
+    radial-gradient(ellipse 76% 78% at 72% 36%, rgba(255, 198, 108, 0.22) 0%, rgba(242, 162, 68, 0.11) 34%, rgba(218, 128, 44, 0.045) 60%, transparent 86%);
+}
+
+/* Soft horizontal vignette at lower edge of header bay to mask vertical wood seams */
+:root[data-theme="classic-shelf"] .artist-v2-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 42px;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(180deg, transparent 0%, rgba(16, 9, 4, 0.34) 55%, rgba(10, 5, 2, 0.72) 100%);
+}
+
+/* Soft ambient warm light decoupled from the lamp asset */
+:root[data-theme="classic-shelf"] .artist-v2-lamp-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 42% 82% at 80% 56%, rgba(255, 198, 108, 0.24) 0%, rgba(236, 154, 62, 0.11) 38%, rgba(212, 126, 44, 0.03) 64%, transparent 84%),
+    radial-gradient(ellipse 30% 42% at 83% 92%, rgba(255, 206, 124, 0.16) 0%, rgba(226, 148, 62, 0.05) 54%, transparent 82%);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-lamp {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  width: auto;
+  max-width: 34%;
+  object-fit: cover;
+  object-position: right bottom;
+  opacity: 0.96;
+  pointer-events: none;
+  z-index: 1;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 18%, #000 34%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 18%, #000 34%, #000 100%);
+}
+
+/* Portrait framed inside top & bottom aged-brass strips with micro-screws */
+:root[data-theme="classic-shelf"] .artist-v2-portrait-frame {
+  position: relative;
+  z-index: 2;
+  width: 174px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait-bar {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  background: linear-gradient(90deg, #8b652c 0%, #cfb073 24%, #e8cb8e 50%, #c6a05d 78%, #7d5924 100%);
+  border: 1px solid rgba(36, 22, 8, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 218, 0.52),
+    inset 0 -1px 0 rgba(48, 28, 8, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait-bar::before,
+:root[data-theme="classic-shelf"] .artist-v2-portrait-bar::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #f9e6b2 0%, #7d5622 65%, #2b1806 100%);
+  box-shadow: inset 0 0.5px 0.5px rgba(24, 12, 3, 0.8);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait-bar::before {
+  left: 6px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait-bar::after {
+  right: 6px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: #140e09;
+  border-left: 1px solid rgba(184, 146, 86, 0.28);
+  border-right: 1px solid rgba(184, 146, 86, 0.28);
+  display: grid;
+  place-items: center;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portrait img.aether-fallback-mark {
+  width: 40%;
+  height: 40%;
+  object-fit: contain;
+  object-position: center;
+}
+
+/* Metadata column safely padded on right so bio never collides with vintage lamp */
+:root[data-theme="classic-shelf"] .artist-v2-meta {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-width: 0;
+  padding-right: 210px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-name {
+  margin: 0;
+  font-family: var(--cs-serif);
+  font-size: clamp(32px, 3.2vw, 48px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.01em;
+  color: #E2C394;
+  text-shadow: 0 2px 10px rgba(8, 4, 2, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Mechanical satin-gold double-bordered brass pill buttons */
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-brass-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 2px solid #e6ca8e;
+  outline: 1px solid #3c260e;
+  background: linear-gradient(180deg, #e6ca8e 0%, #c39a55 56%, #9b7336 100%);
+  color: #1c1108;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.58),
+    inset 0 -1px 0 rgba(62, 38, 12, 0.55),
+    0 3px 8px rgba(0, 0, 0, 0.58);
+  transition: transform 150ms cubic-bezier(0.25, 1, 0.5, 1), filter 150ms ease;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-brass-btn.is-follow {
+  background: linear-gradient(180deg, #dec084 0%, #b88f4d 58%, #8f6930 100%);
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-brass-btn.is-follow.following {
+  background: linear-gradient(180deg, #e6ca8e 0%, #c39a55 56%, #9b7336 100%);
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-brass-btn:hover:not(:disabled),
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-brass-btn:focus-visible {
+  outline: 1px solid #f4dc9f;
+  filter: brightness(1.08);
+  transform: translate3d(0, -1px, 0);
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-brass-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Circular double-bordered brass "..." button */
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-more-wrap {
+  position: relative;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-more-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #e6ca8e;
+  outline: 1px solid #3c260e;
+  background: linear-gradient(180deg, #e6ca8e 0%, #c39a55 56%, #9b7336 100%);
+  color: #1c1108;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.58),
+    inset 0 -1px 0 rgba(62, 38, 12, 0.55),
+    0 3px 8px rgba(0, 0, 0, 0.58);
+  transition: transform 150ms cubic-bezier(0.25, 1, 0.5, 1), filter 150ms ease;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-more-btn:hover,
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-more-btn:focus-visible {
+  outline: 1px solid #f4dc9f;
+  filter: brightness(1.08);
+  transform: translate3d(0, -1px, 0);
+}
+
+/* Compact brass rectangular plaque for subscribers & listeners */
+:root[data-theme="classic-shelf"] .artist-v2-stats {
+  margin: 2px 0 0;
+  padding: 3px 10px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #d7b87c 0%, #ad8547 100%);
+  border: 1px solid rgba(46, 28, 10, 0.72);
+  color: #1a1006;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  text-shadow: 0 1px 0 rgba(255, 242, 206, 0.30);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.48),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+/* Soft cream serif biography safely clear of the vintage lamp */
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-bio {
+  margin: 0;
+  padding: 0;
+  max-width: 560px;
+  font-family: var(--cs-serif);
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1.48;
+  color: #D9C4A6;
+  text-shadow: 0 1px 4px rgba(8, 4, 2, 0.88);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  text-align: left;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-bio:focus-visible {
+  outline: none;
+  color: #f4e6cf;
+}
+
+/* ============================================================================
+ * 2. Independent Fixed Portal Menu ("...") — Mounted on document.body
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .artist-v2-more-portal {
+  position: fixed;
+  z-index: 9999;
+  min-width: 212px;
+  padding: 8px 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #251d16 0%, #14100c 100%);
+  border: 1px solid #B8935A;
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 236, 198, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portal-item {
+  width: 100%;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-family: var(--cs-serif);
+  font-size: 14px;
+  line-height: 1.25;
+  color: #EAE0D5;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portal-item:hover:not(:disabled),
+:root[data-theme="classic-shelf"] .artist-v2-portal-item:focus-visible {
+  outline: none;
+  background: rgba(184, 147, 90, 0.22);
+  color: #fff6e6;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-portal-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+/* ============================================================================
+ * 3. Shared Section Beam & Engraved Brass Plaque
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .artist-v2-section-beam {
+  position: relative;
+  z-index: 4;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 16px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 178, 0.025) 0 3px,
+      transparent 3px 12px,
+      rgba(10, 5, 2, 0.045) 12px 18px
+    ),
+    linear-gradient(180deg, #6b472b 0%, #4b301b 32%, #341f11 82%, #1d1108 100%);
+  border-top: 1px solid rgba(242, 208, 152, 0.26);
+  border-bottom: 2px solid #120904;
+  box-shadow:
+    inset 0 1px 0 rgba(248, 218, 168, 0.28),
+    0 8px 18px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-beam-plaque {
+  position: relative;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 20px;
+  border-radius: 3px;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 214, 0.20) 0%, transparent 48%, rgba(36, 20, 6, 0.24) 100%),
+    linear-gradient(90deg, #986f34 0%, #c69b57 18%, #e2c485 50%, #bf924d 82%, #8c642b 100%);
+  border: 1px solid rgba(48, 28, 8, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.56),
+    inset 0 -1px 0 rgba(52, 30, 10, 0.58),
+    0 2px 6px rgba(4, 2, 1, 0.72);
+  font-family: var(--cs-serif);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  line-height: 1.1;
+  color: #1b1006;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.34);
+  white-space: nowrap;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-beam-plaque::before,
+:root[data-theme="classic-shelf"] .artist-v2-beam-plaque::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #f6df9f 0%, #8a5f26 60%, #331e08 100%);
+  box-shadow: inset 0 0.5px 0.6px rgba(28, 15, 4, 0.76);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-beam-plaque::before {
+  left: 7px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-beam-plaque::after {
+  right: 7px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-beam-star {
+  font-size: 9px;
+  line-height: 1;
+  color: #2f1b08;
+  opacity: 0.88;
+}
+
+/* ============================================================================
+ * 4. Popular Tracks — 2 x 5 Sleeves, Thin 3-Post Brass Rail & Wood Engraving
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .artist-v2-popular {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-popular-case {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-pop-row {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  overflow-x: clip;
+  overflow-y: visible;
+  background:
+    linear-gradient(90deg, rgba(8, 4, 2, 0.22) 0%, transparent 18%, rgba(8, 4, 2, 0.06) 50%, transparent 82%, rgba(8, 4, 2, 0.22) 100%),
+    linear-gradient(180deg, rgba(8, 4, 2, 0.42) 0%, rgba(12, 7, 3, 0.08) 54%, rgba(6, 3, 1, 0.24) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") top left / 340px auto repeat;
+  box-shadow:
+    inset 0 18px 26px -6px rgba(0, 0, 0, 0.84),
+    inset 14px 0 22px -10px rgba(0, 0, 0, 0.62),
+    inset -14px 0 22px -10px rgba(0, 0, 0, 0.62);
+}
+
+/* Solid wooden shelf plank at the bottom of each row (3px bevel + 29px fascia) */
+:root[data-theme="classic-shelf"] .artist-v2-pop-plank {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 32px;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 224, 176, 0.02) 0 2px,
+      transparent 2px 6px,
+      rgba(12, 6, 2, 0.04) 6px 10px
+    ),
+    linear-gradient(180deg, #7f5938 0px, #5b3c22 3px, #472d19 4px, #352011 26px, #1f1208 100%);
+  border-bottom: 2px solid #120904;
+  box-shadow:
+    inset 0 1px 0 rgba(246, 214, 162, 0.26),
+    0 8px 16px rgba(0, 0, 0, 0.64);
+}
+
+/* Ultra-thin cylindrical aged brass rail held by 3 small screwed posts */
+:root[data-theme="classic-shelf"] .artist-v2-rail-front {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 50px;
+  height: 3.5px;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #f3dca0 0%, #c89d58 46%, #7d5924 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.68);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-rail-post {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: 18px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #7c5823 0%, #e5c686 50%, #6f4d1c 100%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-rail-post::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: #2b1808;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-rail-post.is-left {
+  left: 0;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-rail-post.is-inner-a,
+:root[data-theme="classic-shelf"] .artist-v2-rail-post.is-inner-b {
+  display: none;
+  transform: translateX(-50%);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-pop-row[style*="--pop-cols: 5"] .artist-v2-rail-post.is-inner-a {
+  display: block;
+  left: 39.5%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-pop-row[style*="--pop-cols: 5"] .artist-v2-rail-post.is-inner-b {
+  display: block;
+  left: 59.5%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-rail-post.is-right {
+  right: 0;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-pop-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--pop-cols, 5), minmax(0, 1fr));
+  column-gap: clamp(12px, 1.5vw, 20px);
+  padding: 14px 22px 0;
+  align-items: end;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-sleeve {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-sleeve.is-skel {
+  cursor: default;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .track-sleeve-stage {
+  position: relative;
+  width: clamp(82px, 68%, 118px);
+  aspect-ratio: 1 / 1;
+  margin: 0 auto 0 10%;
+}
+
+/* Vinyl disc peeks out 24px to the right on hover / focus / playing */
+:root[data-theme="classic-shelf"] .track-vinyl-peek {
+  position: absolute;
+  top: 4%;
+  right: 0;
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 220ms cubic-bezier(0.25, 1, 0.5, 1), opacity 180ms ease;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-sleeve.is-playing .track-vinyl-peek,
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-sleeve:hover .track-vinyl-peek,
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-sleeve:focus-visible .track-vinyl-peek {
+  opacity: 1;
+  transform: translate3d(24px, 0, 0) rotate(12deg);
+}
+
+:root[data-theme="classic-shelf"] .track-sleeve-cover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #140e09;
+  border: 1px solid rgba(226, 184, 118, 0.16);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.72);
+  display: grid;
+  place-items: center;
+}
+
+:root[data-theme="classic-shelf"] .track-sleeve-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .track-sleeve-cover img.aether-fallback-mark {
+  width: 40%;
+  height: 40%;
+  object-fit: contain;
+  object-position: center;
+}
+
+:root[data-theme="classic-shelf"] .track-variant-tag {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 3;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(20, 12, 6, 0.86);
+  border: 1px solid rgba(218, 174, 102, 0.42);
+  color: #f4dfb4;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-sleeve:focus-visible {
+  outline: none;
+}
+
+/* Single engraved wood text row (ZERO plates/boxes) */
+:root[data-theme="classic-shelf"] .track-v2-ledge {
+  position: relative;
+  z-index: 5;
+  height: 29px;
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  color: #E6D9C5;
+}
+
+:root[data-theme="classic-shelf"] .track-v2-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgba(66, 46, 22, 0.85);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .track-v2-led.is-on {
+  background: #FF9800;
+  box-shadow: 0 0 7px 1px rgba(255, 152, 0, 0.88);
+}
+
+:root[data-theme="classic-shelf"] .track-v2-title {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-right: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #E6D9C5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88);
+}
+
+:root[data-theme="classic-shelf"] .track-sleeve.is-playing .track-v2-title {
+  color: #f6e0b3;
+}
+
+:root[data-theme="classic-shelf"] .track-v2-dur {
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #BEA98D;
+  flex-shrink: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88);
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-v2-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #D7C4AA;
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+  cursor: pointer;
+  outline: none;
+  opacity: 0.84;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-v2-icon-btn:hover,
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-v2-icon-btn:focus-visible {
+  outline: none;
+  opacity: 1;
+  color: #fff3da;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .track-v2-icon-btn.is-liked {
+  opacity: 1;
+  color: #F2B44D;
+}
+
+/* ============================================================================
+ * 5. Albums & Releases — 6 Ebony-Divided Vertical Niches & Brass Plaques
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .artist-v2-albums {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-albums-case {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+  background:
+    linear-gradient(180deg, rgba(10, 5, 2, 0.34) 0%, rgba(10, 5, 2, 0.14) 50%, rgba(8, 4, 2, 0.36) 100%),
+    url("/assets/classic-shelf/parts/artist-ref-walnut.jpg") top left / 290px auto repeat;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-alb-shelf {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-alb-plank {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46px;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 224, 176, 0.025) 0 2px,
+      transparent 2px 7px,
+      rgba(12, 6, 2, 0.045) 7px 11px
+    ),
+    linear-gradient(180deg, #87603c 0px, #634226 4px, #4e331d 5px, #392313 34px, #211309 100%);
+  border-bottom: 2px solid #120904;
+  box-shadow:
+    inset 0 1px 0 rgba(246, 214, 162, 0.28),
+    0 10px 18px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-alb-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--alb-cols, 6), minmax(0, 1fr));
+  column-gap: 0;
+  padding: 0;
+  align-items: stretch;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album.is-skel {
+  cursor: default;
+  pointer-events: none;
+}
+
+/* Vertical ebony divider belongs to the exact same grid cell */
+:root[data-theme="classic-shelf"] .artist-v2-album-niche {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 14px 0;
+  border-right: 10px solid #23150c;
+  box-shadow:
+    inset 1px 0 0 rgba(226, 190, 136, 0.10),
+    inset -1px 0 0 rgba(8, 4, 2, 0.78),
+    inset 0 18px 24px -6px rgba(0, 0, 0, 0.85),
+    inset 10px 0 16px -6px rgba(0, 0, 0, 0.65),
+    inset -10px 0 16px -6px rgba(0, 0, 0, 0.65);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-alb-shelf[style*="--alb-cols: 6"] .artist-v2-album:nth-child(6n) .artist-v2-album-niche,
+:root[data-theme="classic-shelf"] .artist-v2-alb-shelf[style*="--alb-cols: 4"] .artist-v2-album:nth-child(4n) .artist-v2-album-niche,
+:root[data-theme="classic-shelf"] .artist-v2-alb-shelf[style*="--alb-cols: 3"] .artist-v2-album:nth-child(3n) .artist-v2-album-niche,
+:root[data-theme="classic-shelf"] .artist-v2-alb-shelf[style*="--alb-cols: 2"] .artist-v2-album:nth-child(2n) .artist-v2-album-niche {
+  border-right: 0;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-stage::after {
+  content: "";
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: -2px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(4, 2, 1, 0.90);
+  filter: blur(2.5px);
+  z-index: 1;
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-cover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 2px 2px 0 0;
+  overflow: hidden;
+  background: #140e09;
+  border: 1px solid rgba(226, 184, 118, 0.18);
+  border-bottom: 0;
+  box-shadow:
+    0 2px 4px rgba(4, 2, 1, 0.92),
+    0 8px 16px -4px rgba(0, 0, 0, 0.62);
+  display: grid;
+  place-items: center;
+  transform: translate3d(0, 0, 0);
+  transition: transform 190ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-cover img.aether-fallback-mark {
+  width: 40%;
+  height: 40%;
+  object-fit: contain;
+  object-position: center;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album:hover .artist-v2-album-cover,
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album:focus-visible .artist-v2-album-cover {
+  transform: translate3d(0, -4px, 0);
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album:hover .artist-v2-album-plaque,
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album:focus-visible .artist-v2-album-plaque {
+  filter: brightness(1.07);
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album:focus-visible {
+  outline: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-shelf-container .artist-v2-album.is-loading .artist-v2-album-cover {
+  opacity: 0.62;
+}
+
+/* Compact engraved brass plaque screwed on the 42px wooden shelf fascia */
+:root[data-theme="classic-shelf"] .artist-v2-album-plaque-wrap {
+  height: 42px;
+  margin-top: 4px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-plaque {
+  position: relative;
+  width: 78%;
+  min-width: 0;
+  max-width: 146px;
+  padding: 3.5px 12px;
+  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  text-align: center;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 214, 0.20) 0%, transparent 50%, rgba(40, 22, 6, 0.22) 100%),
+    linear-gradient(90deg, #986f34 0%, #c69b57 18%, #e1c384 50%, #bf924d 82%, #8c642b 100%);
+  border: 1px solid rgba(54, 33, 12, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 218, 0.55),
+    inset 0 -1px 0 rgba(56, 34, 12, 0.62),
+    0 2px 5px rgba(5, 2, 1, 0.78);
+  transition: filter 160ms ease;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-plaque::before,
+:root[data-theme="classic-shelf"] .artist-v2-album-plaque::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 32%, #f4dc9f 0%, #8c6228 58%, #3b240b 100%);
+  box-shadow: inset 0 0.5px 0.6px rgba(32, 18, 6, 0.74);
+  pointer-events: none;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-plaque::before {
+  left: 4px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-plaque::after {
+  right: 4px;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-title {
+  width: 100%;
+  font-family: var(--cs-serif);
+  font-size: clamp(9px, 0.8vw, 10.5px);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: #190f06;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.30);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-album-year {
+  width: 100%;
+  font-size: clamp(7.8px, 0.68vw, 8.8px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  color: #39230e;
+  text-shadow: 0 1px 0 rgba(255, 240, 202, 0.22);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="classic-shelf"] .artist-v2-albums-base {
+  flex-shrink: 0;
+  width: 100%;
+  height: 10px;
+  background: linear-gradient(180deg, #2d1b0e 0%, #170e07 100%);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  :root[data-theme="classic-shelf"] .artist-v2-meta {
+    padding-right: 140px;
+  }
+}
+
+@media (max-width: 720px) {
+  :root[data-theme="classic-shelf"] .artist-v2-header {
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 18px;
+    gap: 16px;
+  }
+
+  :root[data-theme="classic-shelf"] .artist-v2-lamp,
+  :root[data-theme="classic-shelf"] .artist-v2-lamp-glow,
+  :root[data-theme="classic-shelf"] .artist-v2-cabinet-light {
+    display: none;
+  }
+
+  :root[data-theme="classic-shelf"] .artist-v2-portrait-frame {
+    width: 152px;
+  }
+
+  :root[data-theme="classic-shelf"] .artist-v2-meta {
+    width: 100%;
+    padding-right: 0;
+    align-items: center;
+    text-align: center;
+  }
+
+  :root[data-theme="classic-shelf"] .artist-v2-controls {
+    justify-content: center;
+  }
+
+  :root[data-theme="classic-shelf"] .artist-v2-bio {
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="classic-shelf"] .track-vinyl-peek,
+  :root[data-theme="classic-shelf"] .artist-v2-brass-btn,
+  :root[data-theme="classic-shelf"] .artist-v2-more-btn,
+  :root[data-theme="classic-shelf"] .track-v2-icon-btn,
+  :root[data-theme="classic-shelf"] .artist-v2-album-cover {
+    animation: none !important;
+    transition: none !important;
+  }
+}

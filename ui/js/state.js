@@ -1,3 +1,61 @@
+const EXPLORE_LAST_COVERS_KEY = "aether_explore_last_covers_v1";
+const LAST_SEEN_CHANGELOG_KEY = "aether.lastSeenChangelogVersion";
+
+export function loadLastSeenChangelogVersion() {
+  try {
+    return String(localStorage.getItem(LAST_SEEN_CHANGELOG_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function saveLastSeenChangelogVersion(version) {
+  try {
+    const clean = String(version || "").trim();
+    if (clean) {
+      localStorage.setItem(LAST_SEEN_CHANGELOG_KEY, clean);
+    }
+  } catch {
+    // Ignore quota or storage errors
+  }
+}
+
+function loadExploreLastCovers() {
+  const map = new Map();
+  try {
+    const raw = localStorage.getItem(EXPLORE_LAST_COVERS_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return map;
+    for (const [k, v] of Object.entries(parsed).slice(0, 64)) {
+      const key = String(k || "").trim();
+      const val = String(v || "").trim();
+      if (key && val) map.set(key, val);
+    }
+  } catch {
+    // Ignore unavailable or corrupted localStorage
+  }
+  return map;
+}
+
+function saveExploreLastCovers(map) {
+  try {
+    const obj = {};
+    let count = 0;
+    for (const [k, v] of map.entries()) {
+      const key = String(k || "").trim();
+      const val = String(v || "").trim();
+      if (!key || !val) continue;
+      obj[key] = val;
+      count += 1;
+      if (count >= 64) break;
+    }
+    localStorage.setItem(EXPLORE_LAST_COVERS_KEY, JSON.stringify(obj));
+  } catch {
+    // Ignore quota or storage errors
+  }
+}
+
 export const DEFAULT_SEED_ARTISTS = [
   "The Weeknd",
   "NF",
@@ -100,7 +158,12 @@ export const THEME_PRESETS = [
   { id: "emerald-noir", label: "Esmeralda Nocturna", swatch: "#34d399" },
   { id: "crimson-dusk", label: "Carmesí", swatch: "#fb7185" },
   { id: "obsidian-mono", label: "Obsidiana", swatch: "#e2e8f0" },
+  { id: "classic-shelf", label: "Clásico (Estantería)", swatch: "#c59356" },
 ];
+
+export function isClassicShelfTheme() {
+  return state.theme === "classic-shelf";
+}
 
 export const state = {
   appInfo: null,
@@ -130,6 +193,8 @@ export const state = {
   remoteProvider: "",
   remoteLoading: false,
   remoteError: "",
+  remoteSearchSlow: false,
+  remoteResultsJustLoaded: false,
 
   exploreMoods: [],
   exploreGenres: [],
@@ -138,15 +203,22 @@ export const state = {
   exploreActiveTitle: "",
   exploreLoading: false,
   exploreLoaded: false,
+  exploreSlow: false,
+  exploreJustLoaded: false,
+  exploreLastCoverByKey: loadExploreLastCovers(),
 
   activeArtistProfile: null,
+  artistProfilePreview: null,
   artistProfileLoading: false,
+  artistProfileSlow: false,
+  artistProfileJustLoaded: false,
   artistProfileError: "",
   artistProfileKey: "",
   artistProfilesByKey: new Map(),
 
   recommendations: DEFAULT_RECOMMENDATIONS.map((r) => ({ ...r, playlistId: "", thumbnailUrl: "" })),
   loadingRecommendationId: "",
+  loadingAlbumId: "",
 
   lyricsByKey: new Map(),
   lyricsLoading: false,
@@ -169,6 +241,10 @@ export const state = {
   homeRecsFetched: false,
   homeFollowedPage: 0,
   homeRecArtistsPage: 0,
+  homeSessionSeed: Math.floor(Date.now() / 1000) % 100000,
+  followedReleases: [],
+  homeRevalidating: false,
+  homeCacheHydrated: false,
   loadingArtistName: "",
   launchAtStartup: false,
 
@@ -178,6 +254,9 @@ export const state = {
   miniExpanded: false,
   miniPosition: "top",
   immersiveMode: false,
+  offlineMode: false,
+  offlineReason: "",
+  reconnecting: false,
   sidebarArtistsCollapsed: false,
   sidebarPlaylistsCollapsed: false,
 
@@ -194,6 +273,21 @@ export const state = {
     status: "pending",
     message: "Iniciando comprobación...",
   },
+
+  appUpdate: {
+    status: "idle", // idle | checking | up_to_date | available | downloading | installing | cancelled | error
+    currentVersion: "1.3.0",
+    latestVersion: "",
+    tagName: "",
+    releaseUrl: "",
+    assetName: "",
+    assetUrl: "",
+    progress: 0,
+    message: "Listo para comprobar actualizaciones.",
+    manual: false,
+  },
+
+  lastSeenChangelogVersion: loadLastSeenChangelogVersion(),
 
   _subs: new Set(),
 };
@@ -415,42 +509,133 @@ export function buildThumbUrl(thumbnailUrl) {
   return `${base}/media/remote/thumb?url=${encodeURIComponent(thumbnailUrl)}&token=${token}`;
 }
 
-export function bindRemoteImages(root) {
-  if (!root) return;
-  root.querySelectorAll("img[data-remote-img]").forEach((img) => {
+const MAX_CONCURRENT_IMAGES = 6;
+let _imgInFlight = 0;
+const _imgQueue = [];
+const _failedRemoteImgs = new Set();
+
+function _appendCacheBuster(url, tag) {
+  if (!url || url.startsWith("data:")) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}_r=${encodeURIComponent(String(tag))}`;
+}
+
+function _pumpImageQueue() {
+  while (_imgInFlight < MAX_CONCURRENT_IMAGES && _imgQueue.length > 0) {
+    const img = _imgQueue.shift();
+    if (!img || !img.isConnected) continue;
+    const baseSrc = img.dataset.baseSrc || img.dataset.src || img.getAttribute("src") || "";
+    if (!baseSrc) continue;
+    const attempt = Number(img.dataset.retryCount || 0);
+    const loadSrc = attempt > 0 ? _appendCacheBuster(baseSrc, `${attempt}-${Date.now() % 10000}`) : baseSrc;
+
+    _imgInFlight += 1;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      _imgInFlight = Math.max(0, _imgInFlight - 1);
+      _pumpImageQueue();
+    };
+
     const box = img.closest(".remote-img-box");
-    const onLoaded = () => {
+    const onLoad = () => {
+      img.removeEventListener("error", onError);
+      _failedRemoteImgs.delete(img);
+      img.dataset.retryCount = "0";
+      img.classList.remove("aether-fallback-mark", "is-pending");
+      img.dataset.remoteImg = "1";
       if (box) {
-        box.classList.remove("is-skeleton");
+        box.classList.remove("is-skeleton", "is-fallback");
         box.classList.add("is-loaded");
       }
-      img.classList.remove("is-pending");
+      finish();
     };
+
     const onError = () => {
+      img.removeEventListener("load", onLoad);
+      finish();
+      if (!img.isConnected) return;
+
+      const curAttempt = Number(img.dataset.retryCount || 0);
+      if (curAttempt < 2) {
+        const nextAttempt = curAttempt + 1;
+        img.dataset.retryCount = String(nextAttempt);
+        const delayMs = nextAttempt === 1 ? 450 : 1100;
+        setTimeout(() => {
+          if (img.isConnected && img.dataset.baseSrc) {
+            _imgQueue.push(img);
+            _pumpImageQueue();
+          }
+        }, delayMs);
+        return;
+      }
+
+      _failedRemoteImgs.add(img);
       if (box) {
         box.classList.remove("is-skeleton");
         box.classList.add("is-fallback", "is-loaded");
       }
       if (!img.dataset.fallbackApplied) {
         img.dataset.fallbackApplied = "1";
-        img.className = "aether-fallback-mark";
+        img.classList.add("aether-fallback-mark");
         img.removeAttribute("data-remote-img");
         img.src = "/assets/aether-icon.svg";
       }
     };
 
-    if (img.complete) {
-      if (img.naturalWidth > 0) {
-        onLoaded();
-      } else {
-        onError();
+    img.addEventListener("load", onLoad, { once: true });
+    img.addEventListener("error", onError, { once: true });
+
+    if (img.getAttribute("src") === loadSrc && img.complete && img.naturalWidth > 0) {
+      onLoad();
+      continue;
+    }
+    img.src = loadSrc;
+  }
+}
+
+export function bindRemoteImages(root) {
+  if (!root) return;
+  root.querySelectorAll("img[data-remote-img]").forEach((img) => {
+    if (img.dataset.imgBound === "1") return;
+    img.dataset.imgBound = "1";
+
+    const baseSrc = img.dataset.src || img.getAttribute("src") || "";
+    if (!baseSrc) return;
+    img.dataset.baseSrc = baseSrc;
+
+    const box = img.closest(".remote-img-box");
+    if (img.getAttribute("src") === baseSrc && img.complete && img.naturalWidth > 0) {
+      if (box) {
+        box.classList.remove("is-skeleton", "is-fallback");
+        box.classList.add("is-loaded");
       }
+      img.classList.remove("is-pending");
       return;
     }
 
-    img.addEventListener("load", onLoaded, { once: true });
-    img.addEventListener("error", onError, { once: true });
+    _imgQueue.push(img);
   });
+  _pumpImageQueue();
+}
+
+export function retryFailedRemoteImages() {
+  for (const img of [..._failedRemoteImgs]) {
+    _failedRemoteImgs.delete(img);
+    if (!img || !img.isConnected || !img.dataset.baseSrc) continue;
+    const box = img.closest(".remote-img-box");
+    if (box) {
+      box.classList.remove("is-fallback", "is-loaded");
+      box.classList.add("is-skeleton");
+    }
+    delete img.dataset.fallbackApplied;
+    img.classList.remove("aether-fallback-mark");
+    img.dataset.remoteImg = "1";
+    img.dataset.retryCount = "1";
+    _imgQueue.push(img);
+  }
+  _pumpImageQueue();
 }
 
 const GENERIC_ARTIST_CHANNEL_RE =
@@ -588,4 +773,195 @@ export function getRecommendedArtists(limit = 18) {
     if (result.length >= limit) break;
   }
   return result;
+}
+
+const HOME_CACHE_STORAGE_KEY = "aether.homeCache.v1";
+
+export function hydrateHomeCache() {
+  if (state.homeCacheHydrated) return;
+  state.homeCacheHydrated = true;
+  try {
+    const raw = localStorage.getItem(HOME_CACHE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return;
+
+    if (Array.isArray(parsed.artistSpotlights) && parsed.artistSpotlights.length > 0) {
+      for (const entry of parsed.artistSpotlights) {
+        if (!entry || typeof entry !== "object" || !entry.name) continue;
+        const clean = {
+          name: String(entry.name),
+          query: String(entry.query || entry.name),
+          browseId: String(entry.browseId || ""),
+          thumbnailUrl: String(entry.thumbnailUrl || ""),
+        };
+        if (clean.query) state.artistSpotlights.set(clean.query.toLowerCase(), clean);
+        state.artistSpotlights.set(clean.name.toLowerCase(), clean);
+      }
+      state.homeArtistsFetched = true;
+    }
+
+    if (Array.isArray(parsed.recommendations) && parsed.recommendations.length > 0) {
+      const hitMap = new Map(
+        parsed.recommendations.filter((r) => r && r.id).map((r) => [r.id, r])
+      );
+      state.recommendations = state.recommendations.map((base) => {
+        const hit = hitMap.get(base.id);
+        if (!hit) return base;
+        return {
+          ...base,
+          playlistId: hit.playlistId || base.playlistId || "",
+          thumbnailUrl: hit.thumbnailUrl || base.thumbnailUrl || "",
+        };
+      });
+      if (state.recommendations.some((r) => Boolean(r.thumbnailUrl))) {
+        state.homeRecsFetched = true;
+      }
+    }
+
+    if (Array.isArray(parsed.followedReleases) && parsed.followedReleases.length > 0) {
+      state.followedReleases = parsed.followedReleases
+        .filter((r) => r && r.browseId && r.title)
+        .slice(0, 12);
+    }
+  } catch {
+    // Ignore corrupted or unavailable localStorage
+  }
+}
+
+export function saveHomeCache() {
+  try {
+    const spotlights = [];
+    const seen = new Set();
+    for (const entry of state.artistSpotlights.values()) {
+      if (!entry?.name || !entry?.thumbnailUrl) continue;
+      const key = String(entry.query || entry.name).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      spotlights.push({
+        name: entry.name,
+        query: entry.query || entry.name,
+        browseId: entry.browseId || "",
+        thumbnailUrl: entry.thumbnailUrl,
+      });
+      if (spotlights.length >= 40) break;
+    }
+
+    const recommendations = (state.recommendations || [])
+      .filter((r) => r?.id && (r.thumbnailUrl || r.playlistId))
+      .map((r) => ({
+        id: r.id,
+        playlistId: r.playlistId || "",
+        thumbnailUrl: r.thumbnailUrl || "",
+      }));
+
+    const payload = {
+      updatedAt: Date.now(),
+      artistSpotlights: spotlights,
+      recommendations,
+      followedReleases: (state.followedReleases || []).slice(0, 12),
+    };
+    localStorage.setItem(HOME_CACHE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore quota or storage errors
+  }
+}
+
+export function pickNextExploreCover(pool, lastUrl = "", rng = Math.random) {
+  const unique = [];
+  const seen = new Set();
+  if (Array.isArray(pool)) {
+    for (const raw of pool) {
+      const url = String(raw || "").trim();
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        unique.push(url);
+      }
+    }
+  }
+  if (unique.length === 0) return "";
+  if (unique.length === 1) return unique[0];
+  const prev = String(lastUrl || "").trim();
+  const candidates = prev ? unique.filter((u) => u !== prev) : unique;
+  const source = candidates.length > 0 ? candidates : unique;
+  const idx = Math.floor(rng() * source.length);
+  return source[Math.max(0, Math.min(source.length - 1, idx))];
+}
+
+export function rotateExploreCategoryCovers(categories = null) {
+  const list = Array.isArray(categories)
+    ? categories
+    : [...(state.exploreMoods || []), ...(state.exploreGenres || [])];
+  if (list.length === 0) return;
+
+  let changed = false;
+  for (const cat of list) {
+    if (!cat || typeof cat !== "object") continue;
+    const pool = [];
+    const seen = new Set();
+    if (Array.isArray(cat.thumbnailUrls)) {
+      for (const raw of cat.thumbnailUrls) {
+        const u = String(raw || "").trim();
+        if (u && !seen.has(u)) {
+          seen.add(u);
+          pool.push(u);
+        }
+      }
+    }
+    const cur = String(cat.thumbnailUrl || "").trim();
+    if (cur && !seen.has(cur)) {
+      seen.add(cur);
+      pool.push(cur);
+    }
+    if (pool.length === 0) continue;
+
+    const key = String(cat.params || cat.title || "").trim();
+    const prev = (key && state.exploreLastCoverByKey.get(key)) || cur;
+    const next = pickNextExploreCover(pool, prev);
+    cat.thumbnailUrls = pool;
+    cat.thumbnailUrl = next;
+    if (key && next) {
+      state.exploreLastCoverByKey.set(key, next);
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    saveExploreLastCovers(state.exploreLastCoverByKey);
+  }
+}
+
+export function mergeExploreCategoryCovers(params, title, urls) {
+  if (!Array.isArray(urls) || urls.length === 0) return;
+  const targetParams = String(params || "").trim();
+  const targetTitle = String(title || "").trim().toLowerCase();
+  const all = [...(state.exploreMoods || []), ...(state.exploreGenres || [])];
+  const cat = all.find(
+    (c) =>
+      c &&
+      ((targetParams && String(c.params || "").trim() === targetParams) ||
+        (targetTitle && String(c.title || "").trim().toLowerCase() === targetTitle))
+  );
+  if (!cat) return;
+
+  const pool = [];
+  const seen = new Set();
+  const push = (raw) => {
+    const u = String(raw || "").trim();
+    if (u && !seen.has(u) && pool.length < 16) {
+      seen.add(u);
+      pool.push(u);
+    }
+  };
+  if (Array.isArray(cat.thumbnailUrls)) {
+    cat.thumbnailUrls.forEach(push);
+  }
+  push(cat.thumbnailUrl);
+  urls.forEach(push);
+  if (pool.length > 0) {
+    cat.thumbnailUrls = pool;
+    if (!cat.thumbnailUrl) {
+      cat.thumbnailUrl = pool[0];
+    }
+  }
 }
