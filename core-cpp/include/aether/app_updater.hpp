@@ -23,10 +23,11 @@ public:
     AppUpdater& operator=(const AppUpdater&) = delete;
 
     void set_event_emitter(EventEmitter emitter);
+    void set_close_callback(std::function<void()> close_cb);
     void stop();
 
     JsonValue get_state() const;
-    bool check_async(bool manual);
+    bool check_async(bool manual, bool auto_apply = true);
     bool download_and_apply_async(std::function<void()> request_close);
 
     static int compare_versions(std::string_view a, std::string_view b);
@@ -36,6 +37,7 @@ private:
 
     mutable std::mutex mutex_;
     EventEmitter emitter_;
+    std::function<void()> close_cb_;
     std::string status_{"idle"};
     std::string latest_version_;
     std::string tag_name_;
@@ -54,6 +56,7 @@ private:
 
     std::atomic<bool> busy_{false};
     std::atomic<bool> cancel_requested_{false};
+    std::atomic<bool> auto_apply_attempted_{false};
     std::thread worker_;
 
     void join_worker_if_done();
@@ -61,7 +64,7 @@ private:
     void emit_state();
     void log_event(const std::string& message) const;
     void set_terminal_state(const std::string& status, const std::string& message, bool manual, bool is_dev_build = false);
-    void run_check_worker(bool manual);
+    void run_check_worker(bool manual, bool auto_apply);
     void run_download_worker(std::function<void()> request_close);
 };
 

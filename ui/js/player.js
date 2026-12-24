@@ -7,6 +7,7 @@ import {
   isTrackFavorite,
   notify,
   rememberTrackDuration,
+  renderArtistLinksHtml,
   state,
 } from "./state.js";
 import { applyTrackBackdrop } from "./theme.js";
@@ -429,7 +430,7 @@ class AetherPlayer {
 
     if (titleEl) titleEl.textContent = track.title || track.fileName || "Pista sin título";
     if (artistEl) {
-      artistEl.textContent = track.artist || "Artista desconocido";
+      artistEl.innerHTML = renderArtistLinksHtml(track.artist || "Artista desconocido");
     }
     if (likeBtn) {
       const liked = isTrackFavorite(track);

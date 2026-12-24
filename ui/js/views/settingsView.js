@@ -45,7 +45,7 @@ function getUpdaterUiMeta(upd) {
 
 function getAppUpdateUiMeta(upd) {
   const status = upd?.status || "idle";
-  const currentVer = upd?.currentVersion || state.appInfo?.version || "1.3.1";
+  const currentVer = upd?.currentVersion || state.appInfo?.version || "1.3.2";
   const busy = status === "checking" || status === "downloading" || status === "installing";
   let dotClass = "ok";
   if (busy) {

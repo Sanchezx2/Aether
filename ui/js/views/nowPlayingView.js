@@ -5,6 +5,7 @@ import {
   getTrackKey,
   isClassicShelfTheme,
   isTrackFavorite,
+  renderArtistLinksHtml,
   state,
 } from "../state.js";
 import { getTrackCoverUrl } from "../theme.js";
@@ -341,6 +342,12 @@ function renderTopbarImmersiveInnerHtml() {
   `;
 }
 
+function renderSongArtistMetaHtml(current) {
+  const artistHtml = renderArtistLinksHtml(current?.artist || "Artista desconocido");
+  const albumText = String(current?.album || "").trim();
+  return albumText ? `${artistHtml} · ${escapeHtml(albumText)}` : artistHtml;
+}
+
 function renderLeftStage(current, isClassic) {
   if (!current) {
     return `
@@ -390,7 +397,7 @@ function renderLeftStage(current, isClassic) {
       ${classicStageHtml}
       <div class="np-song-meta">
         <h2 class="np-song-title">${escapeHtml(current.title || current.fileName)}</h2>
-        <p class="np-song-artist">${escapeHtml(current.artist || "Artista desconocido")} · ${escapeHtml(current.album || "")}</p>
+        <p class="np-song-artist" data-artist-sig="${escapeHtml(`${current.artist || ""}|${current.album || ""}`)}">${renderSongArtistMetaHtml(current)}</p>
       </div>
       <div class="np-stage-actions">
         ${renderStageActionsHtml(current)}
@@ -714,6 +721,18 @@ export function renderNowPlayingView(container, actions) {
     });
 
     bindStageActionListeners(container, actions);
+    container.querySelector(".np-song-artist")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".artist-inline-link");
+      if (!btn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const artistName = String(btn.dataset.openArtist || "").trim();
+      if (!artistName) return;
+      if (state.immersiveMode) {
+        state.immersiveMode = false;
+      }
+      actions.openArtistProfile({ name: artistName });
+    });
     bindRightPanelListeners(container.querySelector(".np-glass-panel"), actions);
   } else {
     const immersiveBtn = existingShell.querySelector("#np-immersive-btn");
@@ -732,8 +751,11 @@ export function renderNowPlayingView(container, actions) {
         }
         const artistEl = stageEl.querySelector(".np-song-artist");
         if (artistEl) {
-          const nextArtist = `${current.artist || "Artista desconocido"} · ${current.album || ""}`;
-          if (artistEl.textContent !== nextArtist) artistEl.textContent = nextArtist;
+          const nextSig = `${current.artist || ""}|${current.album || ""}`;
+          if (artistEl.dataset.artistSig !== nextSig) {
+            artistEl.dataset.artistSig = nextSig;
+            artistEl.innerHTML = renderSongArtistMetaHtml(current);
+          }
         }
         if (stageEl.dataset.coverUrl !== coverUrl) {
           if (isClassic) {

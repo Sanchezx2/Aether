@@ -1,4 +1,13 @@
-import { bindRemoteImages, buildThumbUrl, formatTime, getCurrentTrack, isClassicShelfTheme, isTrackFavorite, state } from "../state.js";
+import {
+  bindRemoteImages,
+  buildThumbUrl,
+  formatTime,
+  getCurrentTrack,
+  isClassicShelfTheme,
+  isTrackFavorite,
+  normalizeTrackCoreTitle,
+  state,
+} from "../state.js";
 
 let activeExploreResizeObserver = null;
 
@@ -658,8 +667,18 @@ export function renderRemoteView(container, actions) {
     });
     container.querySelector("#btn-top-artist-play")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (state.remoteResults.length > 0) {
-        actions.playList(state.remoteResults, 0, topArtist.name);
+      const targetKey = String(topArtist.name || "").trim().toLowerCase();
+      const seenCore = new Set();
+      const byArtist = state.remoteResults.filter((t) => {
+        const art = String(t?.artist || "").toLowerCase();
+        if (!targetKey || !art.includes(targetKey)) return false;
+        const core = normalizeTrackCoreTitle(t.title);
+        if (!core || seenCore.has(core)) return false;
+        seenCore.add(core);
+        return true;
+      });
+      if (byArtist.length >= 2) {
+        actions.playList(byArtist, 0, topArtist.name);
       } else {
         actions.playArtist(topArtist.name);
       }
@@ -702,7 +721,8 @@ export function renderRemoteView(container, actions) {
     row.addEventListener("click", (ev) => {
       if (ev.target.closest("button")) return;
       const idx = Number(row.dataset.idx);
-      actions.playList(state.remoteResults, idx, `Búsqueda: ${state.remoteQuery}`);
+      const track = state.remoteResults[idx];
+      if (track) actions.playSearchTrack(track, state.remoteQuery);
     });
   });
 

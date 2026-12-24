@@ -538,6 +538,12 @@
   outline-offset: 2px;
 }
 
+:root[data-theme="classic-shelf"] .artist-inline-link:hover,
+:root[data-theme="classic-shelf"] .artist-inline-link:focus-visible {
+  color: var(--cs-brass-hi);
+  text-decoration-color: rgba(240, 207, 149, 0.72);
+}
+
 :root[data-theme="classic-shelf"] .view-hero h1,
 :root[data-theme="classic-shelf"] .artist-hero-title {
   font-family: var(--cs-serif);

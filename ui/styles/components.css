@@ -2549,6 +2549,28 @@
   font-size: 14px;
 }
 
+.artist-inline-link {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 140ms ease, text-decoration-color 140ms ease;
+}
+
+.artist-inline-link:hover,
+.artist-inline-link:focus-visible {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  outline: none;
+}
+
 .np-stage-actions {
   display: flex;
   flex-wrap: wrap;

@@ -541,7 +541,11 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         if (auto it = params.find("manual"); it != params.end() && it->second.is_bool()) {
             manual = it->second.as_bool(false);
         }
-        app_updater_.check_async(manual);
+        bool auto_apply = true;
+        if (auto it = params.find("autoApply"); it != params.end() && it->second.is_bool()) {
+            auto_apply = it->second.as_bool(true);
+        }
+        app_updater_.check_async(manual, auto_apply);
         return make_ok(app_updater_.get_state());
     }
 

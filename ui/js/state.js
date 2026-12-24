@@ -276,7 +276,7 @@ export const state = {
 
   appUpdate: {
     status: "idle", // idle | checking | up_to_date | available | downloading | installing | cancelled | error
-    currentVersion: "1.3.1",
+    currentVersion: "1.3.2",
     latestVersion: "",
     tagName: "",
     releaseUrl: "",
@@ -964,4 +964,187 @@ export function mergeExploreCategoryCovers(params, title, urls) {
       cat.thumbnailUrl = pool[0];
     }
   }
+}
+
+const OBVIOUS_COVER_RE = /\b(cover|tribute|karaoke|instrumental|piano version|guitar cover|drum cover|vocal cover|violin cover|lullaby|8d audio|nightcore|sped up|slowed|reverb)\b/i;
+
+export function normalizeTrackCoreTitle(rawTitle) {
+  let s = String(rawTitle ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  // Strip bracketed/parenthesized tags: (Acoustic), [Live], (Official Video), etc.
+  s = s.replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]\s*/g, " ");
+  // Strip trailing feat./ft.
+  s = s.replace(/\s+\b(?:feat|ft|featuring)\b\.?.*$/i, " ");
+  // Strip trailing version/cover descriptor after -, /, or |
+  s = s.replace(/\s*[-–—/|]\s*(?:cover|acoustic|acustico|acústico|live|en vivo|remix|remaster(?:ed)?|radio edit|edit|version|versión|karaoke|instrumental|tribute|demo|unplugged|session|slowed|sped up|nightcore).*$/i, " ");
+  return s.replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function isObviousCoverTrack(title, album = "") {
+  const joined = `${String(title || "")} ${String(album || "")}`;
+  return OBVIOUS_COVER_RE.test(joined);
+}
+
+export function isSameSongOrCover(seedTitle, candTitle, candAlbum = "") {
+  const seedCore = normalizeTrackCoreTitle(seedTitle);
+  const candCore = normalizeTrackCoreTitle(candTitle);
+  if (!seedCore || !candCore) return false;
+  if (seedCore === candCore) return true;
+  if (seedCore.length >= 6 && (candCore.includes(seedCore) || seedCore.includes(candCore))) {
+    return true;
+  }
+  const seedTokens = [...new Set(seedCore.split(" ").filter((w) => w.length >= 3))];
+  if (seedTokens.length >= 3) {
+    const candSet = new Set(candCore.split(" ").filter((w) => w.length >= 3));
+    let shared = 0;
+    for (const tok of seedTokens) {
+      if (candSet.has(tok)) shared += 1;
+    }
+    if (shared / seedTokens.length >= 0.8) return true;
+  }
+  if (isObviousCoverTrack(candTitle, candAlbum)) return true;
+  return false;
+}
+
+function getPrimaryArtistKey(artist) {
+  return String(artist || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bx\b)\s*/i)[0]
+    .trim();
+}
+
+export function filterDiverseRelatedTracks(candidates, seedTrack = null, existingTracks = [], maxCount = 12) {
+  const list = Array.isArray(candidates) ? candidates : [];
+  if (list.length === 0) return [];
+
+  const seedId = seedTrack ? (seedTrack.isRemote ? seedTrack.videoId : seedTrack.id) : "";
+  const seedTitle = String(seedTrack?.title || "");
+  const seedArtistKey = getPrimaryArtistKey(seedTrack?.artist || "");
+
+  const existingIds = new Set();
+  const existingTitles = new Set();
+  for (const t of Array.isArray(existingTracks) ? existingTracks : []) {
+    if (!t) continue;
+    const tid = t.isRemote ? t.videoId : t.id;
+    if (tid) existingIds.add(tid);
+    const core = normalizeTrackCoreTitle(t.title);
+    if (core) existingTitles.add(core);
+  }
+  if (seedId) existingIds.add(seedId);
+  const seedCore = normalizeTrackCoreTitle(seedTitle);
+  if (seedCore) existingTitles.add(seedCore);
+
+  const pool = [];
+  const seenTitles = new Set();
+  const seenIds = new Set();
+  for (const tr of list) {
+    if (!tr) continue;
+    const cid = tr.videoId || tr.id || "";
+    if (!cid || existingIds.has(cid) || seenIds.has(cid)) continue;
+    if (isObviousCoverTrack(tr.title, tr.album)) continue;
+    if (seedTitle && isSameSongOrCover(seedTitle, tr.title, tr.album)) continue;
+    const core = normalizeTrackCoreTitle(tr.title);
+    if (!core || existingTitles.has(core) || seenTitles.has(core)) continue;
+    seenIds.add(cid);
+    seenTitles.add(core);
+    pool.push(tr);
+  }
+
+  // Cap per-artist occurrences and greedily interleave so consecutive tracks vary artist
+  const artistCounts = new Map();
+  const remaining = [...pool];
+  const result = [];
+  let prevArtist = seedArtistKey;
+
+  while (remaining.length > 0 && result.length < maxCount) {
+    let pickIdx = remaining.findIndex((tr) => {
+      const ak = getPrimaryArtistKey(tr.artist);
+      const cap = ak && ak === seedArtistKey ? 2 : 3;
+      const used = artistCounts.get(ak) || 0;
+      return used < cap && (!prevArtist || ak !== prevArtist);
+    });
+    if (pickIdx < 0) {
+      pickIdx = remaining.findIndex((tr) => {
+        const ak = getPrimaryArtistKey(tr.artist);
+        const cap = ak && ak === seedArtistKey ? 2 : 3;
+        return (artistCounts.get(ak) || 0) < cap;
+      });
+    }
+    if (pickIdx < 0) break;
+    const [picked] = remaining.splice(pickIdx, 1);
+    const ak = getPrimaryArtistKey(picked.artist);
+    artistCounts.set(ak, (artistCounts.get(ak) || 0) + 1);
+    prevArtist = ak;
+    result.push(picked);
+  }
+
+  return result;
+}
+
+function escapeAttrHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+const UNKNOWN_ARTIST_NAMES = new Set([
+  "artista desconocido",
+  "unknown artist",
+  "unknown",
+  "desconocido",
+  "various artists",
+  "varios artistas",
+]);
+
+const ARTIST_SPLIT_RE = /(\s*,\s*|\s*;\s*|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring)\s+|\s+[x×]\s+)/i;
+
+export function parseArtistSegments(rawArtist) {
+  const raw = String(rawArtist ?? "").trim();
+  if (!raw) return [];
+  const parts = raw.split(ARTIST_SPLIT_RE);
+  const segments = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const text = parts[i];
+    if (!text) continue;
+    if (i % 2 === 1) {
+      segments.push({ type: "sep", text });
+    } else {
+      const cleaned = text.trim();
+      const lower = cleaned.toLowerCase();
+      const clickable =
+        cleaned.length > 0 &&
+        !UNKNOWN_ARTIST_NAMES.has(lower) &&
+        (typeof isRealArtistName === "function" ? isRealArtistName(cleaned) : true);
+      if (clickable) {
+        segments.push({ type: "artist", text });
+      } else {
+        segments.push({ type: "sep", text });
+      }
+    }
+  }
+  return segments;
+}
+
+export function renderArtistLinksHtml(rawArtist) {
+  const segments = parseArtistSegments(rawArtist);
+  if (segments.length === 0) {
+    return escapeAttrHtml(String(rawArtist ?? ""));
+  }
+  return segments
+    .map((seg) => {
+      if (seg.type !== "artist") {
+        return escapeAttrHtml(seg.text);
+      }
+      const trimmed = seg.text.trim();
+      const leading = seg.text.slice(0, seg.text.indexOf(trimmed));
+      const trailing = seg.text.slice(seg.text.indexOf(trimmed) + trimmed.length);
+      return `${escapeAttrHtml(leading)}<button type="button" class="artist-inline-link" data-open-artist="${escapeAttrHtml(trimmed)}">${escapeAttrHtml(trimmed)}</button>${escapeAttrHtml(trailing)}`;
+    })
+    .join("");
 }

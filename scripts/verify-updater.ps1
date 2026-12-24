@@ -3,13 +3,13 @@ $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $PSScriptRoot
 Push-Location $RootDir
 try {
-    Write-Host "=== 1. Version consistency check (1.3.1) ===" -ForegroundColor Cyan
+    Write-Host "=== 1. Version consistency check (1.3.2) ===" -ForegroundColor Cyan
     $verFiles = @(
-        @{ Path = "core-cpp\include\aether\version.hpp"; Pattern = 'kAppVersion = "1\.3\.1"' },
-        @{ Path = "ui\js\state.js"; Pattern = 'currentVersion: "1\.3\.1"' },
-        @{ Path = "ui\js\views\settingsView.js"; Pattern = '"1\.3\.1"' },
-        @{ Path = "installer\installaether.cpp"; Pattern = 'L"DisplayVersion", L"1\.3\.1"' },
-        @{ Path = "scripts\package-release.ps1"; Pattern = '\$Version = "1\.3\.1"' }
+        @{ Path = "core-cpp\include\aether\version.hpp"; Pattern = 'kAppVersion = "1\.3\.2"' },
+        @{ Path = "ui\js\state.js"; Pattern = 'currentVersion: "1\.3\.2"' },
+        @{ Path = "ui\js\views\settingsView.js"; Pattern = '"1\.3\.2"' },
+        @{ Path = "installer\installaether.cpp"; Pattern = 'L"DisplayVersion", L"1\.3\.2"' },
+        @{ Path = "scripts\package-release.ps1"; Pattern = '\$Version = "1\.3\.2"' }
     )
     $verFailed = 0
     foreach ($vf in $verFiles) {
@@ -51,11 +51,17 @@ import {
 assert.equal(normalizeVersion("v1.3"), "1.3.0");
 assert.equal(normalizeVersion(" 1.3.0 "), "1.3.0");
 assert.equal(normalizeVersion("V1.4.0-beta"), "1.4.0");
+assert.ok(CHANGELOG_ENTRIES["1.3.2"]);
 assert.ok(CHANGELOG_ENTRIES["1.3.1"]);
 assert.ok(CHANGELOG_ENTRIES["1.3.0"]);
+assert.equal(getChangelogForVersion("1.3.2").highlights.length, 3);
 assert.ok(getChangelogForVersion("1.3.1").highlights.length >= 2);
 assert.ok(getChangelogForVersion("1.3").highlights.length >= 3);
 
+// Upgrading from 1.3.1 to 1.3.2 -> MUST open once
+assert.equal(shouldShowWhatsNew({ currentVersion: "1.3.2", lastSeenVersion: "1.3.1", appUpdateStatus: "up_to_date" }), true);
+// Re-open after dismissing 1.3.2 -> MUST NOT open
+assert.equal(shouldShowWhatsNew({ currentVersion: "1.3.2", lastSeenVersion: "1.3.2", appUpdateStatus: "up_to_date" }), false);
 // Upgrading from 1.3.0 to 1.3.1 -> MUST open once
 assert.equal(shouldShowWhatsNew({ currentVersion: "1.3.1", lastSeenVersion: "1.3.0", appUpdateStatus: "up_to_date" }), true);
 // Re-open after dismissing 1.3.1 -> MUST NOT open

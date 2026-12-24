@@ -514,6 +514,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         app_updater.set_event_emitter([&window](const std::string& ev, const aether::JsonValue& payload) {
             window.post_event(ev, payload);
         });
+        app_updater.set_close_callback([&window]() {
+            window.close_window();
+        });
 
         std::thread bg_scan([&library, &window, scan_folder]() {
             auto scanned = library.scan_folder(scan_folder);
@@ -542,6 +545,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (bg_scan.joinable()) {
             bg_scan.join();
         }
+        app_updater.set_close_callback(nullptr);
         app_updater.set_event_emitter(nullptr);
         engine.set_event_emitter(nullptr);
     }

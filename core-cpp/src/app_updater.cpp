@@ -200,6 +200,11 @@ void AppUpdater::set_event_emitter(EventEmitter emitter) {
     emitter_ = std::move(emitter);
 }
 
+void AppUpdater::set_close_callback(std::function<void()> close_cb) {
+    std::lock_guard lock(mutex_);
+    close_cb_ = std::move(close_cb);
+}
+
 void AppUpdater::join_worker_if_done() {
     if (worker_.joinable() && !busy_.load()) {
         worker_.join();
@@ -280,7 +285,7 @@ void AppUpdater::set_terminal_state(const std::string& status,
     }
 }
 
-bool AppUpdater::check_async(bool manual) {
+bool AppUpdater::check_async(bool manual, bool auto_apply) {
     if (busy_.exchange(true)) {
         return false;
     }
@@ -299,12 +304,13 @@ bool AppUpdater::check_async(bool manual) {
     }
     emit_state();
     log_event("[check] started manual=" + std::string(manual ? "true" : "false") +
+              " autoApply=" + std::string(auto_apply ? "true" : "false") +
               " current=" + std::string(kAppVersion));
-    worker_ = std::thread(&AppUpdater::run_check_worker, this, manual);
+    worker_ = std::thread(&AppUpdater::run_check_worker, this, manual, auto_apply);
     return true;
 }
 
-void AppUpdater::run_check_worker(bool manual) {
+void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
     struct CheckGuard {
         AppUpdater* self;
         bool manual_flag;
@@ -518,6 +524,8 @@ void AppUpdater::run_check_worker(bool manual) {
               " tag=" + tag +
               " cmp=" + std::to_string(cmp) +
               " asset=" + (chosen_name.empty() ? "none" : chosen_name));
+    bool should_auto_download = false;
+    std::function<void()> close_cb_snapshot;
     {
         std::lock_guard lock(mutex_);
         tag_name_ = tag;
@@ -533,9 +541,16 @@ void AppUpdater::run_check_worker(bool manual) {
             asset_name_ = chosen_name;
             asset_url_ = chosen_url;
             asset_size_ = chosen_size;
-            message_ = !chosen_url.empty()
-                           ? ("Nueva versión v" + latest_ver + " disponible para instalar.")
-                           : ("Nueva versión v" + latest_ver + " disponible en GitHub (sin instalador .exe adjunto).");
+            close_cb_snapshot = close_cb_;
+            const bool valid_url = !chosen_url.empty() && is_allowed_github_url(utf8_to_wide(chosen_url));
+            if (auto_apply && valid_url && close_cb_snapshot && !auto_apply_attempted_.exchange(true)) {
+                should_auto_download = true;
+                message_ = "Nueva versión v" + latest_ver + " detectada. Descargando automáticamente...";
+            } else {
+                message_ = !chosen_url.empty()
+                               ? ("Nueva versión v" + latest_ver + " disponible para instalar.")
+                               : ("Nueva versión v" + latest_ver + " disponible en GitHub (sin instalador .exe adjunto).");
+            }
         } else if (cmp < 0) {
             status_ = "up_to_date";
             is_dev_build_ = true;
@@ -552,6 +567,24 @@ void AppUpdater::run_check_worker(bool manual) {
             message_ = "Tienes la última versión (v" + std::string(kAppVersion) + ").";
         }
     }
+
+    if (should_auto_download) {
+        log_event("[auto-update] newer release detected tag=" + tag + "; starting automatic download");
+        emit_state();
+        {
+            std::lock_guard lock(mutex_);
+            status_ = "downloading";
+            progress_ = 0;
+            downloaded_bytes_ = 0;
+            total_bytes_ = chosen_size;
+            message_ = "Descargando actualización " + tag + " automáticamente...";
+        }
+        guard.finalized = true;
+        emit_state();
+        run_download_worker(close_cb_snapshot);
+        return;
+    }
+
     guard.finalized = true;
     busy_.store(false);
     emit_state();

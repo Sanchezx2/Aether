@@ -235,6 +235,115 @@ def _is_clean_or_censored_track(title: str, album: str = "") -> bool:
     return False
 
 
+_OBVIOUS_COVER_RE = re.compile(
+    r"\b(cover|tribute|karaoke|instrumental|piano version|guitar cover|drum cover|vocal cover|violin cover|lullaby|8d audio|nightcore|sped up|slowed|reverb)\b",
+    re.IGNORECASE,
+)
+
+_TRAILING_VERSION_RE = re.compile(
+    r"\s*[-–—/|]\s*(?:cover|acoustic|acustico|live|en vivo|remix|remaster(?:ed)?|radio edit|edit|version|karaoke|instrumental|tribute|demo|unplugged|session|slowed|sped up|nightcore).*$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_core_title(raw_title: str) -> str:
+    s = _strip_accents_lower(raw_title)
+    s = _STRIP_BRACKETS_RE.sub(" ", s)
+    s = re.sub(r"\s+\b(?:feat|ft|featuring)\b\.?.*$", " ", s, flags=re.IGNORECASE)
+    s = _TRAILING_VERSION_RE.sub(" ", s)
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", s).split())
+
+
+def _is_obvious_cover_track(title: str, album: str = "") -> bool:
+    joined = f"{title or ''} {album or ''}"
+    return bool(_OBVIOUS_COVER_RE.search(_strip_accents_lower(joined)))
+
+
+def _is_same_song_or_cover(seed_title: str, cand_title: str, cand_album: str = "") -> bool:
+    seed_core = _normalize_core_title(seed_title)
+    cand_core = _normalize_core_title(cand_title)
+    if not seed_core or not cand_core:
+        return False
+    if seed_core == cand_core:
+        return True
+    if len(seed_core) >= 6 and (seed_core in cand_core or cand_core in seed_core):
+        return True
+    seed_tokens = {w for w in seed_core.split() if len(w) >= 3}
+    if len(seed_tokens) >= 3:
+        cand_tokens = {w for w in cand_core.split() if len(w) >= 3}
+        if cand_tokens and (len(seed_tokens & cand_tokens) / len(seed_tokens)) >= 0.8:
+            return True
+    if _is_obvious_cover_track(cand_title, cand_album):
+        return True
+    return False
+
+
+def _primary_artist_key(artist: str) -> str:
+    norm = _strip_accents_lower(artist or "")
+    return re.split(r"\s*(?:,|&|\bfeat\.?|\bft\.?|\bx\b)\s*", norm, maxsplit=1)[0].strip()
+
+
+def _diversify_related_tracks(
+    tracks: list[Any],
+    seed_title: str,
+    seed_artist: str,
+    limit: int,
+) -> list[Any]:
+    if not tracks:
+        return []
+    seed_core = _normalize_core_title(seed_title)
+    seed_artist_key = _primary_artist_key(seed_artist)
+
+    pool: list[Any] = []
+    seen_titles: set[str] = {seed_core} if seed_core else set()
+    seen_vids: set[str] = set()
+    for tr in tracks:
+        if tr.video_id in seen_vids:
+            continue
+        if _is_clean_or_censored_track(tr.title, tr.album):
+            continue
+        if _is_obvious_cover_track(tr.title, tr.album):
+            continue
+        if seed_title and _is_same_song_or_cover(seed_title, tr.title, tr.album):
+            continue
+        core = _normalize_core_title(tr.title)
+        if not core or core in seen_titles:
+            continue
+        seen_vids.add(tr.video_id)
+        seen_titles.add(core)
+        pool.append(tr)
+
+    artist_counts: dict[str, int] = {}
+    remaining = list(pool)
+    result: list[Any] = []
+    prev_artist = seed_artist_key
+
+    while remaining and len(result) < limit:
+        pick_idx = -1
+        for i, tr in enumerate(remaining):
+            ak = _primary_artist_key(tr.artist)
+            cap = 2 if (ak and ak == seed_artist_key) else 3
+            if artist_counts.get(ak, 0) < cap and (not prev_artist or ak != prev_artist):
+                pick_idx = i
+                break
+        if pick_idx < 0:
+            for i, tr in enumerate(remaining):
+                ak = _primary_artist_key(tr.artist)
+                cap = 2 if (ak and ak == seed_artist_key) else 3
+                if artist_counts.get(ak, 0) < cap:
+                    pick_idx = i
+                    break
+        if pick_idx < 0:
+            break
+        picked = remaining.pop(pick_idx)
+        ak = _primary_artist_key(picked.artist)
+        artist_counts[ak] = artist_counts.get(ak, 0) + 1
+        prev_artist = ak
+        result.append(picked)
+
+    return result
+
+
 def _dedupe_tracks_prefer_explicit(tracks: list[Any]) -> list[Any]:
     if not tracks:
         return []
@@ -880,55 +989,130 @@ class HybridRemoteProvider:
             return {"videoId": None, "tracks": []}
 
         bounded = max(1, min(int(limit), 25))
-        cache_key = f"{vid}:{bounded}"
+        cache_key = f"{vid}:{bounded}:v2"
         now = time.monotonic()
         with self._meta_cache_lock:
             cached = self._related_cache.get(cache_key)
             if cached and (now - cached[0]) < self.RELATED_TTL_SEC:
                 return cached[1]
 
-        tracks: list[RemoteTrack] = []
+        seed_title = str(title or "").strip()
+        seed_artist = str(artist or "").strip()
+        pool: list[RemoteTrack] = []
         seen: set[str] = {vid}
+        similar_artist_names: list[str] = []
+        seen_sim_artists: set[str] = set()
+
+        def _append_watch_item(item: dict[str, Any]) -> None:
+            cand_id = str(item.get("videoId") or "").strip()
+            if not cand_id or not _VIDEO_ID_RE.fullmatch(cand_id):
+                return
+            artists_list = item.get("artists") or []
+            artist_names = [
+                str(a.get("name", "") if isinstance(a, dict) else a).strip()
+                for a in artists_list
+                if (isinstance(a, dict) and a.get("name")) or (isinstance(a, str) and a.strip())
+            ]
+            cand_artist = ", ".join(artist_names) if artist_names else "Artista desconocido"
+            album_raw = item.get("album")
+            cand_album = str(album_raw.get("name") if isinstance(album_raw, dict) else (album_raw or "YouTube Music")).strip()
+            dur = item.get("duration_seconds")
+            if not isinstance(dur, int):
+                dur = _parse_duration_seconds(item.get("length") or item.get("duration"))
+            thumbs = item.get("thumbnail") or item.get("thumbnails") or []
+            thumb_url = _best_thumbnail_url(thumbs)
+            cand_title = str(item.get("title") or "Sin título").strip()
+
+            nonlocal seed_title, seed_artist
+            if cand_id == vid:
+                if not seed_title and cand_title:
+                    seed_title = cand_title
+                if not seed_artist and cand_artist != "Artista desconocido":
+                    seed_artist = cand_artist
+                return
+            if cand_id in seen:
+                return
+            seen.add(cand_id)
+            pool.append(
+                RemoteTrack(
+                    id=f"yt-{cand_id}",
+                    video_id=cand_id,
+                    title=cand_title,
+                    artist=cand_artist,
+                    album=cand_album,
+                    duration_sec=int(dur or 0),
+                    thumbnail_url=thumb_url,
+                    source="ytmusic",
+                    is_explicit=bool(item.get("isExplicit")),
+                )
+            )
 
         if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            ytm = self._get_ytmusic()
+            related_bid = ""
             try:
-                ytm = self._ytmusic_cls()
-                watch = ytm.get_watch_playlist(videoId=vid, limit=bounded + 4) or {}
+                watch = ytm.get_watch_playlist(videoId=vid, radio=True, limit=max(25, bounded * 2)) or {}
+                related_bid = str(watch.get("related") or "").strip()
                 for item in watch.get("tracks") or []:
-                    cand_id = str(item.get("videoId") or "")
-                    if not cand_id or cand_id in seen or not _VIDEO_ID_RE.fullmatch(cand_id):
-                        continue
-                    seen.add(cand_id)
-                    artists_list = item.get("artists") or []
-                    artist_names = [str(a.get("name", "")).strip() for a in artists_list if a.get("name")]
-                    cand_artist = ", ".join(artist_names) if artist_names else "Artista desconocido"
-                    album_info = item.get("album") or {}
-                    cand_album = str(album_info.get("name") or "YouTube Music").strip()
-                    dur = item.get("duration_seconds")
-                    if not isinstance(dur, int):
-                        dur = _parse_duration_seconds(item.get("length") or item.get("duration"))
-                    thumbs = item.get("thumbnail") or item.get("thumbnails") or []
-                    thumb_url = _best_thumbnail_url(thumbs)
-
-                    tracks.append(
-                        RemoteTrack(
-                            id=f"yt-{cand_id}",
-                            video_id=cand_id,
-                            title=str(item.get("title") or "Sin título").strip(),
-                            artist=cand_artist,
-                            album=cand_album,
-                            duration_sec=int(dur or 0),
-                            thumbnail_url=thumb_url,
-                            source="ytmusic",
-                            is_explicit=bool(item.get("isExplicit")),
-                        )
-                    )
-                    if len(tracks) >= bounded:
-                        break
+                    if isinstance(item, dict):
+                        _append_watch_item(item)
             except Exception:
-                tracks = []
+                pass
 
-        tracks = _dedupe_tracks_prefer_explicit(tracks)
+            if related_bid:
+                try:
+                    sections = ytm.get_song_related(related_bid) or []
+                    if isinstance(sections, list):
+                        for sec in sections:
+                            if not isinstance(sec, dict):
+                                continue
+                            contents = sec.get("contents") or []
+                            if not isinstance(contents, list):
+                                continue
+                            sec_title_norm = _strip_accents_lower(str(sec.get("title") or ""))
+                            for entry in contents:
+                                if not isinstance(entry, dict):
+                                    continue
+                                if entry.get("videoId"):
+                                    _append_watch_item(entry)
+                                elif "artist" in sec_title_norm or "artista" in sec_title_norm or (
+                                    entry.get("browseId", "").startswith("UC") and entry.get("title")
+                                ):
+                                    art_name = str(entry.get("title") or entry.get("name") or "").strip()
+                                    art_key = _primary_artist_key(art_name)
+                                    if art_name and art_key and art_key not in seen_sim_artists and art_key != _primary_artist_key(seed_artist):
+                                        seen_sim_artists.add(art_key)
+                                        similar_artist_names.append(art_name)
+                except Exception:
+                    pass
+
+            preview_diverse = _diversify_related_tracks(_dedupe_tracks_prefer_explicit(pool), seed_title, seed_artist, bounded)
+            distinct_artists = {_primary_artist_key(t.artist) for t in preview_diverse if t.artist}
+            if len(preview_diverse) < bounded or len(distinct_artists) < 3:
+                for sim_name in similar_artist_names[:3]:
+                    try:
+                        extra_songs, _ = self._search_ytmusic_ranked(sim_name, 5)
+                        for tr in extra_songs:
+                            if tr.video_id in seen:
+                                continue
+                            seen.add(tr.video_id)
+                            pool.append(tr)
+                    except Exception:
+                        continue
+                if seed_artist and len(pool) < bounded:
+                    try:
+                        own_songs, _ = self._search_ytmusic_ranked(seed_artist, 6)
+                        for tr in own_songs:
+                            if tr.video_id in seen:
+                                continue
+                            if _primary_artist_key(tr.artist) != _primary_artist_key(seed_artist):
+                                continue
+                            seen.add(tr.video_id)
+                            pool.append(tr)
+                    except Exception:
+                        pass
+
+        tracks = _diversify_related_tracks(_dedupe_tracks_prefer_explicit(pool), seed_title, seed_artist, bounded)
         result = {
             "videoId": vid,
             "tracks": [t.to_dict() for t in tracks],

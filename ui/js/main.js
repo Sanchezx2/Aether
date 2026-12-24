@@ -8,6 +8,7 @@ import {
   bindRemoteImages,
   buildThumbUrl,
   extractPrimaryArtist,
+  filterDiverseRelatedTracks,
   formatTime,
   getCurrentTrack,
   getRecommendedArtists,
@@ -168,7 +169,7 @@ let whatsNewCheckedThisBoot = false;
 function maybeShowWhatsNewOnStartup() {
   if (whatsNewCheckedThisBoot || state.miniMode || isWhatsNewOpen()) return;
   whatsNewCheckedThisBoot = true;
-  const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || "1.3.1";
+  const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || "1.3.2";
   const shouldOpen = shouldShowWhatsNew({
     currentVersion,
     lastSeenVersion: state.lastSeenChangelogVersion,
@@ -555,6 +556,7 @@ const activePollTimers = new Map();
 let liveSearchTimer = null;
 let liveSearchAbort = null;
 let liveSearchSeq = 0;
+let searchRadioSeq = 0;
 let manualUpdatePending = false;
 let lastNotifiedAppUpdateTag = "";
 let updaterFallbackTimer = null;
@@ -614,11 +616,19 @@ function handleAppUpdateState(upd) {
   const prevStatus = state.appUpdate?.status || "idle";
   state.appUpdate = { ...state.appUpdate, ...upd };
 
-  if (upd.status === "available" && !upd.manual && upd.tagName && upd.tagName !== lastNotifiedAppUpdateTag) {
+  if (
+    (upd.status === "available" || upd.status === "downloading") &&
+    upd.tagName &&
+    upd.tagName !== lastNotifiedAppUpdateTag
+  ) {
     lastNotifiedAppUpdateTag = upd.tagName;
-    showToast(`Nueva versión ${upd.tagName} disponible · Actualiza desde Ajustes`);
+    showToast(`Nueva versión ${upd.tagName} detectada · Descargando actualización automáticamente...`);
+  } else if (upd.status === "installing" && prevStatus !== "installing") {
+    showToast(`Instalando actualización ${upd.tagName || ""} y reiniciando Aether...`);
   } else if (upd.manual && prevStatus === "checking" && (upd.status === "up_to_date" || upd.status === "error")) {
     showToast(upd.message || "Comprobación finalizada");
+  } else if (prevStatus === "downloading" && (upd.status === "error" || upd.status === "cancelled")) {
+    showToast(upd.message || "No se pudo completar la actualización automática");
   }
 
   if (state.activeView === "settings") {
@@ -641,7 +651,7 @@ function scheduleAutoAppUpdateCheck() {
   autoAppUpdateScheduled = true;
   setTimeout(() => {
     if (!state.offlineMode) {
-      bridge.request("appUpdate.check", { manual: false }).catch(() => {});
+      bridge.request("appUpdate.check", { manual: false, autoApply: true }).catch(() => {});
       clearTimeout(appUpdateGuardTimer);
       appUpdateGuardTimer = setTimeout(async () => {
         if (state.appUpdate?.status === "checking") {
@@ -1019,7 +1029,7 @@ function renderSuggestionsDropdown() {
       const track = songs[idx];
       hideSuggestions();
       if (track) {
-        actions.playList(songs, idx, `Búsqueda: ${query}`);
+        actions.playSearchTrack(track, query);
         actions.navigate("now-playing");
       }
     });
@@ -1184,6 +1194,46 @@ const actions = {
   playList(tracks, startIndex = 0, contextTitle = "Cola de reproducción") {
     player.playTrackList(tracks, startIndex, contextTitle);
   },
+  async playSearchTrack(track, query = "") {
+    if (!track) return;
+    const seq = ++searchRadioSeq;
+    const label = `Radio: ${track.title || query || "Aether"}`;
+    player.playTrackList([track], 0, label);
+
+    if (state.offlineMode) return;
+    const seedKey = getTrackKey(track);
+    let diverse = [];
+    const cached = state.relatedByKey.get(seedKey);
+    if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
+      diverse = filterDiverseRelatedTracks(cached.tracks, track, state.queue, 12);
+    } else {
+      try {
+        const res = await bridge.request("remote.related", {
+          videoId: track.isRemote ? track.videoId : "",
+          title: track.title || "",
+          artist: track.artist || "",
+          limit: 15,
+        });
+        const rawTracks = Array.isArray(res?.tracks) ? res.tracks : [];
+        diverse = filterDiverseRelatedTracks(rawTracks, track, state.queue, 12);
+        state.relatedByKey.set(seedKey, {
+          tracks: diverse,
+          message: "",
+        });
+      } catch {
+        return;
+      }
+    }
+
+    if (seq !== searchRadioSeq) return;
+    const cur = getCurrentTrack();
+    if (!cur || getTrackKey(cur) !== seedKey) return;
+    const filteredToAppend = filterDiverseRelatedTracks(diverse, track, state.queue, 12);
+    if (filteredToAppend.length > 0) {
+      player.appendTracksToQueue(filteredToAppend);
+    }
+    notify("related");
+  },
   promotePlayedArtist(artistInput) {
     const rawName =
       artistInput && typeof artistInput === "object"
@@ -1289,8 +1339,9 @@ const actions = {
         artist: track.artist || "",
         limit: 15,
       });
+      const rawTracks = Array.isArray(res?.tracks) ? res.tracks : [];
       state.relatedByKey.set(key, {
-        tracks: Array.isArray(res?.tracks) ? res.tracks : [],
+        tracks: filterDiverseRelatedTracks(rawTracks, track, [track], 15),
         message: "",
       });
     } catch (err) {
@@ -1313,18 +1364,18 @@ const actions = {
           videoId: finishedTrack.isRemote ? finishedTrack.videoId : "",
           title: finishedTrack.title || "",
           artist: finishedTrack.artist || "",
-          limit: 12,
+          limit: 15,
         });
-        rel = { tracks: Array.isArray(res?.tracks) ? res.tracks : [] };
+        const rawTracks = Array.isArray(res?.tracks) ? res.tracks : [];
+        rel = { tracks: filterDiverseRelatedTracks(rawTracks, finishedTrack, [finishedTrack], 15) };
         state.relatedByKey.set(key, rel);
       } catch {
         return;
       }
     }
-    const existingIds = new Set(state.queue.map((t) => (t.isRemote ? t.videoId : t.id)));
-    const fresh = (rel.tracks || []).filter((t) => !existingIds.has(t.videoId));
+    const fresh = filterDiverseRelatedTracks(rel.tracks || [], finishedTrack, state.queue, 8);
     if (fresh.length > 0) {
-      player.appendTracksToQueue(fresh.slice(0, 8));
+      player.appendTracksToQueue(fresh);
       player.next(false);
     }
   },
@@ -3093,7 +3144,8 @@ function wireEvents() {
     miniHoverDragging = false;
   });
 
-  const openExpandedSong = async () => {
+  const openExpandedSong = async (ev) => {
+    if (ev?.target?.closest?.(".artist-inline-link")) return;
     if (!getCurrentTrack()) return;
     if (state.miniMode) {
       await actions.toggleMiniMode();
@@ -3102,6 +3154,21 @@ function wireEvents() {
       actions.navigate("now-playing");
     }
   };
+  document.getElementById("player-artist")?.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".artist-inline-link");
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const artistName = String(btn.dataset.openArtist || "").trim();
+    if (!artistName) return;
+    if (state.miniMode) {
+      await actions.toggleMiniMode();
+    }
+    if (state.immersiveMode) {
+      state.immersiveMode = false;
+    }
+    actions.openArtistProfile({ name: artistName });
+  });
   document.querySelector(".player-left .track-art")?.addEventListener("click", openExpandedSong);
   document.querySelector(".player-left .track-meta")?.addEventListener("click", openExpandedSong);
 

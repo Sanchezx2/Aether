@@ -1,4 +1,22 @@
 export const CHANGELOG_ENTRIES = {
+  "1.3.2": {
+    title: "Novedades de Aether 1.3.2",
+    subtitle: "Actualizaciones automáticas, mejor radio de similares y artistas clicables.",
+    highlights: [
+      {
+        label: "Actualización totalmente automática",
+        text: "Cuando hay una nueva release en GitHub, Aether la descarga en segundo plano, verifica su integridad PE, instala silenciosamente y se reinicia sola.",
+      },
+      {
+        label: "Similares y cola sin covers repetidos",
+        text: "Filtra covers, karaokes y versiones con el mismo título; usa la radio y temas relacionados reales priorizando variedad de artistas.",
+      },
+      {
+        label: "Artistas clicables en ambos temas",
+        text: "Pulsa cualquier artista (incluidos múltiples artistas separados por coma, &, feat., ft. o x) desde la barra inferior o la vista expandida para abrir su perfil.",
+      },
+    ],
+  },
   "1.3.1": {
     title: "Novedades de Aether 1.3.1",
     subtitle: "Ajuste rápido en el selector de temas de Ajustes.",
@@ -63,7 +81,7 @@ export function normalizeVersion(raw) {
 }
 
 export function getChangelogForVersion(version, fallbackNotes = "") {
-  const norm = normalizeVersion(version) || "1.3.1";
+  const norm = normalizeVersion(version) || "1.3.2";
   if (CHANGELOG_ENTRIES[norm]) {
     return { version: norm, ...CHANGELOG_ENTRIES[norm] };
   }
