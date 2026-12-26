@@ -1,0 +1,26 @@
+{
+  "name": "Aether",
+  "slug": "aether",
+  "version": "1.3.4",
+  "publisher": "Carlos",
+  "tagline": "Reproductor híbrido de escritorio",
+  "github": {
+    "owner": "Sanchezx2",
+    "repo": "Aether"
+  },
+  "windows": {
+    "appDataFolder": "Aether",
+    "installFolderName": "Aether",
+    "exeName": "aether.exe",
+    "installerName": "installaether.exe",
+    "uninstallerName": "uninstallaether.exe",
+    "windowClass": "AetherMainWindowClass",
+    "mutexName": "Local\\AetherDesktopSingleInstanceMutex",
+    "activateMessageName": "AetherDesktopActivateWindowMessage",
+    "uninstallRegSubKey": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Aether"
+  },
+  "assets": {
+    "icon": "/assets/aether-icon.svg",
+    "logo": "/assets/aether-logo.svg"
+  }
+}

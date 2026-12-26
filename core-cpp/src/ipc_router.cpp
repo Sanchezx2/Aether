@@ -214,8 +214,19 @@ JsonValue IpcRouter::make_error(const std::string& code, const std::string& mess
 JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& params) {
     if (method == "app.info") {
         JsonObject info;
-        info["name"] = "Aether";
+        info["name"] = std::string(kAppName);
         info["version"] = std::string(kAppVersion);
+        JsonObject brand;
+        brand["name"] = std::string(kAppName);
+        brand["slug"] = std::string(kAppSlug);
+        brand["version"] = std::string(kAppVersion);
+        brand["publisher"] = std::string(kAppPublisher);
+        brand["tagline"] = std::string(kAppTagline);
+        brand["githubOwner"] = std::string(kGithubRepoOwner);
+        brand["githubRepo"] = std::string(kGithubRepoName);
+        brand["icon"] = std::string(kBrandIconPath);
+        brand["logo"] = std::string(kBrandLogoPath);
+        info["brand"] = JsonValue(std::move(brand));
         info["phase"] = 1;
         info["mediaBaseUrl"] = media_base_url_;
         info["sessionToken"] = session_token_;

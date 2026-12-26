@@ -13,6 +13,17 @@ import {
 import { applyTrackBackdrop } from "./theme.js";
 import { notifyTurntableSeek, syncLyricsProgress, syncTurntableProgress } from "./views/nowPlayingView.js";
 
+const PREFETCH_MIN_PLAYED_SEC = 20;
+const PREFETCH_REMAINING_SEC = 45;
+const PREFETCH_MIN_SHORT_TRACK_SEC = 3;
+const PREFETCH_TTL_MS = 12 * 60 * 1000;
+const PREFETCH_MAX_ENTRIES = 8;
+
+const MAX_TRACK_RETRIES = 2;
+const RETRY_BACKOFF_MS = [450, 900];
+const MAX_CONSECUTIVE_SKIPS = 4;
+const SKIP_DELAY_MS = 350;
+
 function sanitizeQueueTracks(tracks, startIndex = -1) {
   const source = Array.isArray(tracks) ? tracks.map((t) => ({ ...t })) : [];
   if (source.length <= 1) {
@@ -48,6 +59,20 @@ class AetherPlayer {
     this._loadSeq = 0;
     this._streamAbort = null;
     this._clearing = false;
+
+    // Prefetch cache (videoId -> { stream, streamUrl, resolvedAtMs, ttlMs })
+    this._prefetchCache = new Map();
+    this._prefetchInFlightVideoId = "";
+    this._prefetchInFlightPromise = null;
+    this._prefetchAbort = null;
+    this._plannedShuffleNextIdx = -1;
+
+    // Silent retry & smart skip state
+    this._currentTrackRetryCount = 0;
+    this._consecutiveFailedTracks = 0;
+    this._attemptFailedHandled = false;
+    this._retryTimer = null;
+    this._skipTimer = null;
   }
 
   init(onToast, onAutoplayNext = null) {
@@ -62,7 +87,11 @@ class AetherPlayer {
 
     this.audio.addEventListener("playing", () => {
       state.isPlaying = true;
+      this._consecutiveFailedTracks = 0;
+      this._currentTrackRetryCount = 0;
+      this._attemptFailedHandled = false;
       this._setBuffering(false);
+      this._syncNowPlaying();
       this._syncPlayButtons();
     });
 
@@ -124,20 +153,203 @@ class AetherPlayer {
       if (this._clearing || !this.audio.getAttribute("src")) {
         return;
       }
-      this._setBuffering(false);
       const track = getCurrentTrack();
-      if (track && this._onToast) {
-        const msg = track.isRemote
-          ? `No se pudo reproducir el flujo remoto de "${track.title}". Tu cola y biblioteca local siguen activas.`
-          : `No se pudo reproducir "${track.title}"`;
-        this._onToast(msg);
-      }
-      state.isPlaying = false;
-      this._syncPlayButtons();
+      if (!track) return;
+      const errCode = this.audio.error?.code || 0;
+      this._handlePlaybackFailure(track, this._loadSeq, `audio_error_${errCode}`);
     });
   }
 
+  _clearPendingTimers() {
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+    if (this._skipTimer) {
+      clearTimeout(this._skipTimer);
+      this._skipTimer = null;
+    }
+  }
+
+  _cancelPrefetchInFlight() {
+    if (this._prefetchAbort) {
+      this._prefetchAbort.abort();
+      this._prefetchAbort = null;
+    }
+    this._prefetchInFlightVideoId = "";
+    this._prefetchInFlightPromise = null;
+  }
+
+  invalidatePrefetch(clearCache = true) {
+    this._plannedShuffleNextIdx = -1;
+    this._cancelPrefetchInFlight();
+    if (clearCache) {
+      this._prefetchCache.clear();
+    }
+  }
+
+  getPrefetchState() {
+    const entries = [];
+    const now = Date.now();
+    for (const [videoId, entry] of this._prefetchCache.entries()) {
+      entries.push({
+        videoId,
+        ageMs: now - entry.resolvedAtMs,
+        ttlMs: entry.ttlMs,
+        valid: (now - entry.resolvedAtMs) < entry.ttlMs,
+      });
+    }
+    return {
+      inFlightVideoId: this._prefetchInFlightVideoId,
+      plannedShuffleNextIdx: this._plannedShuffleNextIdx,
+      retryCount: this._currentTrackRetryCount,
+      consecutiveFailures: this._consecutiveFailedTracks,
+      cached: entries,
+    };
+  }
+
+  _getValidPrefetch(videoId) {
+    if (!videoId) return null;
+    const entry = this._prefetchCache.get(videoId);
+    if (!entry) return null;
+    if ((Date.now() - entry.resolvedAtMs) >= entry.ttlMs) {
+      this._prefetchCache.delete(videoId);
+      return null;
+    }
+    return entry;
+  }
+
+  _storePrefetch(videoId, stream, streamUrl) {
+    if (!videoId || !streamUrl) return;
+    const rawTtlSec = Number(stream?.ttlSec);
+    const serverTtlMs = Number.isFinite(rawTtlSec) && rawTtlSec > 60
+      ? Math.max(60 * 1000, (rawTtlSec - 120) * 1000)
+      : PREFETCH_TTL_MS;
+    const ttlMs = Math.min(PREFETCH_TTL_MS, serverTtlMs);
+    const resolvedAtMs = Number.isFinite(Number(stream?.resolvedAtMs)) && Number(stream.resolvedAtMs) > 0
+      ? Number(stream.resolvedAtMs)
+      : Date.now();
+
+    if (this._prefetchCache.has(videoId)) {
+      this._prefetchCache.delete(videoId);
+    }
+    this._prefetchCache.set(videoId, {
+      stream: stream || null,
+      streamUrl,
+      resolvedAtMs,
+      ttlMs,
+    });
+    while (this._prefetchCache.size > PREFETCH_MAX_ENTRIES) {
+      const oldestKey = this._prefetchCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this._prefetchCache.delete(oldestKey);
+    }
+  }
+
+  _peekNextQueueIndex(fromEnded = false) {
+    if (state.queue.length === 0) return -1;
+    if (fromEnded && state.repeatMode === "one") return -1;
+
+    if (state.shuffle && state.queue.length > 1) {
+      if (
+        this._plannedShuffleNextIdx >= 0 &&
+        this._plannedShuffleNextIdx < state.queue.length &&
+        this._plannedShuffleNextIdx !== state.queueIndex
+      ) {
+        return this._plannedShuffleNextIdx;
+      }
+      let nextIdx = state.queueIndex;
+      while (nextIdx === state.queueIndex) {
+        nextIdx = Math.floor(Math.random() * state.queue.length);
+      }
+      this._plannedShuffleNextIdx = nextIdx;
+      return nextIdx;
+    }
+
+    if (state.queueIndex + 1 < state.queue.length) {
+      return state.queueIndex + 1;
+    }
+    if (state.queue.length > 1 && (state.repeatMode === "all" || !fromEnded)) {
+      return 0;
+    }
+    return -1;
+  }
+
+  _onQueueChanged() {
+    this._plannedShuffleNextIdx = -1;
+    const nextIdx = this._peekNextQueueIndex(true);
+    const nextTrack = nextIdx >= 0 ? state.queue[nextIdx] : null;
+    if (
+      this._prefetchInFlightVideoId &&
+      (!nextTrack || !nextTrack.isRemote || nextTrack.videoId !== this._prefetchInFlightVideoId)
+    ) {
+      this._cancelPrefetchInFlight();
+    }
+    if (state.isPlaying && !this.audio.paused) {
+      this._maybePrefetchNext();
+    }
+  }
+
+  _maybePrefetchNext() {
+    if (this.audio.paused || !state.isPlaying) return;
+    if (state.repeatMode === "one") return;
+
+    const cur = this.audio.currentTime || 0;
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0
+      ? this.audio.duration
+      : (getCurrentTrack()?.durationSec || 0);
+
+    const reachedElapsedWindow = cur >= PREFETCH_MIN_PLAYED_SEC;
+    const reachedRemainingWindow = dur > 0 && cur >= PREFETCH_MIN_SHORT_TRACK_SEC && (dur - cur) <= PREFETCH_REMAINING_SEC;
+    if (!reachedElapsedWindow && !reachedRemainingWindow) {
+      return;
+    }
+
+    const nextIdx = this._peekNextQueueIndex(true);
+    if (nextIdx < 0 || nextIdx === state.queueIndex) return;
+    const nextTrack = state.queue[nextIdx];
+    if (!nextTrack || !nextTrack.isRemote || !nextTrack.videoId) return;
+
+    const vid = nextTrack.videoId;
+    if (this._getValidPrefetch(vid)) return;
+    if (this._prefetchInFlightVideoId === vid) return;
+
+    this._cancelPrefetchInFlight();
+    const controller = new AbortController();
+    this._prefetchAbort = controller;
+    this._prefetchInFlightVideoId = vid;
+
+    const promise = bridge
+      .request("remote.stream", { videoId: vid }, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return null;
+        const stream = res?.stream || null;
+        const streamUrl = res?.streamUrl || buildMediaUrl(nextTrack);
+        if (stream) {
+          if (!nextTrack.durationSec && stream.durationSec) {
+            rememberTrackDuration(nextTrack, stream.durationSec);
+          }
+          if (!nextTrack.thumbnailUrl && stream.thumbnailUrl) {
+            nextTrack.thumbnailUrl = stream.thumbnailUrl;
+          }
+        }
+        this._storePrefetch(vid, stream, streamUrl);
+        return this._getValidPrefetch(vid);
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (this._prefetchInFlightVideoId === vid) {
+          this._prefetchInFlightVideoId = "";
+          this._prefetchInFlightPromise = null;
+          this._prefetchAbort = null;
+        }
+      });
+
+    this._prefetchInFlightPromise = promise;
+  }
+
   _stopAudioImmediately() {
+    this._clearPendingTimers();
     if (this._streamAbort) {
       this._streamAbort.abort();
       this._streamAbort = null;
@@ -167,13 +379,100 @@ class AetherPlayer {
     loadingBar?.classList.toggle("hidden", !state.isBuffering);
   }
 
+  _setStatusSubtitle(label, track) {
+    const artistEl = document.getElementById("player-artist");
+    if (!artistEl) return;
+    const suffix = track?.artist ? ` · ${track.artist}` : "";
+    artistEl.textContent = `${label}${suffix}`;
+  }
+
+  _handlePlaybackFailure(track, seq, reason) {
+    if (!track || seq !== this._loadSeq || this._attemptFailedHandled) {
+      return;
+    }
+    this._attemptFailedHandled = true;
+    console.warn(`[Player] Playback failure on "${track.title}" (retry=${this._currentTrackRetryCount}, streak=${this._consecutiveFailedTracks}):`, reason);
+
+    if (track.videoId) {
+      this._prefetchCache.delete(track.videoId);
+    }
+
+    // 1. Silent auto-retry (up to MAX_TRACK_RETRIES) refreshing yt-dlp URL from scratch
+    if (track.isRemote && track.videoId && this._currentTrackRetryCount < MAX_TRACK_RETRIES) {
+      const nextRetry = this._currentTrackRetryCount + 1;
+      this._currentTrackRetryCount = nextRetry;
+      const delayMs = RETRY_BACKOFF_MS[nextRetry - 1] ?? 900;
+      this._setBuffering(true);
+      this._setStatusSubtitle(`Reconectando (intento ${nextRetry}/${MAX_TRACK_RETRIES})...`, track);
+      state.isPlaying = false;
+      this._syncPlayButtons();
+
+      this._retryTimer = setTimeout(() => {
+        this._retryTimer = null;
+        if (seq !== this._loadSeq) return;
+        this._loadAndPlayCurrent({
+          forceRefresh: true,
+          retryAttempt: nextRetry,
+          preserveFailureStreak: true,
+        });
+      }, delayMs);
+      return;
+    }
+
+    // 2. Smart emergency skip with anti-loop brake
+    this._setBuffering(false);
+    state.isPlaying = false;
+    this._syncPlayButtons();
+
+    this._consecutiveFailedTracks += 1;
+    const canSkipToAnother = state.queue.length > 1 && this._peekNextQueueIndex(false) !== state.queueIndex && this._peekNextQueueIndex(false) >= 0;
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+
+    if (offline || !canSkipToAnother || this._consecutiveFailedTracks >= MAX_CONSECUTIVE_SKIPS) {
+      this._syncNowPlaying();
+      if (this._onToast) {
+        if (offline) {
+          this._onToast("Sin conexión a internet. Reproducción detenida.");
+        } else if (this._consecutiveFailedTracks >= MAX_CONSECUTIVE_SKIPS) {
+          this._onToast(`Se detuvo la reproducción tras ${MAX_CONSECUTIVE_SKIPS} pistas fallidas seguidas.`);
+        } else {
+          this._onToast(`No se pudo reproducir «${track.title || "esta pista"}».`);
+        }
+      }
+      return;
+    }
+
+    if (this._onToast) {
+      this._onToast(`No se pudo reproducir «${track.title || "esta pista"}», saltando a la siguiente...`);
+    }
+
+    this._skipTimer = setTimeout(() => {
+      this._skipTimer = null;
+      if (seq !== this._loadSeq) return;
+      this._advanceAfterFailure();
+    }, SKIP_DELAY_MS);
+  }
+
+  _advanceAfterFailure() {
+    if (state.queue.length === 0) return;
+    const nextIdx = this._peekNextQueueIndex(false);
+    if (nextIdx < 0 || nextIdx === state.queueIndex) return;
+    this._plannedShuffleNextIdx = -1;
+    state.queueIndex = nextIdx;
+    this._loadAndPlayCurrent({ preserveFailureStreak: true });
+    notify("queue");
+  }
+
   playTrackList(tracks, startIndex = 0, contextTitle = "Cola de reproducción") {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
     const { list, idx } = sanitizeQueueTracks(tracks, startIndex);
     state.queue = list;
     state.queueIndex = idx;
     state.queueContextTitle = contextTitle;
+    this._consecutiveFailedTracks = 0;
+    this._plannedShuffleNextIdx = -1;
     this._loadAndPlayCurrent();
+    this._onQueueChanged();
     notify("queue");
   }
 
@@ -182,10 +481,12 @@ class AetherPlayer {
     state.queue.push({ ...track });
     if (state.queueIndex === -1) {
       state.queueIndex = 0;
+      this._consecutiveFailedTracks = 0;
       this._loadAndPlayCurrent();
     } else if (this._onToast) {
       this._onToast(`Añadido a la cola: ${track.title}`);
     }
+    this._onQueueChanged();
     notify("queue");
   }
 
@@ -195,33 +496,44 @@ class AetherPlayer {
     for (const t of list) {
       state.queue.push(t);
     }
+    this._onQueueChanged();
     notify("queue");
   }
 
   playQueueIndex(idx) {
     if (idx < 0 || idx >= state.queue.length) return;
     state.queueIndex = idx;
+    this._consecutiveFailedTracks = 0;
+    this._plannedShuffleNextIdx = -1;
     this._loadAndPlayCurrent();
+    this._onQueueChanged();
     notify("queue");
   }
 
   removeFromQueue(idx) {
     if (idx < 0 || idx >= state.queue.length) return;
     const removingCurrent = idx === state.queueIndex;
+    const removed = state.queue[idx];
+    if (removed?.videoId) {
+      this._prefetchCache.delete(removed.videoId);
+    }
     state.queue.splice(idx, 1);
     if (state.queue.length === 0) {
       state.queueIndex = -1;
       this._loadSeq += 1;
+      this.invalidatePrefetch(true);
       this._stopAudioImmediately();
       this._setBuffering(false);
       this._syncNowPlaying();
       applyTrackBackdrop(null);
     } else if (removingCurrent) {
       state.queueIndex = Math.min(idx, state.queue.length - 1);
+      this._consecutiveFailedTracks = 0;
       this._loadAndPlayCurrent();
     } else if (idx < state.queueIndex) {
       state.queueIndex -= 1;
     }
+    this._onQueueChanged();
     notify("queue");
   }
 
@@ -229,6 +541,8 @@ class AetherPlayer {
     state.queue = [];
     state.queueIndex = -1;
     this._loadSeq += 1;
+    this._consecutiveFailedTracks = 0;
+    this.invalidatePrefetch(true);
     this._stopAudioImmediately();
     this._setBuffering(false);
     this._syncNowPlaying();
@@ -244,8 +558,17 @@ class AetherPlayer {
       }
       return;
     }
+    if (!this.audio.getAttribute("src")) {
+      this._consecutiveFailedTracks = 0;
+      this._loadAndPlayCurrent();
+      return;
+    }
     if (this.audio.paused) {
-      this.audio.play().catch(() => {});
+      this.audio.play().catch((err) => {
+        if (err?.name !== "AbortError") {
+          this._handlePlaybackFailure(track, this._loadSeq, err?.message || "play_error");
+        }
+      });
     } else {
       this.audio.pause();
     }
@@ -253,28 +576,25 @@ class AetherPlayer {
 
   next(fromEnded = false) {
     if (state.queue.length === 0) return;
-
-    if (state.shuffle && state.queue.length > 1) {
-      let nextIdx = state.queueIndex;
-      while (nextIdx === state.queueIndex) {
-        nextIdx = Math.floor(Math.random() * state.queue.length);
-      }
-      state.queueIndex = nextIdx;
-      this._loadAndPlayCurrent();
-      notify("queue");
-      return;
+    if (!fromEnded) {
+      this._consecutiveFailedTracks = 0;
     }
 
-    if (state.queueIndex + 1 < state.queue.length) {
-      state.queueIndex += 1;
-      this._loadAndPlayCurrent();
+    const nextIdx = this._peekNextQueueIndex(fromEnded);
+    if (nextIdx >= 0) {
+      this._plannedShuffleNextIdx = -1;
+      state.queueIndex = nextIdx;
+      this._loadAndPlayCurrent({ preserveFailureStreak: fromEnded });
+      this._onQueueChanged();
       notify("queue");
       return;
     }
 
     if (state.repeatMode === "all" || !fromEnded) {
+      this._plannedShuffleNextIdx = -1;
       state.queueIndex = 0;
-      this._loadAndPlayCurrent();
+      this._loadAndPlayCurrent({ preserveFailureStreak: fromEnded });
+      this._onQueueChanged();
       notify("queue");
     } else {
       state.isPlaying = false;
@@ -289,6 +609,7 @@ class AetherPlayer {
       this.audio.currentTime = 0;
       return;
     }
+    this._consecutiveFailedTracks = 0;
     if (state.queueIndex > 0) {
       state.queueIndex -= 1;
     } else if (state.repeatMode === "all") {
@@ -298,12 +619,14 @@ class AetherPlayer {
       return;
     }
     this._loadAndPlayCurrent();
+    this._onQueueChanged();
     notify("queue");
   }
 
   toggleShuffle() {
     state.shuffle = !state.shuffle;
     bridge.request("config.update", { shuffle: state.shuffle }).catch(() => {});
+    this._onQueueChanged();
     notify("controls");
   }
 
@@ -312,6 +635,7 @@ class AetherPlayer {
     const next = order[(order.indexOf(state.repeatMode) + 1) % order.length];
     state.repeatMode = next;
     bridge.request("config.update", { repeatMode: next }).catch(() => {});
+    this._onQueueChanged();
     notify("controls");
   }
 
@@ -349,12 +673,17 @@ class AetherPlayer {
     this._syncProgress();
   }
 
-  async _loadAndPlayCurrent() {
+  async _loadAndPlayCurrent({ forceRefresh = false, retryAttempt = 0, preserveFailureStreak = false } = {}) {
     const track = getCurrentTrack();
     if (!track) return;
     const seq = ++this._loadSeq;
+    this._currentTrackRetryCount = retryAttempt;
+    this._attemptFailedHandled = false;
+    if (!preserveFailureStreak && retryAttempt === 0) {
+      this._consecutiveFailedTracks = 0;
+    }
 
-    // 1. Immediately halt and clear previous track audio & cancel pending requests
+    // 1. Immediately halt previous track audio & cancel pending requests
     this._stopAudioImmediately();
     const controller = new AbortController();
     this._streamAbort = controller;
@@ -362,50 +691,82 @@ class AetherPlayer {
     this._setBuffering(true);
     this._syncNowPlaying();
     applyTrackBackdrop(track);
-    notify("track-changed");
+    if (retryAttempt === 0) {
+      notify("track-changed");
+    }
+
+    let resolvedStreamUrl = "";
 
     if (track.isRemote && track.videoId) {
-      const artistEl = document.getElementById("player-artist");
-      if (artistEl) {
-        artistEl.textContent = `Cargando flujo remoto · ${track.artist || ""}`;
-      }
-      try {
-        const res = await bridge.request(
-          "remote.stream",
-          { videoId: track.videoId },
-          { signal: controller.signal }
-        );
+      const vid = track.videoId;
+      let prefetched = (!forceRefresh && retryAttempt === 0) ? this._getValidPrefetch(vid) : null;
+
+      if (!prefetched && !forceRefresh && retryAttempt === 0 && this._prefetchInFlightVideoId === vid && this._prefetchInFlightPromise) {
+        this._setStatusSubtitle("Cargando flujo remoto", track);
+        prefetched = await this._prefetchInFlightPromise;
         if (seq !== this._loadSeq) return;
-        if (res?.stream) {
-          if (!track.durationSec && res.stream.durationSec) {
-            track.durationSec = res.stream.durationSec;
+      }
+
+      if (prefetched) {
+        if (prefetched.stream) {
+          if (!track.durationSec && prefetched.stream.durationSec) {
+            track.durationSec = prefetched.stream.durationSec;
           }
-          if (!track.thumbnailUrl && res.stream.thumbnailUrl) {
-            track.thumbnailUrl = res.stream.thumbnailUrl;
+          if (!track.thumbnailUrl && prefetched.stream.thumbnailUrl) {
+            track.thumbnailUrl = prefetched.stream.thumbnailUrl;
             applyTrackBackdrop(track);
           }
         }
+        resolvedStreamUrl = prefetched.streamUrl || buildMediaUrl(track);
         this._syncNowPlaying();
-      } catch (err) {
-        if (err.name === "AbortError" || seq !== this._loadSeq) return;
-        this._setBuffering(false);
-        this._syncNowPlaying();
-        state.isPlaying = false;
-        this._syncPlayButtons();
-        if (this._onToast) {
-          this._onToast(`Error al extraer flujo remoto: ${err.message}`);
+      } else {
+        this._setStatusSubtitle(
+          retryAttempt > 0
+            ? `Reconectando (intento ${retryAttempt}/${MAX_TRACK_RETRIES})...`
+            : "Cargando flujo remoto",
+          track
+        );
+        try {
+          const res = await bridge.request(
+            "remote.stream",
+            forceRefresh ? { videoId: vid, forceRefresh: true } : { videoId: vid },
+            { signal: controller.signal }
+          );
+          if (seq !== this._loadSeq) return;
+          if (res?.stream) {
+            if (!track.durationSec && res.stream.durationSec) {
+              track.durationSec = res.stream.durationSec;
+            }
+            if (!track.thumbnailUrl && res.stream.thumbnailUrl) {
+              track.thumbnailUrl = res.stream.thumbnailUrl;
+              applyTrackBackdrop(track);
+            }
+          }
+          const cacheBuster = retryAttempt > 0 ? `retry=${retryAttempt}&ts=${Date.now()}` : "";
+          resolvedStreamUrl = cacheBuster
+            ? buildMediaUrl(track, cacheBuster)
+            : (res?.streamUrl || buildMediaUrl(track));
+          if (retryAttempt === 0 && res?.streamUrl) {
+            this._storePrefetch(vid, res.stream, res.streamUrl);
+          }
+          if (retryAttempt === 0) {
+            this._syncNowPlaying();
+          }
+        } catch (err) {
+          if (err?.name === "AbortError" || seq !== this._loadSeq) return;
+          this._handlePlaybackFailure(track, seq, err?.message || "stream_resolve_failed");
+          return;
         }
-        return;
       }
     }
 
     if (seq !== this._loadSeq) return;
-    const url = buildMediaUrl(track);
+    const url = resolvedStreamUrl || buildMediaUrl(track, retryAttempt > 0 ? `retry=${retryAttempt}&ts=${Date.now()}` : "");
     this.audio.src = url;
     this.audio.play().catch((err) => {
-      if (seq === this._loadSeq) {
-        console.warn("[Player] play() error:", err);
-      }
+      if (seq !== this._loadSeq) return;
+      if (err?.name === "AbortError") return;
+      this._handlePlaybackFailure(track, seq, err?.message || "audio_play_rejected");
     });
   }
 
@@ -467,6 +828,7 @@ class AetherPlayer {
     document.documentElement.style.setProperty("--progress-pct", `${(ratio * 100).toFixed(2)}%`);
     syncLyricsProgress(cur, dur || getCurrentTrack()?.durationSec || 0);
     syncTurntableProgress(cur, dur || getCurrentTrack()?.durationSec || 0);
+    this._maybePrefetchNext();
   }
 }
 

@@ -67,6 +67,14 @@
   --skeleton-base: rgba(235, 202, 158, 0.08);
   --skeleton-highlight: rgba(212, 161, 90, 0.22);
 
+  --bg: var(--bg-base);
+  --surface: var(--bg-surface);
+  --radius: 6px;
+  --font: var(--font-sans);
+  --font-display: var(--cs-serif);
+  --player-style: console-walnut;
+  --player-radius: 8px;
+
   --cs-brass: #d5a662;
   --cs-brass-hi: #f0cf95;
   --cs-brass-lo: #855e2c;
@@ -268,11 +276,11 @@
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.no-track):not(.mini-mode) .sidebar {
-  padding-bottom: 104px;
+  padding-bottom: var(--sidebar-bottom-clearance);
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.no-track):not(.mini-mode) .view-container {
-  padding-bottom: 112px;
+  padding-bottom: var(--view-bottom-clearance);
 }
 
 :root[data-theme="classic-shelf"] .app-shell.no-track:not(.mini-mode) .view-container {
@@ -423,14 +431,14 @@
   -webkit-backdrop-filter: none;
 }
 
-/* Floating Opaque Walnut & Aged-Brass Hi-Fi Player Console (exact Aether geometry) */
+/* Floating Opaque Walnut & Aged-Brass Hi-Fi Player Console (inherits shared geometry tokens) */
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar {
-  left: 18px;
-  right: 18px;
-  bottom: 14px;
-  height: 76px;
-  padding: 9px 20px;
-  border-radius: 8px;
+  left: var(--player-inset-x);
+  right: var(--player-inset-x);
+  bottom: var(--player-inset-bottom);
+  height: var(--player-height);
+  padding: var(--player-padding-y) var(--player-padding-x);
+  border-radius: var(--player-radius);
   border: 1px solid rgba(206, 162, 96, 0.56);
   background:
     linear-gradient(180deg, rgba(255, 224, 168, 0.07) 0%, rgba(28, 17, 10, 0.44) 16%, rgba(16, 9, 5, 0.58) 74%, rgba(8, 4, 2, 0.80) 100%),
@@ -447,8 +455,8 @@
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .track-art {
-  width: 44px;
-  height: 44px;
+  width: var(--player-art-size);
+  height: var(--player-art-size);
   border-radius: 5px;
   border: 1px solid rgba(212, 168, 102, 0.48);
   box-shadow:
@@ -506,8 +514,8 @@
 }
 
 :root[data-theme="classic-shelf"] .app-shell:not(.mini-mode) .player-bar .play-btn {
-  width: 38px;
-  height: 38px;
+  width: var(--player-play-btn-size);
+  height: var(--player-play-btn-size);
   background: linear-gradient(180deg, #f3d296 0%, #c9944d 52%, #9a692c 100%);
   color: #1a1008;
   border: 1px solid rgba(255, 236, 196, 0.62);

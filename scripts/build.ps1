@@ -10,6 +10,12 @@ $BuildDir = Join-Path $RootDir "build"
 $DepsInclude = Join-Path $RootDir ".deps\webview2\include\WebView2.h"
 $DepsLoader = Join-Path $RootDir ".deps\webview2\x64\WebView2Loader.dll"
 
+# Keep C++ and UI brand/version metadata synchronized from app-metadata.json
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "sync-metadata.ps1")
+if ($LASTEXITCODE -ne 0) {
+    throw "sync-metadata.ps1 failed with exit code $LASTEXITCODE"
+}
+
 if (-not ((Test-Path $DepsInclude) -and (Test-Path $DepsLoader))) {
     Write-Host "[Aether] Bootstrapping WebView2 dependencies..."
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "bootstrap-deps.ps1")

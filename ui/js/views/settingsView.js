@@ -1,3 +1,4 @@
+import { getAppVersion } from "../brand.js";
 import { POMODORO_SOUNDS, pomodoro } from "../pomodoro.js";
 import { HERO_GEAR_1_PATH, HERO_GEAR_2_PATH, destroySettingsDecor, startSettingsDecor } from "../settingsDecor.js";
 import { THEME_PRESETS, isClassicShelfTheme, state } from "../state.js";
@@ -45,7 +46,7 @@ function getUpdaterUiMeta(upd) {
 
 function getAppUpdateUiMeta(upd) {
   const status = upd?.status || "idle";
-  const currentVer = upd?.currentVersion || state.appInfo?.version || "1.3.3";
+  const currentVer = upd?.currentVersion || state.appInfo?.version || getAppVersion();
   const busy = status === "checking" || status === "downloading" || status === "installing";
   let dotClass = "ok";
   if (busy) {

@@ -1,6 +1,6 @@
 #include "aether/app_updater.hpp"
+#include "aether/app_metadata.hpp"
 #include "aether/utf8_util.hpp"
-#include "aether/version.hpp"
 
 #include <windows.h>
 #include <winhttp.h>
@@ -19,6 +19,17 @@
 namespace aether {
 
 namespace {
+
+constexpr int kMaxDownloadAttempts = 3;
+constexpr int kMaxAutoAttemptsForTarget = 2;
+constexpr int kMaxFailuresForTarget = 2;
+constexpr int64_t kAutoRetryCooldownSec = 30 * 60;  // 30 minutes
+constexpr int kMaxManualAttemptsPerSession = 2;
+constexpr DWORD kReadStallTimeoutMs = 45000;
+
+int64_t unix_now_sec() {
+    return static_cast<int64_t>(std::time(nullptr));
+}
 
 std::string utc_now_iso() {
     auto now = std::chrono::system_clock::now();
@@ -40,14 +51,89 @@ void append_updater_log(const std::filesystem::path& logs_dir, const std::string
     out << utc_now_iso() << " " << message << "\n";
 }
 
-bool verify_pe_magic_header(const std::filesystem::path& file_path) {
+bool verify_pe_executable_header(const std::filesystem::path& file_path) {
     std::ifstream in(file_path, std::ios::binary);
     if (!in.is_open()) {
         return false;
     }
-    char magic[2]{};
-    in.read(magic, 2);
-    return in.gcount() == 2 && magic[0] == 'M' && magic[1] == 'Z';
+    unsigned char dos[64]{};
+    in.read(reinterpret_cast<char*>(dos), sizeof(dos));
+    if (in.gcount() != static_cast<std::streamsize>(sizeof(dos))) {
+        return false;
+    }
+    if (dos[0] != 'M' || dos[1] != 'Z') {
+        return false;
+    }
+    uint32_t pe_offset = static_cast<uint32_t>(dos[0x3C]) |
+                         (static_cast<uint32_t>(dos[0x3D]) << 8) |
+                         (static_cast<uint32_t>(dos[0x3E]) << 16) |
+                         (static_cast<uint32_t>(dos[0x3F]) << 24);
+    if (pe_offset < 64 || pe_offset > 16 * 1024 * 1024) {
+        return false;
+    }
+    in.seekg(static_cast<std::streamoff>(pe_offset), std::ios::beg);
+    unsigned char pe[4]{};
+    in.read(reinterpret_cast<char*>(pe), sizeof(pe));
+    return in.gcount() == 4 && pe[0] == 'P' && pe[1] == 'E' && pe[2] == 0 && pe[3] == 0;
+}
+
+bool verify_zip_magic_header(const std::filesystem::path& file_path) {
+    std::ifstream in(file_path, std::ios::binary);
+    if (!in.is_open()) {
+        return false;
+    }
+    unsigned char magic[4]{};
+    in.read(reinterpret_cast<char*>(magic), sizeof(magic));
+    return in.gcount() == 4 && magic[0] == 'P' && magic[1] == 'K' && magic[2] == 0x03 && magic[3] == 0x04;
+}
+
+std::wstring find_system_tar_exe() {
+    wchar_t sys_dir[MAX_PATH]{};
+    UINT len = GetSystemDirectoryW(sys_dir, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        std::filesystem::path candidate = std::filesystem::path(std::wstring(sys_dir, len)) / L"tar.exe";
+        std::error_code ec;
+        if (std::filesystem::exists(candidate, ec)) {
+            return candidate.wstring();
+        }
+    }
+    return L"tar.exe";
+}
+
+bool run_hidden_tar_extract(const std::filesystem::path& zip_path, const std::filesystem::path& dest_dir, DWORD& exit_code_out) {
+    std::error_code ec;
+    std::filesystem::remove_all(dest_dir, ec);
+    std::filesystem::create_directories(dest_dir, ec);
+
+    std::wostringstream cmd;
+    cmd << L"\"" << find_system_tar_exe() << L"\" -xf \"" << zip_path.wstring()
+        << L"\" -C \"" << dest_dir.wstring() << L"\"";
+    std::wstring cmd_str = cmd.str();
+    std::vector<wchar_t> cmd_buf(cmd_str.begin(), cmd_str.end());
+    cmd_buf.push_back(L'\0');
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        exit_code_out = GetLastError();
+        return false;
+    }
+    DWORD wait_res = WaitForSingleObject(pi.hProcess, 120000);
+    DWORD code = 1;
+    if (wait_res == WAIT_OBJECT_0) {
+        GetExitCodeProcess(pi.hProcess, &code);
+    } else {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 1000);
+        code = WAIT_TIMEOUT;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    exit_code_out = code;
+    return code == 0;
 }
 
 std::string strip_version_prefix(std::string_view raw) {
@@ -181,7 +267,9 @@ bool query_location_header(HINTERNET request, std::wstring& location_out) {
 
 }  // namespace
 
-AppUpdater::AppUpdater(AppPaths paths) : paths_(std::move(paths)) {}
+AppUpdater::AppUpdater(AppPaths paths) : paths_(std::move(paths)) {
+    load_anti_loop_state();
+}
 
 AppUpdater::~AppUpdater() {
     stop();
@@ -193,6 +281,150 @@ int AppUpdater::compare_versions(std::string_view a, std::string_view b) {
 
 void AppUpdater::log_event(const std::string& message) const {
     append_updater_log(paths_.logs_dir, message);
+}
+
+void AppUpdater::load_anti_loop_state() {
+    std::filesystem::path state_path = paths_.logs_dir / L"updater-state.json";
+    std::ifstream in(state_path, std::ios::binary);
+    if (!in.is_open()) {
+        return;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    auto parsed = JsonValue::parse(ss.str());
+    if (!parsed || !parsed->is_object()) {
+        return;
+    }
+
+    AntiLoopState st;
+    if (const auto* v = parsed->get("lastAttemptedVersion"); v && v->is_string()) {
+        st.last_attempted_version = v->as_string();
+    }
+    if (const auto* v = parsed->get("lastAttemptFromVersion"); v && v->is_string()) {
+        st.last_attempt_from_version = v->as_string();
+    }
+    if (const auto* v = parsed->get("attemptsForTarget"); v && v->is_number()) {
+        st.attempts_for_target = static_cast<int>(v->as_int(0));
+    }
+    if (const auto* v = parsed->get("failedVersion"); v && v->is_string()) {
+        st.failed_version = v->as_string();
+    }
+    if (const auto* v = parsed->get("failureCount"); v && v->is_number()) {
+        st.failure_count = static_cast<int>(v->as_int(0));
+    }
+    if (const auto* v = parsed->get("lastAttemptEpoch"); v && v->is_number()) {
+        st.last_attempt_epoch = v->as_int(0);
+    }
+    if (const auto* v = parsed->get("lastError"); v && v->is_string()) {
+        st.last_error = v->as_string();
+    }
+
+    // Clear anti-loop counters automatically once the running binary reaches or passes the target version.
+    bool updated_successfully = false;
+    if (!st.last_attempted_version.empty() && compare_semver(kAppVersion, st.last_attempted_version) >= 0) {
+        log_event("[anti-loop] cleared state: running v" + std::string(kAppVersion) +
+                  " >= lastAttempted v" + st.last_attempted_version);
+        st = AntiLoopState{};
+        updated_successfully = true;
+    }
+    {
+        std::lock_guard lock(mutex_);
+        anti_loop_ = std::move(st);
+    }
+    if (updated_successfully) {
+        save_anti_loop_state();
+    }
+}
+
+void AppUpdater::save_anti_loop_state() const {
+    std::error_code ec;
+    std::filesystem::create_directories(paths_.logs_dir, ec);
+    JsonObject obj;
+    {
+        std::lock_guard lock(mutex_);
+        obj["lastAttemptedVersion"] = anti_loop_.last_attempted_version;
+        obj["lastAttemptFromVersion"] = anti_loop_.last_attempt_from_version;
+        obj["attemptsForTarget"] = anti_loop_.attempts_for_target;
+        obj["failedVersion"] = anti_loop_.failed_version;
+        obj["failureCount"] = anti_loop_.failure_count;
+        obj["lastAttemptEpoch"] = static_cast<double>(anti_loop_.last_attempt_epoch);
+        obj["lastError"] = anti_loop_.last_error;
+    }
+    std::filesystem::path state_path = paths_.logs_dir / L"updater-state.json";
+    std::filesystem::path tmp_path = state_path;
+    tmp_path += L".tmp";
+    std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        return;
+    }
+    out << JsonValue(std::move(obj)).dump(true) << "\n";
+    out.close();
+    std::filesystem::rename(tmp_path, state_path, ec);
+    if (ec) {
+        std::filesystem::remove(state_path, ec);
+        ec.clear();
+        std::filesystem::rename(tmp_path, state_path, ec);
+    }
+}
+
+bool AppUpdater::is_auto_apply_blocked_locked(const std::string& target_version,
+                                              int64_t now_epoch,
+                                              std::string& reason_out) const {
+    if (target_version.empty()) {
+        return false;
+    }
+    if (anti_loop_.last_attempted_version == target_version &&
+        anti_loop_.last_attempt_from_version == kAppVersion &&
+        anti_loop_.attempts_for_target >= kMaxAutoAttemptsForTarget) {
+        reason_out = "Ya se intentó instalar v" + target_version + " " +
+                     std::to_string(anti_loop_.attempts_for_target) + " veces sin completarse.";
+        return true;
+    }
+    if (anti_loop_.failed_version == target_version &&
+        anti_loop_.failure_count >= kMaxFailuresForTarget) {
+        reason_out = "La actualización v" + target_version + " falló " +
+                     std::to_string(anti_loop_.failure_count) + " veces seguidas.";
+        return true;
+    }
+    if (anti_loop_.last_attempted_version == target_version &&
+        anti_loop_.last_attempt_from_version == kAppVersion &&
+        anti_loop_.last_attempt_epoch > 0 &&
+        (now_epoch - anti_loop_.last_attempt_epoch) < kAutoRetryCooldownSec) {
+        reason_out = "Enfriamiento antibucle activo tras un intento reciente para v" + target_version + ".";
+        return true;
+    }
+    return false;
+}
+
+void AppUpdater::record_update_attempt(const std::string& target_version) {
+    {
+        std::lock_guard lock(mutex_);
+        if (anti_loop_.last_attempted_version == target_version &&
+            anti_loop_.last_attempt_from_version == kAppVersion) {
+            anti_loop_.attempts_for_target += 1;
+        } else {
+            anti_loop_.last_attempted_version = target_version;
+            anti_loop_.last_attempt_from_version = kAppVersion;
+            anti_loop_.attempts_for_target = 1;
+        }
+        anti_loop_.last_attempt_epoch = unix_now_sec();
+    }
+    save_anti_loop_state();
+}
+
+void AppUpdater::record_update_failure(const std::string& target_version, const std::string& error_msg) {
+    {
+        std::lock_guard lock(mutex_);
+        if (anti_loop_.failed_version == target_version) {
+            anti_loop_.failure_count += 1;
+        } else {
+            anti_loop_.failed_version = target_version;
+            anti_loop_.failure_count = 1;
+        }
+        anti_loop_.last_error = error_msg;
+        anti_loop_.last_attempt_epoch = unix_now_sec();
+    }
+    save_anti_loop_state();
 }
 
 void AppUpdater::set_event_emitter(EventEmitter emitter) {
@@ -228,14 +460,18 @@ JsonValue AppUpdater::build_state_locked() const {
     obj["releaseUrl"] = release_url_;
     obj["assetName"] = asset_name_;
     obj["assetUrl"] = asset_url_;
+    obj["updateMode"] = update_mode_;
     obj["assetSize"] = static_cast<double>(asset_size_);
     obj["progress"] = progress_;
+    obj["attempt"] = attempt_;
+    obj["maxAttempts"] = max_attempts_;
     obj["downloadedBytes"] = static_cast<double>(downloaded_bytes_);
     obj["totalBytes"] = static_cast<double>(total_bytes_);
     obj["message"] = message_;
     obj["checkedAt"] = checked_at_;
     obj["manual"] = manual_;
     obj["isDevBuild"] = is_dev_build_;
+    obj["autoApplyBlocked"] = auto_apply_blocked_;
     return JsonValue(std::move(obj));
 }
 
@@ -270,9 +506,11 @@ void AppUpdater::set_terminal_state(const std::string& status,
         manual_ = manual;
         is_dev_build_ = is_dev_build;
         progress_ = 0;
+        attempt_ = 0;
         if (status != "available") {
             asset_url_.clear();
             asset_name_.clear();
+            update_mode_.clear();
             asset_size_ = 0;
         }
         checked_at_ = utc_now_iso();
@@ -298,7 +536,9 @@ bool AppUpdater::check_async(bool manual, bool auto_apply) {
         status_ = "checking";
         manual_ = manual;
         is_dev_build_ = false;
+        auto_apply_blocked_ = false;
         progress_ = 0;
+        attempt_ = 0;
         message_ = "Buscando actualizaciones en GitHub...";
         checked_at_ = utc_now_iso();
     }
@@ -334,7 +574,7 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
         set_terminal_state(st, msg, manual, dev_build);
     };
 
-    const std::wstring ua = L"Aether-Updater/" + utf8_to_wide(kAppVersion);
+    const std::wstring ua = utf8_to_wide(std::string(kAppName) + "-Updater/" + std::string(kAppVersion));
     HINTERNET session = WinHttpOpen(
         ua.c_str(),
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -346,7 +586,6 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
         return;
     }
 
-    // Explicit short WinHTTP timeouts (resolve, connect, send, receive = 4s)
     WinHttpSetTimeouts(session, 4000, 4000, 4000, 4000);
 
     HINTERNET connect = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
@@ -374,7 +613,7 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
     }
 
     const std::wstring headers =
-        L"User-Agent: Aether-Updater/" + utf8_to_wide(kAppVersion) + L"\r\n"
+        L"User-Agent: " + ua + L"\r\n"
         L"Accept: application/vnd.github+json\r\n"
         L"X-GitHub-Api-Version: 2022-11-28\r\n";
     BOOL ok = WinHttpSendRequest(
@@ -440,22 +679,18 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
         finish_terminal("error", "Comprobación cancelada.");
         return;
     }
-
     if (timed_out_read) {
         finish_terminal("error", "Tiempo agotado leyendo respuesta de GitHub Releases.");
         return;
     }
-
     if (status_code == 403 || status_code == 429) {
         finish_terminal("error", "Límite de consultas de GitHub alcanzado; inténtalo más tarde.");
         return;
     }
-
     if (status_code == 404) {
         finish_terminal("up_to_date", "No hay versiones publicadas todavía.");
         return;
     }
-
     if (status_code != 200) {
         finish_terminal("error", "GitHub respondió con estado HTTP " + std::to_string(status_code) + ".");
         return;
@@ -490,9 +725,14 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
         }
     }
 
-    std::string chosen_name;
-    std::string chosen_url;
-    int64_t chosen_size = 0;
+    // Prefer lightweight app-only update ZIP (preserves runtime\ and bin\), fallback to installer EXE.
+    std::string zip_name;
+    std::string zip_url;
+    int64_t zip_size = 0;
+
+    std::string exe_name;
+    std::string exe_url;
+    int64_t exe_size = 0;
 
     if (const auto* assets = parsed->get("assets"); assets && assets->is_array()) {
         for (const auto& asset : *assets->as_array()) {
@@ -503,19 +743,28 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
                                      : "";
             int64_t sz = (asset.get("size") && asset.get("size")->is_number()) ? asset.get("size")->as_int(0) : 0;
             std::string lower_name = ascii_lower(name);
-            if (lower_name == "installaether.exe") {
-                chosen_name = name;
-                chosen_url = dl_url;
-                chosen_size = sz;
-                break;
-            }
-            if (chosen_url.empty() && lower_name.ends_with(".exe")) {
-                chosen_name = name;
-                chosen_url = dl_url;
-                chosen_size = sz;
+
+            if (lower_name.find("app-update") != std::string::npos && lower_name.ends_with(".zip")) {
+                zip_name = name;
+                zip_url = dl_url;
+                zip_size = sz;
+            } else if (lower_name == ascii_lower(wide_to_utf8(kInstallerNameW))) {
+                exe_name = name;
+                exe_url = dl_url;
+                exe_size = sz;
+            } else if (exe_url.empty() && lower_name.ends_with(".exe")) {
+                exe_name = name;
+                exe_url = dl_url;
+                exe_size = sz;
             }
         }
     }
+
+    const bool use_zip = !zip_url.empty();
+    const std::string chosen_name = use_zip ? zip_name : exe_name;
+    const std::string chosen_url = use_zip ? zip_url : exe_url;
+    const std::string chosen_mode = use_zip ? "app-zip" : (!exe_url.empty() ? "installer-exe" : "");
+    const int64_t chosen_size = use_zip ? zip_size : exe_size;
 
     const int cmp = compare_semver(latest_ver, kAppVersion);
     log_event("[check] http=" + std::to_string(status_code) +
@@ -523,8 +772,11 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
               " remote=" + latest_ver +
               " tag=" + tag +
               " cmp=" + std::to_string(cmp) +
+              " mode=" + (chosen_mode.empty() ? "none" : chosen_mode) +
               " asset=" + (chosen_name.empty() ? "none" : chosen_name));
+
     bool should_auto_download = false;
+    std::string block_reason;
     std::function<void()> close_cb_snapshot;
     {
         std::lock_guard lock(mutex_);
@@ -540,44 +792,60 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
             is_dev_build_ = false;
             asset_name_ = chosen_name;
             asset_url_ = chosen_url;
+            update_mode_ = chosen_mode;
             asset_size_ = chosen_size;
             close_cb_snapshot = close_cb_;
             const bool valid_url = !chosen_url.empty() && is_allowed_github_url(utf8_to_wide(chosen_url));
-            if (auto_apply && valid_url && close_cb_snapshot && !auto_apply_attempted_.exchange(true)) {
+            const bool blocked = is_auto_apply_blocked_locked(latest_ver, unix_now_sec(), block_reason);
+            auto_apply_blocked_ = blocked;
+
+            if (blocked) {
+                message_ = "v" + latest_ver + " disponible (auto-actualización pausada: " + block_reason + " Puedes reintentar manualmente).";
+            } else if (auto_apply && valid_url && close_cb_snapshot && !auto_apply_attempted_.exchange(true)) {
                 should_auto_download = true;
-                message_ = "Nueva versión v" + latest_ver + " detectada. Descargando automáticamente...";
+                message_ = "Nueva versión v" + latest_ver + " detectada. Descargando actualización ligera...";
             } else {
                 message_ = !chosen_url.empty()
-                               ? ("Nueva versión v" + latest_ver + " disponible para instalar.")
-                               : ("Nueva versión v" + latest_ver + " disponible en GitHub (sin instalador .exe adjunto).");
+                               ? ("Nueva versión v" + latest_ver + " disponible (" + (use_zip ? "paquete ligero" : "instalador") + ").")
+                               : ("Nueva versión v" + latest_ver + " disponible en GitHub (sin paquete compatible adjunto).");
             }
         } else if (cmp < 0) {
             status_ = "up_to_date";
             is_dev_build_ = true;
+            auto_apply_blocked_ = false;
             asset_name_.clear();
             asset_url_.clear();
+            update_mode_.clear();
             asset_size_ = 0;
             message_ = "Al día (versión de desarrollo v" + std::string(kAppVersion) + " · publicada " + tag + ").";
         } else {
             status_ = "up_to_date";
             is_dev_build_ = false;
+            auto_apply_blocked_ = false;
             asset_name_.clear();
             asset_url_.clear();
+            update_mode_.clear();
             asset_size_ = 0;
             message_ = "Tienes la última versión (v" + std::string(kAppVersion) + ").";
         }
     }
 
+    if (!block_reason.empty()) {
+        log_event("[anti-loop] auto-apply blocked for v" + latest_ver + ": " + block_reason);
+    }
+
     if (should_auto_download) {
-        log_event("[auto-update] newer release detected tag=" + tag + "; starting automatic download");
+        log_event("[auto-update] starting automatic download tag=" + tag + " mode=" + chosen_mode);
         emit_state();
         {
             std::lock_guard lock(mutex_);
             status_ = "downloading";
             progress_ = 0;
+            attempt_ = 1;
+            max_attempts_ = kMaxDownloadAttempts;
             downloaded_bytes_ = 0;
             total_bytes_ = chosen_size;
-            message_ = "Descargando actualización " + tag + " automáticamente...";
+            message_ = "Descargando actualización " + tag + "...";
         }
         guard.finalized = true;
         emit_state();
@@ -592,24 +860,34 @@ void AppUpdater::run_check_worker(bool manual, bool auto_apply) {
 
 bool AppUpdater::download_and_apply_async(std::function<void()> request_close) {
     bool bad_url = false;
+    bool limit_hit = false;
     {
         std::lock_guard lock(mutex_);
         if (status_ != "available" || asset_url_.empty()) {
             return false;
         }
-        if (!is_allowed_github_url(utf8_to_wide(asset_url_))) {
+        if (session_manual_attempts_.load() >= kMaxManualAttemptsPerSession) {
+            status_ = "error";
+            auto_apply_blocked_ = true;
+            message_ = "Límite de reintentos por sesión alcanzado. Reinicia la app o descarga la versión desde GitHub.";
+            limit_hit = true;
+        } else if (!is_allowed_github_url(utf8_to_wide(asset_url_))) {
             status_ = "error";
             message_ = "URL de descarga no permitida por seguridad.";
             bad_url = true;
         }
     }
-    if (bad_url) {
+    if (bad_url || limit_hit) {
+        if (limit_hit) {
+            log_event("[anti-loop] manual retry limit reached in session");
+        }
         emit_state();
         return false;
     }
     if (busy_.exchange(true)) {
         return false;
     }
+    session_manual_attempts_.fetch_add(1);
     cancel_requested_.store(false);
     if (worker_.joinable()) {
         worker_.join();
@@ -618,9 +896,11 @@ bool AppUpdater::download_and_apply_async(std::function<void()> request_close) {
         std::lock_guard lock(mutex_);
         status_ = "downloading";
         progress_ = 0;
+        attempt_ = 1;
+        max_attempts_ = kMaxDownloadAttempts;
         downloaded_bytes_ = 0;
         total_bytes_ = asset_size_;
-        message_ = "Iniciando descarga de " + (asset_name_.empty() ? "installaether.exe" : asset_name_) + "...";
+        message_ = "Iniciando descarga de " + (asset_name_.empty() ? "actualización" : asset_name_) + "...";
     }
     emit_state();
     worker_ = std::thread(&AppUpdater::run_download_worker, this, std::move(request_close));
@@ -635,18 +915,23 @@ void AppUpdater::run_download_worker(std::function<void()> request_close) {
 
     std::string start_url;
     std::string tag;
+    std::string latest_ver;
     std::string asset_name;
+    std::string mode;
     int64_t expected_size = 0;
     {
         std::lock_guard lock(mutex_);
         start_url = asset_url_;
         tag = tag_name_;
+        latest_ver = latest_version_.empty() ? strip_version_prefix(tag_name_) : latest_version_;
         asset_name = asset_name_.empty() ? "installaether.exe" : asset_name_;
+        mode = update_mode_.empty() ? "installer-exe" : update_mode_;
         expected_size = asset_size_;
     }
 
     auto fail = [&](const std::string& msg) {
         log_event("[download] ERROR: " + msg);
+        record_update_failure(latest_ver, msg);
         {
             std::lock_guard lock(mutex_);
             status_ = "error";
@@ -668,308 +953,449 @@ void AppUpdater::run_download_worker(std::function<void()> request_close) {
         emit_state();
     };
 
-    wchar_t temp_base[MAX_PATH]{};
-    if (GetTempPathW(MAX_PATH, temp_base) == 0) {
-        fail("No se pudo acceder a la carpeta temporal.");
+    // Keep downloaded updates cleanly under %LOCALAPPDATA%\<App>\updates\<tag>\ (never %TEMP%).
+    std::error_code ec;
+    std::filesystem::path update_dir = paths_.updates_dir / utf8_to_wide(sanitize_tag_for_path(tag));
+    std::filesystem::create_directories(update_dir, ec);
+    if (ec) {
+        fail("No se pudo preparar la carpeta local de actualizaciones.");
         return;
     }
-    std::filesystem::path update_dir = std::filesystem::path(temp_base) / utf8_to_wide("aether-update-" + sanitize_tag_for_path(tag));
-    std::error_code ec;
-    std::filesystem::create_directories(update_dir, ec);
-    std::filesystem::path dest_exe = update_dir / utf8_to_wide(asset_name);
-    std::filesystem::path part_exe = dest_exe;
-    part_exe += L".part";
-    std::filesystem::remove(part_exe, ec);
-    log_event("[download] started tag=" + tag + " asset=" + asset_name +
+
+    std::filesystem::path dest_file = update_dir / utf8_to_wide(asset_name);
+    std::filesystem::path part_file = dest_file;
+    part_file += L".part";
+
+    log_event("[download] started tag=" + tag + " mode=" + mode + " asset=" + asset_name +
               " expectedBytes=" + std::to_string(expected_size));
 
-    std::wstring ua = L"Aether-Updater/" + utf8_to_wide(kAppVersion);
-    HINTERNET session = WinHttpOpen(
-        ua.c_str(),
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS,
-        0);
-    if (!session) {
-        fail("No se pudo inicializar WinHTTP para la descarga.");
-        return;
-    }
-    WinHttpSetTimeouts(session, 5000, 8000, 10000, 30000);
+    std::wstring ua = utf8_to_wide(std::string(kAppName) + "-Updater/" + std::string(kAppVersion));
+    int64_t total_read = 0;
+    bool download_ok = false;
+    std::string last_dl_error;
 
-    std::wstring current_url = utf8_to_wide(start_url);
-    HINTERNET connect = nullptr;
-    HINTERNET request = nullptr;
-    DWORD status_code = 0;
-
-    for (int hop = 0; hop < 6; ++hop) {
+    for (int attempt = 1; attempt <= kMaxDownloadAttempts; ++attempt) {
         if (cancel_requested_.load()) {
-            WinHttpCloseHandle(session);
-            std::filesystem::remove(part_exe, ec);
+            std::filesystem::remove(part_file, ec);
             cancel_terminal();
             return;
         }
-        if (!is_allowed_github_url(current_url)) {
-            WinHttpCloseHandle(session);
-            fail("Redirección bloqueada: dominio no permitido.");
-            return;
-        }
 
-        std::wstring host;
-        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
-        std::wstring path;
-        if (!crack_https_url(current_url, host, port, path)) {
-            WinHttpCloseHandle(session);
-            fail("URL de descarga inválida.");
-            return;
-        }
-
-        connect = WinHttpConnect(session, host.c_str(), port, 0);
-        if (!connect) {
-            WinHttpCloseHandle(session);
-            fail("Error al conectar con el servidor de descarga.");
-            return;
-        }
-
-        request = WinHttpOpenRequest(
-            connect,
-            L"GET",
-            path.c_str(),
-            nullptr,
-            WINHTTP_NO_REFERER,
-            WINHTTP_DEFAULT_ACCEPT_TYPES,
-            WINHTTP_FLAG_SECURE | WINHTTP_FLAG_BYPASS_PROXY_CACHE);
-        if (!request) {
-            WinHttpCloseHandle(connect);
-            WinHttpCloseHandle(session);
-            fail("Error al abrir la solicitud de descarga.");
-            return;
-        }
-
-        DWORD redirect_disable = WINHTTP_DISABLE_REDIRECTS;
-        WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &redirect_disable, sizeof(redirect_disable));
-
-        BOOL ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
-        if (ok) {
-            ok = WinHttpReceiveResponse(request, nullptr);
-        }
-        if (!ok) {
-            WinHttpCloseHandle(request);
-            WinHttpCloseHandle(connect);
-            WinHttpCloseHandle(session);
-            fail("Se interrumpió la conexión durante la descarga.");
-            return;
-        }
-
-        DWORD sc_size = sizeof(status_code);
-        status_code = 0;
-        WinHttpQueryHeaders(
-            request,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX,
-            &status_code,
-            &sc_size,
-            WINHTTP_NO_HEADER_INDEX);
-
-        if (status_code == 301 || status_code == 302 || status_code == 303 ||
-            status_code == 307 || status_code == 308) {
-            std::wstring next_loc;
-            bool has_loc = query_location_header(request, next_loc);
-            WinHttpCloseHandle(request);
-            WinHttpCloseHandle(connect);
-            request = nullptr;
-            connect = nullptr;
-            if (!has_loc) {
-                WinHttpCloseHandle(session);
-                fail("Redirección de descarga sin destino válido.");
+        if (attempt > 1) {
+            const int backoff_ms = (attempt == 2) ? 500 : 1500;
+            log_event("[download] retry attempt=" + std::to_string(attempt) + "/" + std::to_string(kMaxDownloadAttempts) +
+                      " backoffMs=" + std::to_string(backoff_ms) + " prevErr=\"" + last_dl_error + "\"");
+            {
+                std::lock_guard lock(mutex_);
+                attempt_ = attempt;
+                progress_ = 0;
+                downloaded_bytes_ = 0;
+                message_ = "Reintentando descarga (" + std::to_string(attempt) + "/" + std::to_string(kMaxDownloadAttempts) + ")...";
+            }
+            emit_state();
+            std::this_thread::sleep_for(std::chrono::milliseconds(backoff_ms));
+            if (cancel_requested_.load()) {
+                std::filesystem::remove(part_file, ec);
+                cancel_terminal();
                 return;
             }
-            log_event("[download] redirect hop=" + std::to_string(hop + 1));
-            current_url = std::move(next_loc);
+        }
+
+        std::filesystem::remove(part_file, ec);
+        total_read = 0;
+        bool retryable = false;
+
+        HINTERNET session = WinHttpOpen(
+            ua.c_str(),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            WINHTTP_NO_PROXY_NAME,
+            WINHTTP_NO_PROXY_BYPASS,
+            0);
+        if (!session) {
+            last_dl_error = "No se pudo inicializar WinHTTP.";
+            retryable = true;
             continue;
         }
-        break;
-    }
+        WinHttpSetTimeouts(session, 4000, 6000, 8000, 20000);
 
-    if (!request || status_code != 200) {
-        if (request) WinHttpCloseHandle(request);
-        if (connect) WinHttpCloseHandle(connect);
-        WinHttpCloseHandle(session);
-        fail("No se pudo descargar el instalador (HTTP " + std::to_string(status_code) + ").");
-        return;
-    }
+        std::wstring current_url = utf8_to_wide(start_url);
+        HINTERNET connect = nullptr;
+        HINTERNET request = nullptr;
+        DWORD status_code = 0;
+        bool hop_failed = false;
 
-    DWORD content_len = 0;
-    DWORD cl_size = sizeof(content_len);
-    if (WinHttpQueryHeaders(
-            request,
-            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX,
-            &content_len,
-            &cl_size,
-            WINHTTP_NO_HEADER_INDEX) && content_len > 0) {
-        expected_size = static_cast<int64_t>(content_len);
-    }
+        for (int hop = 0; hop < 6; ++hop) {
+            if (cancel_requested_.load()) {
+                WinHttpCloseHandle(session);
+                std::filesystem::remove(part_file, ec);
+                cancel_terminal();
+                return;
+            }
+            if (!is_allowed_github_url(current_url)) {
+                WinHttpCloseHandle(session);
+                fail("Redirección bloqueada: dominio no permitido.");
+                return;
+            }
 
-    std::ofstream out(part_exe, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
+            std::wstring host;
+            INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+            std::wstring path;
+            if (!crack_https_url(current_url, host, port, path)) {
+                WinHttpCloseHandle(session);
+                fail("URL de descarga inválida.");
+                return;
+            }
+
+            connect = WinHttpConnect(session, host.c_str(), port, 0);
+            if (!connect) {
+                last_dl_error = "Error al conectar con el servidor de descarga.";
+                retryable = true;
+                hop_failed = true;
+                break;
+            }
+
+            request = WinHttpOpenRequest(
+                connect,
+                L"GET",
+                path.c_str(),
+                nullptr,
+                WINHTTP_NO_REFERER,
+                WINHTTP_DEFAULT_ACCEPT_TYPES,
+                WINHTTP_FLAG_SECURE | WINHTTP_FLAG_BYPASS_PROXY_CACHE);
+            if (!request) {
+                WinHttpCloseHandle(connect);
+                connect = nullptr;
+                last_dl_error = "Error al abrir la solicitud de descarga.";
+                retryable = true;
+                hop_failed = true;
+                break;
+            }
+
+            DWORD redirect_disable = WINHTTP_DISABLE_REDIRECTS;
+            WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &redirect_disable, sizeof(redirect_disable));
+
+            BOOL ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+            if (ok) {
+                ok = WinHttpReceiveResponse(request, nullptr);
+            }
+            if (!ok) {
+                WinHttpCloseHandle(request);
+                WinHttpCloseHandle(connect);
+                request = nullptr;
+                connect = nullptr;
+                last_dl_error = "Conexión interrumpida durante la descarga.";
+                retryable = true;
+                hop_failed = true;
+                break;
+            }
+
+            DWORD sc_size = sizeof(status_code);
+            status_code = 0;
+            WinHttpQueryHeaders(
+                request,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX,
+                &status_code,
+                &sc_size,
+                WINHTTP_NO_HEADER_INDEX);
+
+            if (status_code == 301 || status_code == 302 || status_code == 303 ||
+                status_code == 307 || status_code == 308) {
+                std::wstring next_loc;
+                bool has_loc = query_location_header(request, next_loc);
+                WinHttpCloseHandle(request);
+                WinHttpCloseHandle(connect);
+                request = nullptr;
+                connect = nullptr;
+                if (!has_loc) {
+                    WinHttpCloseHandle(session);
+                    fail("Redirección de descarga sin destino válido.");
+                    return;
+                }
+                current_url = std::move(next_loc);
+                continue;
+            }
+            break;
+        }
+
+        if (hop_failed) {
+            WinHttpCloseHandle(session);
+            if (retryable && attempt < kMaxDownloadAttempts) continue;
+            fail(last_dl_error);
+            return;
+        }
+
+        if (!request || status_code != 200) {
+            if (request) WinHttpCloseHandle(request);
+            if (connect) WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            last_dl_error = "Error HTTP " + std::to_string(status_code) + " al descargar la actualización.";
+            if (status_code >= 500 && status_code < 600 && attempt < kMaxDownloadAttempts) {
+                continue;
+            }
+            fail(last_dl_error);
+            return;
+        }
+
+        DWORD content_len = 0;
+        DWORD cl_size = sizeof(content_len);
+        if (WinHttpQueryHeaders(
+                request,
+                WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX,
+                &content_len,
+                &cl_size,
+                WINHTTP_NO_HEADER_INDEX) && content_len > 0) {
+            expected_size = static_cast<int64_t>(content_len);
+        }
+
+        std::ofstream out(part_file, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            WinHttpCloseHandle(request);
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            fail("No se pudo guardar el paquete de actualización en disco.");
+            return;
+        }
+
+        std::vector<char> io_buf(32 * 1024);
+        auto last_emit = std::chrono::steady_clock::now();
+        auto last_progress_ts = std::chrono::steady_clock::now();
+        bool read_error = false;
+
+        while (!cancel_requested_.load()) {
+            DWORD avail = 0;
+            if (!WinHttpQueryDataAvailable(request, &avail)) {
+                last_dl_error = "Error al recibir datos de la actualización.";
+                read_error = true;
+                retryable = true;
+                break;
+            }
+            if (avail == 0) {
+                break;
+            }
+            DWORD to_read = static_cast<DWORD>(std::min<size_t>(avail, io_buf.size()));
+            DWORD got = 0;
+            if (!WinHttpReadData(request, io_buf.data(), to_read, &got)) {
+                last_dl_error = "Fallo de lectura durante la descarga.";
+                read_error = true;
+                retryable = true;
+                break;
+            }
+            if (got == 0) {
+                break;
+            }
+            out.write(io_buf.data(), static_cast<std::streamsize>(got));
+            if (!out.good()) {
+                last_dl_error = "Error de escritura al guardar la actualización.";
+                read_error = true;
+                retryable = false;
+                break;
+            }
+            total_read += got;
+            auto now = std::chrono::steady_clock::now();
+            last_progress_ts = now;
+
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_emit).count() >= 150) {
+                last_emit = now;
+                int pct = (expected_size > 0)
+                              ? static_cast<int>(std::clamp<int64_t>((total_read * 100) / expected_size, 0, 99))
+                              : 0;
+                {
+                    std::lock_guard lock(mutex_);
+                    attempt_ = attempt;
+                    downloaded_bytes_ = total_read;
+                    total_bytes_ = expected_size;
+                    progress_ = pct;
+                    message_ = expected_size > 0
+                                   ? ("Descargando actualización (" + std::to_string(pct) + "%)...")
+                                   : "Descargando actualización...";
+                }
+                emit_state();
+            }
+
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_progress_ts).count() > kReadStallTimeoutMs) {
+                last_dl_error = "La descarga se estancó demasiado tiempo.";
+                read_error = true;
+                retryable = true;
+                break;
+            }
+        }
+
+        out.close();
         WinHttpCloseHandle(request);
         WinHttpCloseHandle(connect);
         WinHttpCloseHandle(session);
-        fail("No se pudo guardar el instalador en %TEMP%.");
-        return;
-    }
 
-    std::vector<char> io_buf(32 * 1024);
-    int64_t total_read = 0;
-    auto last_emit = std::chrono::steady_clock::now();
-
-    while (!cancel_requested_.load()) {
-        DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(request, &avail)) {
-            out.close();
-            WinHttpCloseHandle(request);
-            WinHttpCloseHandle(connect);
-            WinHttpCloseHandle(session);
-            std::filesystem::remove(part_exe, ec);
-            fail("Error al recibir datos de la actualización.");
+        if (cancel_requested_.load()) {
+            std::filesystem::remove(part_file, ec);
+            cancel_terminal();
             return;
         }
-        if (avail == 0) {
-            break;
-        }
-        DWORD to_read = static_cast<DWORD>(std::min<size_t>(avail, io_buf.size()));
-        DWORD got = 0;
-        if (!WinHttpReadData(request, io_buf.data(), to_read, &got)) {
-            out.close();
-            WinHttpCloseHandle(request);
-            WinHttpCloseHandle(connect);
-            WinHttpCloseHandle(session);
-            std::filesystem::remove(part_exe, ec);
-            fail("Fallo de lectura durante la descarga de la actualización.");
+        if (read_error) {
+            std::filesystem::remove(part_file, ec);
+            if (retryable && attempt < kMaxDownloadAttempts) continue;
+            fail(last_dl_error);
             return;
         }
-        if (got == 0) {
-            break;
-        }
-        out.write(io_buf.data(), static_cast<std::streamsize>(got));
-        if (!out.good()) {
-            out.close();
-            WinHttpCloseHandle(request);
-            WinHttpCloseHandle(connect);
-            WinHttpCloseHandle(session);
-            std::filesystem::remove(part_exe, ec);
-            fail("Error de escritura en disco al descargar la actualización.");
+        if (total_read < 100 * 1024 || (expected_size > 0 && total_read != expected_size)) {
+            last_dl_error = "La descarga quedó incompleta (" + std::to_string(total_read) + " bytes).";
+            std::filesystem::remove(part_file, ec);
+            if (attempt < kMaxDownloadAttempts) continue;
+            fail(last_dl_error);
             return;
         }
-        total_read += got;
 
-        auto now = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_emit).count() >= 150) {
-            last_emit = now;
-            int pct = (expected_size > 0)
-                          ? static_cast<int>(std::clamp<int64_t>((total_read * 100) / expected_size, 0, 99))
-                          : 0;
-            {
-                std::lock_guard lock(mutex_);
-                downloaded_bytes_ = total_read;
-                total_bytes_ = expected_size;
-                progress_ = pct;
-                message_ = expected_size > 0
-                               ? ("Descargando actualización (" + std::to_string(pct) + "%)...")
-                               : "Descargando actualización...";
-            }
-            emit_state();
-        }
+        download_ok = true;
+        break;
     }
 
-    out.close();
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connect);
-    WinHttpCloseHandle(session);
-
-    if (cancel_requested_.load()) {
-        std::filesystem::remove(part_exe, ec);
-        cancel_terminal();
+    if (!download_ok) {
+        fail(last_dl_error.empty() ? "No se pudo descargar la actualización." : last_dl_error);
         return;
     }
 
-    if (total_read < 100 * 1024 || (expected_size > 0 && total_read != expected_size)) {
-        log_event("[download] size mismatch totalRead=" + std::to_string(total_read) +
-                  " expected=" + std::to_string(expected_size));
-        std::filesystem::remove(part_exe, ec);
-        fail("La descarga quedó incompleta. Inténtalo de nuevo.");
-        return;
-    }
-
-    if (!verify_pe_magic_header(part_exe)) {
-        log_event("[download] invalid PE header (expected MZ)");
-        std::filesystem::remove(part_exe, ec);
-        fail("El instalador descargado no es un ejecutable válido de Windows.");
-        return;
-    }
-
-    std::filesystem::remove(dest_exe, ec);
+    std::filesystem::remove(dest_file, ec);
     ec.clear();
-    std::filesystem::rename(part_exe, dest_exe, ec);
+    std::filesystem::rename(part_file, dest_file, ec);
     if (ec) {
-        std::filesystem::remove(part_exe, ec);
-        fail("No se pudo finalizar el archivo del instalador descargado.");
+        std::filesystem::remove(part_file, ec);
+        fail("No se pudo finalizar el archivo descargado.");
         return;
     }
-    log_event("[download] verified OK totalBytes=" + std::to_string(total_read) +
-              " peMagic=MZ file=" + asset_name);
 
-    {
-        std::lock_guard lock(mutex_);
-        status_ = "installing";
-        progress_ = 100;
-        downloaded_bytes_ = total_read;
-        total_bytes_ = expected_size > 0 ? expected_size : total_read;
-        message_ = "Instalando actualización y reiniciando Aether...";
+    // Record persistent attempt BEFORE spawning external updater so crashes/restarts trigger anti-loop.
+    if (mode == "app-zip") {
+        if (!verify_zip_magic_header(dest_file)) {
+            std::filesystem::remove(dest_file, ec);
+            fail("El paquete ligero de actualización (.zip) está dañado.");
+            return;
+        }
+
+        std::filesystem::path stage_dir = update_dir / L"stage";
+        DWORD tar_exit = 1;
+        if (!run_hidden_tar_extract(dest_file, stage_dir, tar_exit)) {
+            log_event("[download] tar extract failed exit=" + std::to_string(tar_exit));
+            fail("No se pudo extraer el paquete ligero de actualización.");
+            return;
+        }
+
+        std::filesystem::path staged_exe = stage_dir / kExeNameW;
+        std::filesystem::path staged_ui_index = stage_dir / L"ui" / L"index.html";
+        if (!verify_pe_executable_header(staged_exe) || !std::filesystem::exists(staged_ui_index, ec)) {
+            log_event("[download] staged app-zip integrity check failed");
+            std::filesystem::remove_all(stage_dir, ec);
+            fail("El paquete de actualización no contiene un ejecutable o interfaz válidos.");
+            return;
+        }
+
+        log_event("[download] app-zip verified OK totalBytes=" + std::to_string(total_read));
+        record_update_attempt(latest_ver);
+
+        {
+            std::lock_guard lock(mutex_);
+            status_ = "installing";
+            progress_ = 100;
+            downloaded_bytes_ = total_read;
+            total_bytes_ = expected_size > 0 ? expected_size : total_read;
+            message_ = "Aplicando actualización ligera y reiniciando...";
+        }
+        emit_state();
+
+        std::wostringstream cmd;
+        cmd << L"\"" << staged_exe.wstring() << L"\" "
+            << L"--apply-update "
+            << L"--wait-pid=" << GetCurrentProcessId() << L" "
+            << L"--source-dir=\"" << stage_dir.wstring() << L"\" "
+            << L"--target-dir=\"" << paths_.exe_dir.wstring() << L"\"";
+        std::wstring cmd_str = cmd.str();
+        std::vector<wchar_t> cmd_buf(cmd_str.begin(), cmd_str.end());
+        cmd_buf.push_back(L'\0');
+
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+
+        BOOL started = CreateProcessW(
+            nullptr,
+            cmd_buf.data(),
+            nullptr,
+            nullptr,
+            FALSE,
+            CREATE_NO_WINDOW | DETACHED_PROCESS,
+            nullptr,
+            stage_dir.wstring().c_str(),
+            &si,
+            &pi);
+        if (!started) {
+            fail("No se pudo iniciar la aplicación ligera de la actualización (err=" + std::to_string(GetLastError()) + ").");
+            return;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        log_event("[install] launched app-zip helper pid=" + std::to_string(pi.dwProcessId) +
+                  " waitPid=" + std::to_string(GetCurrentProcessId()));
+    } else {
+        if (!verify_pe_executable_header(dest_file)) {
+            log_event("[download] invalid PE header (expected MZ + PE\\0\\0)");
+            std::filesystem::remove(dest_file, ec);
+            fail("El instalador descargado no es un ejecutable válido de Windows.");
+            return;
+        }
+
+        log_event("[download] installer-exe verified OK totalBytes=" + std::to_string(total_read));
+        record_update_attempt(latest_ver);
+
+        {
+            std::lock_guard lock(mutex_);
+            status_ = "installing";
+            progress_ = 100;
+            downloaded_bytes_ = total_read;
+            total_bytes_ = expected_size > 0 ? expected_size : total_read;
+            message_ = "Instalando actualización y reiniciando...";
+        }
+        emit_state();
+
+        std::wostringstream cmd;
+        cmd << L"\"" << dest_file.wstring() << L"\" "
+            << L"--silent --relaunch --app-only "
+            << L"--wait-pid=" << GetCurrentProcessId() << L" "
+            << L"--dir=\"" << paths_.exe_dir.wstring() << L"\"";
+
+        std::wstring cmd_str = cmd.str();
+        std::vector<wchar_t> cmd_buf(cmd_str.begin(), cmd_str.end());
+        cmd_buf.push_back(L'\0');
+
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+
+        BOOL started = CreateProcessW(
+            nullptr,
+            cmd_buf.data(),
+            nullptr,
+            nullptr,
+            FALSE,
+            CREATE_NO_WINDOW | DETACHED_PROCESS,
+            nullptr,
+            update_dir.wstring().c_str(),
+            &si,
+            &pi);
+        if (!started) {
+            fail("No se pudo iniciar el instalador de la actualización (err=" + std::to_string(GetLastError()) + ").");
+            return;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        log_event("[install] launched installer pid=" + std::to_string(pi.dwProcessId) +
+                  " waitPid=" + std::to_string(GetCurrentProcessId()) + " appOnly=true");
     }
-    emit_state();
 
-    std::wostringstream cmd;
-    cmd << L"\"" << dest_exe.wstring() << L"\" "
-        << L"--silent --relaunch "
-        << L"--wait-pid=" << GetCurrentProcessId() << L" "
-        << L"--dir=\"" << paths_.exe_dir.wstring() << L"\"";
-    if (std::filesystem::exists(paths_.venv_dir / L"Scripts" / L"python.exe", ec)) {
-        cmd << L" --skip-deps";
-    }
-
-    std::wstring cmd_str = cmd.str();
-    std::vector<wchar_t> cmd_buf(cmd_str.begin(), cmd_str.end());
-    cmd_buf.push_back(L'\0');
-
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi{};
-
-    BOOL started = CreateProcessW(
-        nullptr,
-        cmd_buf.data(),
-        nullptr,
-        nullptr,
-        FALSE,
-        CREATE_NO_WINDOW | DETACHED_PROCESS,
-        nullptr,
-        update_dir.wstring().c_str(),
-        &si,
-        &pi);
-    if (!started) {
-        fail("No se pudo iniciar el instalador de la actualización (err=" + std::to_string(GetLastError()) + ").");
-        return;
-    }
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    log_event("[install] launched installer pid=" + std::to_string(pi.dwProcessId) +
-              " waitPid=" + std::to_string(GetCurrentProcessId()) +
-              " skipDeps=" + (std::filesystem::exists(paths_.venv_dir / L"Scripts" / L"python.exe", ec) ? "true" : "false"));
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
     guard.flag.store(false);
     log_event("[install] requesting clean window close for relaunch");
     if (request_close) {

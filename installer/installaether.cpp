@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "aether/app_metadata.hpp"
 #include "lily_art.hpp"
 #include "resource.h"
 
@@ -39,7 +40,8 @@ struct InstallConfig {
     bool create_desktop_shortcut = true;
     bool launch_after = true;
     bool silent = false;
-    bool skip_deps = false;
+    bool app_only = false;
+    bool skip_deps = false;  // Kept for backward CLI compatibility (no-op: no winget/pip)
     DWORD wait_pid = 0;
 };
 
@@ -70,6 +72,7 @@ HBRUSH g_inputBrush = nullptr;
 int g_progress = 0;
 std::wstring g_statusText = L"Listo para instalar en tu equipo";
 std::wstring g_installedDir;
+std::wstring g_activeLogDir;
 bool g_installing = false;
 bool g_installSuccess = false;
 std::atomic<bool> g_cancelRequested{false};
@@ -85,24 +88,41 @@ std::wstring get_known_folder_path(REFKNOWNFOLDERID id) {
     return out;
 }
 
+std::wstring get_env_w(const wchar_t* name) {
+    wchar_t buf[MAX_PATH * 2] = {};
+    DWORD len = GetEnvironmentVariableW(name, buf, static_cast<DWORD>(std::size(buf)));
+    if (len > 0 && len < std::size(buf)) {
+        return std::wstring(buf, len);
+    }
+    return {};
+}
+
 std::wstring default_install_dir() {
-    wchar_t localApp[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH) > 0) {
-        return std::wstring(localApp) + L"\\Programs\\Aether";
+    std::wstring localApp = get_env_w(L"LOCALAPPDATA");
+    if (localApp.empty()) {
+        localApp = get_known_folder_path(FOLDERID_LocalAppData);
     }
-    std::wstring kf = get_known_folder_path(FOLDERID_LocalAppData);
-    if (!kf.empty()) {
-        return kf + L"\\Programs\\Aether";
+    if (!localApp.empty()) {
+        return localApp + L"\\Programs\\" + aether::kInstallFolderNameW;
     }
-    return L"C:\\Aether";
+    return std::wstring(L"C:\\") + aether::kInstallFolderNameW;
+}
+
+bool file_exists_w(const std::wstring& path) {
+    if (path.empty()) return false;
+    DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool dir_exists_w(const std::wstring& path) {
+    if (path.empty()) return false;
+    DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
 }
 
 bool ensure_directory_recursive(const std::wstring& dir) {
     if (dir.empty()) return false;
-    DWORD attrs = GetFileAttributesW(dir.c_str());
-    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
-        return true;
-    }
+    if (dir_exists_w(dir)) return true;
     size_t pos = 0;
     if (dir.size() >= 2 && dir[1] == L':') {
         pos = 3;
@@ -117,8 +137,7 @@ bool ensure_directory_recursive(const std::wstring& dir) {
     if (CreateDirectoryW(dir.c_str(), nullptr)) {
         return true;
     }
-    attrs = GetFileAttributesW(dir.c_str());
-    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+    return dir_exists_w(dir);
 }
 
 void delete_directory_recursive(const std::wstring& dir) {
@@ -145,7 +164,11 @@ void delete_directory_recursive(const std::wstring& dir) {
     RemoveDirectoryW(dir.c_str());
 }
 
-bool copy_directory_recursive(const std::wstring& src, const std::wstring& dst) {
+bool is_runtime_or_bin_entry(const wchar_t* name) {
+    return _wcsicmp(name, L"runtime") == 0 || _wcsicmp(name, L"bin") == 0;
+}
+
+bool copy_directory_recursive(const std::wstring& src, const std::wstring& dst, bool skipTopRuntimeAndBin = false) {
     if (!ensure_directory_recursive(dst)) return false;
     WIN32_FIND_DATAW fd = {};
     std::wstring pattern = src + L"\\*";
@@ -157,17 +180,20 @@ bool copy_directory_recursive(const std::wstring& src, const std::wstring& dst) 
         if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) {
             continue;
         }
+        if (skipTopRuntimeAndBin && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_runtime_or_bin_entry(fd.cFileName)) {
+            continue;
+        }
         std::wstring s = src + L"\\" + fd.cFileName;
         std::wstring d = dst + L"\\" + fd.cFileName;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            if (!copy_directory_recursive(s, d)) {
+            if (!copy_directory_recursive(s, d, false)) {
                 ok = false;
                 break;
             }
         } else {
             SetFileAttributesW(d.c_str(), FILE_ATTRIBUTE_NORMAL);
             bool copied = false;
-            for (int attempt = 0; attempt < 6; ++attempt) {
+            for (int attempt = 0; attempt < 8; ++attempt) {
                 if (CopyFileW(s.c_str(), d.c_str(), FALSE)) {
                     copied = true;
                     break;
@@ -184,6 +210,57 @@ bool copy_directory_recursive(const std::wstring& src, const std::wstring& dst) 
     return ok;
 }
 
+std::string wide_to_utf8(const std::wstring& input) {
+    if (input.empty()) return {};
+    int needed = WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string out(static_cast<size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed, nullptr, nullptr);
+    return out;
+}
+
+void append_log_file(const std::wstring& path, const std::string& line) {
+    if (path.empty()) return;
+    HANDLE h = CreateFileW(
+        path.c_str(),
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(h, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+    CloseHandle(h);
+}
+
+void log_installer(const std::string& message) {
+    std::time_t now = std::time(nullptr);
+    std::tm tm_utc = {};
+    gmtime_s(&tm_utc, &now);
+    char ts[32] = {};
+    std::strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
+    std::string line = "[" + std::string(ts) + "] " + message + "\r\n";
+
+    // Primary log under <install_dir>\logs\installer.log
+    if (!g_activeLogDir.empty()) {
+        ensure_directory_recursive(g_activeLogDir);
+        append_log_file(g_activeLogDir + L"\\installer.log", line);
+    }
+
+    // Mirror log under %LOCALAPPDATA%\<AppDataFolder>\logs\installer.log
+    std::wstring localApp = get_env_w(L"LOCALAPPDATA");
+    if (localApp.empty()) {
+        localApp = get_known_folder_path(FOLDERID_LocalAppData);
+    }
+    if (!localApp.empty()) {
+        std::wstring userLogs = localApp + L"\\" + aether::kAppDataFolderW + L"\\logs";
+        ensure_directory_recursive(userLogs);
+        append_log_file(userLogs + L"\\installer.log", line);
+    }
+}
+
 bool run_hidden_command(const std::wstring& cmdLine, DWORD* outExitCode = nullptr, DWORD timeoutMs = 120000) {
     std::vector<wchar_t> buf(cmdLine.begin(), cmdLine.end());
     buf.push_back(L'\0');
@@ -195,6 +272,7 @@ bool run_hidden_command(const std::wstring& cmdLine, DWORD* outExitCode = nullpt
 
     PROCESS_INFORMATION pi = {};
     if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        if (outExitCode) *outExitCode = GetLastError();
         return false;
     }
     DWORD waitRes = WaitForSingleObject(pi.hProcess, timeoutMs);
@@ -212,367 +290,121 @@ bool run_hidden_command(const std::wstring& cmdLine, DWORD* outExitCode = nullpt
     return exitCode == 0;
 }
 
-std::string wide_to_utf8(const std::wstring& input) {
-    if (input.empty()) return {};
-    int needed = WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0, nullptr, nullptr);
-    if (needed <= 0) return {};
-    std::string out(static_cast<size_t>(needed), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed, nullptr, nullptr);
-    return out;
-}
-
-std::wstring utf8_to_wide(const std::string& input) {
-    if (input.empty()) return {};
-    int needed = MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
-    if (needed <= 0) return {};
-    std::wstring out(static_cast<size_t>(needed), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed);
-    return out;
-}
-
-std::wstring trim_w(const std::wstring& s) {
-    size_t a = 0;
-    while (a < s.size() && (s[a] == L' ' || s[a] == L'\t' || s[a] == L'\r' || s[a] == L'\n')) ++a;
-    size_t b = s.size();
-    while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t' || s[b - 1] == L'\r' || s[b - 1] == L'\n')) --b;
-    return s.substr(a, b - a);
-}
-
-std::wstring get_env_w(const wchar_t* name) {
-    wchar_t buf[MAX_PATH * 2] = {};
-    DWORD len = GetEnvironmentVariableW(name, buf, static_cast<DWORD>(std::size(buf)));
-    if (len > 0 && len < std::size(buf)) {
-        return std::wstring(buf, len);
-    }
-    return {};
-}
-
-bool file_exists_w(const std::wstring& path) {
-    if (path.empty()) return false;
-    DWORD attrs = GetFileAttributesW(path.c_str());
-    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-std::wstring installer_log_path() {
-    std::wstring localApp = get_env_w(L"LOCALAPPDATA");
-    if (localApp.empty()) {
-        localApp = get_known_folder_path(FOLDERID_LocalAppData);
-    }
-    if (localApp.empty()) {
-        return {};
-    }
-    std::wstring logsDir = localApp + L"\\Aether\\logs";
-    ensure_directory_recursive(logsDir);
-    return logsDir + L"\\installer.log";
-}
-
-void log_installer(const std::string& message) {
-    std::wstring path = installer_log_path();
-    if (path.empty()) return;
-    std::ofstream out(wide_to_utf8(path).c_str(), std::ios::binary | std::ios::app);
-    if (!out.is_open()) {
-        // Fallback using wide Win32 handle for Unicode user paths
-        HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return;
-        std::time_t now = std::time(nullptr);
-        std::tm tm_utc = {};
-        gmtime_s(&tm_utc, &now);
-        char ts[32] = {};
-        std::strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
-        std::string line = "[" + std::string(ts) + "] " + message + "\r\n";
-        DWORD written = 0;
-        WriteFile(h, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
-        CloseHandle(h);
-        return;
-    }
-    std::time_t now = std::time(nullptr);
-    std::tm tm_utc = {};
-    gmtime_s(&tm_utc, &now);
-    char ts[32] = {};
-    std::strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
-    out << "[" << ts << "] " << message << "\r\n";
-}
-
-bool run_hidden_command_capture(const std::wstring& cmdLine, std::string& outputOut, DWORD timeoutMs, DWORD* outExitCode = nullptr) {
-    outputOut.clear();
-    SECURITY_ATTRIBUTES sa = {};
-    sa.nLength = sizeof(sa);
-    sa.bInheritHandle = TRUE;
-
-    HANDLE readPipe = nullptr;
-    HANDLE writePipe = nullptr;
-    if (!CreatePipe(&readPipe, &writePipe, &sa, 0)) {
-        if (outExitCode) *outExitCode = 1;
-        return false;
-    }
-    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
-
-    std::vector<wchar_t> buf(cmdLine.begin(), cmdLine.end());
-    buf.push_back(L'\0');
-
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    si.hStdOutput = writePipe;
-    si.hStdError = writePipe;
-    si.hStdInput = nullptr;
-
-    PROCESS_INFORMATION pi = {};
-    BOOL ok = CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
-    CloseHandle(writePipe);
-
-    if (!ok) {
-        DWORD err = GetLastError();
-        CloseHandle(readPipe);
-        outputOut = "CreateProcessW failed (err=" + std::to_string(err) + ")";
-        if (outExitCode) *outExitCode = err;
-        return false;
-    }
-
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    char chunk[1024];
-    bool timedOut = false;
-
-    while (true) {
-        DWORD avail = 0;
-        while (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
-            DWORD toRead = avail < sizeof(chunk) ? avail : static_cast<DWORD>(sizeof(chunk));
-            DWORD got = 0;
-            if (!ReadFile(readPipe, chunk, toRead, &got, nullptr) || got == 0) {
-                break;
-            }
-            if (outputOut.size() < 65536) {
-                outputOut.append(chunk, got);
-            }
-        }
-
-        if (WaitForSingleObject(pi.hProcess, 40) == WAIT_OBJECT_0) {
-            while (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
-                DWORD toRead = avail < sizeof(chunk) ? avail : static_cast<DWORD>(sizeof(chunk));
-                DWORD got = 0;
-                if (!ReadFile(readPipe, chunk, toRead, &got, nullptr) || got == 0) {
-                    break;
-                }
-                if (outputOut.size() < 65536) {
-                    outputOut.append(chunk, got);
-                }
-            }
-            break;
-        }
-
-        if (std::chrono::steady_clock::now() >= deadline) {
-            timedOut = true;
-            TerminateProcess(pi.hProcess, 1);
-            WaitForSingleObject(pi.hProcess, 1000);
-            break;
-        }
-    }
-
-    DWORD exitCode = WAIT_TIMEOUT;
-    if (!timedOut) {
-        GetExitCodeProcess(pi.hProcess, &exitCode);
-    }
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    CloseHandle(readPipe);
-    if (outExitCode) *outExitCode = exitCode;
-    return !timedOut && exitCode == 0;
-}
-
-std::wstring find_python312_executable() {
-    // 1. Query `py -3.12` launcher directly
-    std::string out;
-    DWORD exitCode = 1;
-    if (run_hidden_command_capture(L"py -3.12 -c \"import sys; print(sys.executable)\"", out, 10000, &exitCode)) {
-        std::wstring first = trim_w(utf8_to_wide(out));
-        size_t nl = first.find_first_of(L"\r\n");
-        if (nl != std::wstring::npos) {
-            first = trim_w(first.substr(0, nl));
-        }
-        if (file_exists_w(first)) {
-            return first;
-        }
-    }
-
-    // 2. Check standard Python 3.12 install locations (works without PATH reload)
-    std::vector<std::wstring> candidates;
-    std::wstring localApp = get_env_w(L"LOCALAPPDATA");
-    if (!localApp.empty()) {
-        candidates.push_back(localApp + L"\\Programs\\Python\\Python312\\python.exe");
-    }
-    std::wstring progFiles = get_env_w(L"ProgramFiles");
-    if (!progFiles.empty()) {
-        candidates.push_back(progFiles + L"\\Python312\\python.exe");
-    }
-    std::wstring progFilesX86 = get_env_w(L"ProgramFiles(x86)");
-    if (!progFilesX86.empty()) {
-        candidates.push_back(progFilesX86 + L"\\Python312\\python.exe");
-    }
-    candidates.push_back(L"C:\\Python312\\python.exe");
-
-    for (const auto& c : candidates) {
-        if (file_exists_w(c)) {
-            return c;
-        }
-    }
-    return {};
-}
-
-std::wstring find_fallback_python_executable() {
-    wchar_t buf[MAX_PATH] = {};
-    DWORD len = SearchPathW(nullptr, L"python.exe", nullptr, MAX_PATH, buf, nullptr);
+std::wstring find_system_tar() {
+    wchar_t sysDir[MAX_PATH] = {};
+    UINT len = GetSystemDirectoryW(sysDir, MAX_PATH);
     if (len > 0 && len < MAX_PATH) {
-        std::wstring found(buf, len);
-        if (found.find(L"WindowsApps") == std::wstring::npos && file_exists_w(found)) {
-            return found;
+        std::wstring candidate = std::wstring(sysDir, len) + L"\\tar.exe";
+        if (file_exists_w(candidate)) {
+            return candidate;
         }
     }
-    std::wstring msys = L"C:\\msys64\\ucrt64\\bin\\python.exe";
-    if (file_exists_w(msys)) {
-        return msys;
-    }
-    return {};
+    return L"tar.exe";
 }
 
-void post_progress(HWND hwnd, int percent, const std::wstring& msg);
+void post_progress(HWND hwnd, int percent, const std::wstring& msg) {
+    if (!hwnd) return;
+    auto* payload = new ProgressPayload{percent, msg};
+    PostMessageW(hwnd, WM_APP_INSTALL_PROGRESS, 0, reinterpret_cast<LPARAM>(payload));
+}
 
-void ensure_python_runtime_and_venv(HWND hwnd, bool silent) {
-    (void)silent;
-    log_installer("=== Verificación de Python 3.12 y entorno venv ===");
-    post_progress(hwnd, 68, L"Comprobando Python 3.12...");
-
-    std::wstring pyExe = find_python312_executable();
-    if (pyExe.empty()) {
-        log_installer("Python 3.12 no encontrado. Ejecutando winget...");
-        post_progress(hwnd, 71, L"Instalando Python 3.12 (winget)...");
-
-        std::string wingetOut;
-        DWORD wingetCode = 1;
-        std::wstring wingetCmd =
-            L"winget install -e --id Python.Python.3.12 --silent --accept-package-agreements --accept-source-agreements";
-        bool wingetOk = run_hidden_command_capture(wingetCmd, wingetOut, 300000, &wingetCode);
-        log_installer("winget exit=" + std::to_string(wingetCode) + " ok=" + (wingetOk ? "true" : "false") +
-                      " output=" + wingetOut.substr(0, 1200));
-
-        pyExe = find_python312_executable();
-    } else {
-        std::string verOut;
-        DWORD verCode = 1;
-        run_hidden_command_capture(L"\"" + pyExe + L"\" --version", verOut, 5000, &verCode);
-        log_installer("Python 3.12 detectado: " + wide_to_utf8(pyExe) + " | " + wide_to_utf8(trim_w(utf8_to_wide(verOut))));
-    }
-
-    if (pyExe.empty()) {
-        pyExe = find_fallback_python_executable();
-        if (!pyExe.empty()) {
-            log_installer("Usando Python alternativo detectado: " + wide_to_utf8(pyExe));
-        } else {
-            log_installer("ADVERTENCIA: No se encontró Python 3.12 ni alternativo. Se continuará con el modo integrado/local.");
-            post_progress(hwnd, 80, L"Python no disponible; Aether usará el motor integrado.");
-            return;
-        }
-    }
-
-    std::wstring localApp = get_env_w(L"LOCALAPPDATA");
-    if (localApp.empty()) {
-        localApp = get_known_folder_path(FOLDERID_LocalAppData);
-    }
-    if (localApp.empty()) {
-        log_installer("ERROR: No se pudo resolver LOCALAPPDATA para crear el venv.");
-        return;
-    }
-
-    std::wstring venvDir = localApp + L"\\Aether\\venv";
-    std::wstring venvPy = venvDir + L"\\Scripts\\python.exe";
-    ensure_directory_recursive(localApp + L"\\Aether");
-
-    bool venvValid = false;
-    if (file_exists_w(venvPy)) {
-        std::string checkOut;
-        DWORD checkCode = 1;
-        venvValid = run_hidden_command_capture(L"\"" + venvPy + L"\" --version", checkOut, 5000, &checkCode);
-    }
-
-    if (!venvValid) {
-        post_progress(hwnd, 75, L"Creando entorno aislado de Aether (venv)...");
-        log_installer("Creando venv en: " + wide_to_utf8(venvDir));
-        std::string venvOut;
-        DWORD venvCode = 1;
-        if (!run_hidden_command_capture(L"\"" + pyExe + L"\" -m venv \"" + venvDir + L"\"", venvOut, 120000, &venvCode)) {
-            log_installer("ERROR creando venv (exit=" + std::to_string(venvCode) + "): " + venvOut.substr(0, 1200));
-            return;
-        }
-    }
-
-    if (!file_exists_w(venvPy)) {
-        log_installer("ERROR: Tras crear venv no existe " + wide_to_utf8(venvPy));
-        return;
-    }
-
-    std::string pipVerOut;
-    DWORD pipVerCode = 1;
-    if (!run_hidden_command_capture(L"\"" + venvPy + L"\" -m pip --version", pipVerOut, 10000, &pipVerCode)) {
-        log_installer("pip no presente en venv; ejecutando ensurepip...");
-        std::string ensureOut;
-        DWORD ensureCode = 1;
-        if (!run_hidden_command_capture(L"\"" + venvPy + L"\" -m ensurepip --upgrade", ensureOut, 60000, &ensureCode)) {
-            log_installer("ERROR ensurepip (exit=" + std::to_string(ensureCode) + "): " + ensureOut.substr(0, 1200));
-            return;
-        }
-    }
-
-    post_progress(hwnd, 79, L"Instalando/actualizando pip, ytmusicapi y yt-dlp...");
-    std::string pipOut;
-    DWORD pipCode = 1;
-    std::wstring pipCmd =
-        L"\"" + venvPy + L"\" -m pip install --disable-pip-version-check --no-input --upgrade pip ytmusicapi yt-dlp";
-    bool pipOk = run_hidden_command_capture(pipCmd, pipOut, 240000, &pipCode);
-    if (pipOk) {
-        log_installer("Dependencias venv listas (pip, ytmusicapi, yt-dlp).");
-    } else {
-        log_installer("ADVERTENCIA pip install --upgrade (exit=" + std::to_string(pipCode) + "): " + pipOut.substr(0, 1500));
+void visual_pause(bool silent, DWORD ms) {
+    if (!silent) {
+        Sleep(ms);
     }
 }
 
-void stop_running_aether() {
-    run_hidden_command(L"taskkill /F /IM aether.exe /T");
+bool wait_for_file_writable(const std::wstring& path, int maxAttempts, DWORD sleepMs) {
+    if (!file_exists_w(path)) return true;
+    for (int attempt = 0; attempt < maxAttempts; ++attempt) {
+        HANDLE hFile = CreateFileW(
+            path.c_str(),
+            GENERIC_WRITE,
+            0,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        if (hFile != INVALID_HANDLE_VALUE) {
+            CloseHandle(hFile);
+            return true;
+        }
+        Sleep(sleepMs);
+    }
+    return false;
+}
+
+bool wait_for_mutex_release(const wchar_t* mutexName, DWORD timeoutMs) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        HANDLE hMutex = OpenMutexW(SYNCHRONIZE, FALSE, mutexName);
+        if (!hMutex) {
+            return true;
+        }
+        DWORD res = WaitForSingleObject(hMutex, 120);
+        if (res == WAIT_OBJECT_0 || res == WAIT_ABANDONED) {
+            ReleaseMutex(hMutex);
+            CloseHandle(hMutex);
+            return true;
+        }
+        CloseHandle(hMutex);
+        Sleep(100);
+    }
+    return false;
+}
+
+void stop_running_aether_gracefully() {
+    HWND existing = FindWindowW(aether::kMainWindowClassName, nullptr);
+    if (existing) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(existing, &pid);
+        log_installer("Enviando WM_CLOSE a la ventana existente PID=" + std::to_string(pid));
+        PostMessageW(existing, WM_CLOSE, 0, 0);
+
+        if (pid != 0) {
+            HANDLE hProc = OpenProcess(SYNCHRONIZE, FALSE, pid);
+            if (hProc) {
+                DWORD waitRes = WaitForSingleObject(hProc, 5000);
+                CloseHandle(hProc);
+                if (waitRes == WAIT_OBJECT_0) {
+                    log_installer("Instancia previa cerrada limpiamente via WM_CLOSE.");
+                    return;
+                }
+            }
+        }
+    }
+    if (wait_for_mutex_release(aether::kSingleInstanceMutexName, 1200)) {
+        return;
+    }
+
+    log_installer("La instancia previa no cerró a tiempo; usando taskkill como respaldo.");
+    std::wstring killCmd = std::wstring(L"taskkill /F /IM ") + aether::kExeNameW + L" /T";
+    DWORD killCode = 0;
+    run_hidden_command(killCmd, &killCode, 8000);
+    log_installer("taskkill exit=" + std::to_string(killCode));
     Sleep(250);
 }
 
 void wait_for_target_aether_exit(DWORD waitPid, const std::wstring& installDir) {
     if (waitPid != 0) {
-        log_installer("Esperando cierre limpio del proceso Aether PID=" + std::to_string(waitPid));
+        log_installer("Esperando cierre limpio del proceso PID=" + std::to_string(waitPid));
         HANDLE hProc = OpenProcess(SYNCHRONIZE, FALSE, waitPid);
         if (hProc) {
             DWORD waitRes = WaitForSingleObject(hProc, 12000);
             CloseHandle(hProc);
             log_installer("Espera PID=" + std::to_string(waitPid) +
-                          (waitRes == WAIT_OBJECT_0 ? " finalizada (exit limpio)." : " agotada; forzando cierre."));
+                          (waitRes == WAIT_OBJECT_0 ? " finalizada (exit limpio)." : " agotada; comprobando cierre."));
         }
     }
 
-    stop_running_aether();
+    stop_running_aether_gracefully();
+    wait_for_mutex_release(aether::kSingleInstanceMutexName, 2000);
 
     if (!installDir.empty()) {
-        std::wstring targetExe = installDir + L"\\aether.exe";
-        if (file_exists_w(targetExe)) {
-            for (int attempt = 0; attempt < 16; ++attempt) {
-                HANDLE hFile = CreateFileW(
-                    targetExe.c_str(),
-                    GENERIC_WRITE,
-                    0,
-                    nullptr,
-                    OPEN_EXISTING,
-                    FILE_ATTRIBUTE_NORMAL,
-                    nullptr);
-                if (hFile != INVALID_HANDLE_VALUE) {
-                    CloseHandle(hFile);
-                    break;
-                }
-                Sleep(250);
-            }
-        }
+        std::wstring targetExe = installDir + L"\\" + aether::kExeNameW;
+        bool writable = wait_for_file_writable(targetExe, 20, 250);
+        log_installer(std::string("Verificación de bloqueo sobre binario principal: ") +
+                      (writable ? "libre para escritura." : "ADVERTENCIA sigue bloqueado."));
     }
 }
 
@@ -638,36 +470,25 @@ void write_reg_dword(HKEY hKey, const wchar_t* name, DWORD val) {
 
 void register_windows_uninstall_entry(const std::wstring& installDir) {
     HKEY hKey = nullptr;
-    const wchar_t* subKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Aether";
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, subKey, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, aether::kUninstallRegSubKeyW, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
+        log_installer("ADVERTENCIA: No se pudo registrar la entrada de desinstalación en HKCU.");
         return;
     }
-    const std::wstring exePath = installDir + L"\\aether.exe";
+    const std::wstring exePath = installDir + L"\\" + aether::kExeNameW;
     const std::wstring iconPath = installDir + L"\\aether.ico";
-    const std::wstring uninstExe = installDir + L"\\uninstallaether.exe";
+    const std::wstring uninstExe = installDir + L"\\" + aether::kUninstallerNameW;
 
-    write_reg_sz(hKey, L"DisplayName", L"Aether");
-    write_reg_sz(hKey, L"DisplayVersion", L"1.3.3");
-    write_reg_sz(hKey, L"Publisher", L"Carlos");
-    write_reg_sz(hKey, L"DisplayIcon", GetFileAttributesW(iconPath.c_str()) != INVALID_FILE_ATTRIBUTES ? iconPath : exePath);
+    write_reg_sz(hKey, L"DisplayName", aether::kAppNameW);
+    write_reg_sz(hKey, L"DisplayVersion", aether::kAppVersionW);
+    write_reg_sz(hKey, L"Publisher", aether::kAppPublisherW);
+    write_reg_sz(hKey, L"DisplayIcon", file_exists_w(iconPath) ? iconPath : exePath);
     write_reg_sz(hKey, L"InstallLocation", installDir);
     write_reg_sz(hKey, L"UninstallString", L"\"" + uninstExe + L"\"");
     write_reg_sz(hKey, L"QuietUninstallString", L"\"" + uninstExe + L"\" --silent");
     write_reg_dword(hKey, L"NoModify", 1);
     write_reg_dword(hKey, L"NoRepair", 1);
     RegCloseKey(hKey);
-}
-
-void post_progress(HWND hwnd, int percent, const std::wstring& msg) {
-    if (!hwnd) return;
-    auto* payload = new ProgressPayload{percent, msg};
-    PostMessageW(hwnd, WM_APP_INSTALL_PROGRESS, 0, reinterpret_cast<LPARAM>(payload));
-}
-
-void visual_pause(bool silent, DWORD ms) {
-    if (!silent) {
-        Sleep(ms);
-    }
+    log_installer("Entrada de desinstalación registrada: DisplayVersion=" + std::string(aether::kAppVersion));
 }
 
 bool perform_install(const InstallConfig& cfg, HWND hwnd, std::wstring& outError) {
@@ -678,108 +499,127 @@ bool perform_install(const InstallConfig& cfg, HWND hwnd, std::wstring& outError
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    post_progress(hwnd, 8, L"Verificando sistema y cerrando instancias previas...");
+    // Ensure install dir & logs dir exist right away so everything stays inside the install folder.
+    if (!ensure_directory_recursive(cfg.install_dir)) {
+        CoUninitialize();
+        outError = L"No se pudo crear la carpeta de instalación seleccionada.";
+        return false;
+    }
+    g_activeLogDir = cfg.install_dir + L"\\logs";
+    ensure_directory_recursive(g_activeLogDir);
+
+    log_installer("=== Inicio de instalación " + std::string(aether::kAppName) + " v" + std::string(aether::kAppVersion) +
+                  " dir=\"" + wide_to_utf8(cfg.install_dir) + "\"" +
+                  " silent=" + (cfg.silent ? "true" : "false") +
+                  " appOnly=" + (cfg.app_only ? "true" : "false") + " ===");
+
+    post_progress(hwnd, 10, L"Cerrando instancias previas de forma segura...");
     wait_for_target_aether_exit(cfg.wait_pid, cfg.install_dir);
-    visual_pause(cfg.silent, 380);
+    visual_pause(cfg.silent, 240);
     if (g_cancelRequested.load()) {
+        log_installer("Instalación cancelada por el usuario.");
         CoUninitialize();
         outError = L"Instalación cancelada.";
         return false;
     }
 
-    post_progress(hwnd, 18, L"Instalando virus... (es broma, limpiando versión anterior)");
-    wchar_t tempBase[MAX_PATH] = {};
-    GetTempPathW(MAX_PATH, tempBase);
-    std::wstring workRoot = std::wstring(tempBase) + L"aether-setup-" + std::to_wstring(GetCurrentProcessId());
+    post_progress(hwnd, 22, L"Preparando carpeta temporal de despliegue...");
+    // Keep staging strictly inside the installation folder (no hidden scripts in %TEMP%).
+    std::wstring workRoot = cfg.install_dir + L"\\.staging-" + std::to_wstring(GetCurrentProcessId());
     std::wstring zipPath = workRoot + L"\\payload.zip";
-    std::wstring stageDir = workRoot + L"\\stage";
+    std::wstring stageDir = workRoot + L"\\files";
     delete_directory_recursive(workRoot);
     if (!ensure_directory_recursive(stageDir)) {
+        log_installer("ERROR: No se pudo crear staging en " + wide_to_utf8(stageDir));
         CoUninitialize();
-        outError = L"No se pudo crear la carpeta temporal de instalación.";
+        outError = L"No se pudo preparar la extracción dentro de la carpeta de instalación.";
         return false;
     }
-    visual_pause(cfg.silent, 420);
 
-    post_progress(hwnd, 34, L"Extrayendo núcleo C++20 y motor de audio...");
+    post_progress(hwnd, 36, L"Extrayendo núcleo y recursos integrados...");
     if (!extract_zip_resource(zipPath)) {
+        log_installer("ERROR: extract_zip_resource falló.");
         delete_directory_recursive(workRoot);
         CoUninitialize();
-        outError = L"No se pudo leer el paquete interno de Aether.";
+        outError = L"No se pudo leer el paquete interno de la aplicación.";
         return false;
     }
 
-    std::wstring tarCmd = L"tar -xf \"" + zipPath + L"\" -C \"" + stageDir + L"\"";
-    if (!run_hidden_command(tarCmd)) {
-        std::wstring psCmd =
-            L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "
-            L"\"Expand-Archive -LiteralPath '" + zipPath + L"' -DestinationPath '" + stageDir + L"' -Force\"";
-        if (!run_hidden_command(psCmd)) {
-            delete_directory_recursive(workRoot);
-            CoUninitialize();
-            outError = L"Falló la descompresión del paquete de Aether.";
-            return false;
-        }
+    std::wstring tarExe = find_system_tar();
+    std::wstring tarCmd = L"\"" + tarExe + L"\" -xf \"" + zipPath + L"\" -C \"" + stageDir + L"\"";
+    DWORD tarExit = 1;
+    if (!run_hidden_command(tarCmd, &tarExit, 180000)) {
+        log_installer("ERROR: tar.exe falló con exit=" + std::to_string(tarExit));
+        delete_directory_recursive(workRoot);
+        CoUninitialize();
+        outError = L"Falló la descompresión del paquete con tar.exe (Windows).";
+        return false;
     }
-    visual_pause(cfg.silent, 360);
+    log_installer("Payload extraído con tar.exe.");
 
-    post_progress(hwnd, 52, L"Encriptando System32... (tranquilo, solo copiando tu música)");
-    ensure_directory_recursive(cfg.install_dir);
-    if (!copy_directory_recursive(stageDir, cfg.install_dir)) {
+    post_progress(hwnd, 60, cfg.app_only ? L"Actualizando archivos de la aplicación..." : L"Instalando archivos y runtime local...");
+    if (!copy_directory_recursive(stageDir, cfg.install_dir, cfg.app_only)) {
+        log_installer("ERROR: copy_directory_recursive falló.");
         delete_directory_recursive(workRoot);
         CoUninitialize();
         outError = L"No se pudieron copiar los archivos a la carpeta seleccionada.";
         return false;
     }
     delete_directory_recursive(workRoot);
-    visual_pause(cfg.silent, 460);
+    log_installer(cfg.app_only ? "Archivos de aplicación actualizados (runtime y bin preservados)." : "Copia completa finalizada.");
 
-    post_progress(hwnd, 64, L"Verificando integridad de archivos...");
-    const std::wstring exePath = cfg.install_dir + L"\\aether.exe";
+    post_progress(hwnd, 76, L"Verificando integridad de la instalación...");
+    const std::wstring exePath = cfg.install_dir + L"\\" + aether::kExeNameW;
     const std::wstring loaderPath = cfg.install_dir + L"\\WebView2Loader.dll";
-    if (GetFileAttributesW(exePath.c_str()) == INVALID_FILE_ATTRIBUTES ||
-        GetFileAttributesW(loaderPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (!file_exists_w(exePath) || !file_exists_w(loaderPath)) {
+        log_installer("ERROR: Faltan binarios esenciales tras copiar.");
         CoUninitialize();
         outError = L"Faltan archivos esenciales después de copiar.";
         return false;
     }
 
-    if (!cfg.skip_deps) {
-        ensure_python_runtime_and_venv(hwnd, cfg.silent);
-    } else {
-        log_installer("Omitiendo verificación de dependencias (--skip-deps).");
+    const std::wstring embeddedPy = cfg.install_dir + L"\\runtime\\python.exe";
+    const std::wstring embeddedYtDlp = cfg.install_dir + L"\\bin\\yt-dlp.exe";
+    const bool hasEmbeddedPy = file_exists_w(embeddedPy);
+    const bool hasEmbeddedYtDlp = file_exists_w(embeddedYtDlp);
+    log_installer(std::string("Estado runtime embebido: python=") + (hasEmbeddedPy ? "OK" : "ausente") +
+                  " yt-dlp.exe=" + (hasEmbeddedYtDlp ? "OK" : "ausente"));
+    if (!hasEmbeddedPy || !hasEmbeddedYtDlp) {
+        post_progress(hwnd, 80, L"Instalación base lista (runtime externo o modo local).");
     }
-    visual_pause(cfg.silent, 280);
+    visual_pause(cfg.silent, 180);
 
-    post_progress(hwnd, 86, L"Creando accesos directos...");
+    post_progress(hwnd, 88, L"Creando accesos directos...");
     const std::wstring iconPath = cfg.install_dir + L"\\aether.ico";
-    const std::wstring shortcutIcon =
-        (GetFileAttributesW(iconPath.c_str()) != INVALID_FILE_ATTRIBUTES) ? iconPath : exePath;
+    const std::wstring shortcutIcon = file_exists_w(iconPath) ? iconPath : exePath;
+    const std::wstring appName = aether::kAppNameW;
+    const std::wstring shortcutDesc = std::wstring(aether::kAppTaglineW);
 
     if (cfg.create_desktop_shortcut) {
         std::wstring desktop = get_known_folder_path(FOLDERID_Desktop);
         if (!desktop.empty()) {
-            create_shortcut(desktop + L"\\Aether.lnk", exePath, cfg.install_dir, shortcutIcon, L"Reproductor de música Aether");
+            create_shortcut(desktop + L"\\" + appName + L".lnk", exePath, cfg.install_dir, shortcutIcon, shortcutDesc);
         }
     }
 
     std::wstring programs = get_known_folder_path(FOLDERID_Programs);
     if (!programs.empty()) {
-        std::wstring menuDir = programs + L"\\Aether";
+        std::wstring menuDir = programs + L"\\" + appName;
         ensure_directory_recursive(menuDir);
-        create_shortcut(menuDir + L"\\Aether.lnk", exePath, cfg.install_dir, shortcutIcon, L"Reproductor de música Aether");
-        const std::wstring uninstExe = cfg.install_dir + L"\\uninstallaether.exe";
-        if (GetFileAttributesW(uninstExe.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            create_shortcut(menuDir + L"\\Desinstalar Aether.lnk", uninstExe, cfg.install_dir, shortcutIcon, L"Desinstalar Aether");
+        create_shortcut(menuDir + L"\\" + appName + L".lnk", exePath, cfg.install_dir, shortcutIcon, shortcutDesc);
+        const std::wstring uninstExe = cfg.install_dir + L"\\" + aether::kUninstallerNameW;
+        if (file_exists_w(uninstExe)) {
+            create_shortcut(menuDir + L"\\Desinstalar " + appName + L".lnk", uninstExe, cfg.install_dir, shortcutIcon, L"Desinstalar " + appName);
         }
     }
-    visual_pause(cfg.silent, 360);
+    visual_pause(cfg.silent, 160);
 
-    post_progress(hwnd, 93, L"Robando tus contraseñas... (es broma, registrando Aether en Windows)");
+    post_progress(hwnd, 94, L"Registrando aplicación en Windows...");
     register_windows_uninstall_entry(cfg.install_dir);
-    visual_pause(cfg.silent, 440);
+    visual_pause(cfg.silent, 160);
 
-    post_progress(hwnd, 100, L"¡Aether está listo! Que disfrutes de tu música.");
+    post_progress(hwnd, 100, L"¡Instalación completada! Todo está listo.");
+    log_installer("=== Instalación finalizada con éxito ===");
     CoUninitialize();
     return true;
 }
@@ -790,7 +630,7 @@ void browse_folder() {
 
     BROWSEINFOW bi = {};
     bi.hwndOwner = g_hwnd;
-    bi.lpszTitle = L"Elige la carpeta donde instalar Aether:";
+    bi.lpszTitle = L"Elige la carpeta donde instalar la aplicación:";
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
 
     LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
@@ -798,9 +638,11 @@ void browse_folder() {
         wchar_t selected[MAX_PATH] = {};
         if (SHGetPathFromIDListW(pidl, selected)) {
             std::wstring path = selected;
-            if (path.size() < 7 || _wcsicmp(path.substr(path.size() - 6).c_str(), L"Aether") != 0) {
-                if (path.back() != L'\\') path += L'\\';
-                path += L"Aether";
+            std::wstring folderName = aether::kInstallFolderNameW;
+            if (path.size() < folderName.size() + 1 ||
+                _wcsicmp(path.substr(path.size() - folderName.size()).c_str(), folderName.c_str()) != 0) {
+                if (!path.empty() && path.back() != L'\\') path += L'\\';
+                path += folderName;
             }
             SetWindowTextW(g_editDir, path.c_str());
         }
@@ -810,7 +652,7 @@ void browse_folder() {
 
 void launch_installed_aether(const std::wstring& dir) {
     if (dir.empty()) return;
-    std::wstring exe = dir + L"\\aether.exe";
+    std::wstring exe = dir + L"\\" + aether::kExeNameW;
     ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL);
 }
 
@@ -863,7 +705,6 @@ void paint_window(HWND hwnd) {
         float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_animStart).count();
         aether_art::paint_aether_canvas_background(g, kWinW, kWinH, elapsed);
 
-        // Soft glass panel framing the interactive form
         Gdiplus::GraphicsPath card;
         aether_art::draw_rounded_rect_path(card, 24.0f, 88.0f, 532.0f, 206.0f, 16.0f);
         Gdiplus::SolidBrush cardBg(Gdiplus::Color(224, 19, 18, 34));
@@ -881,11 +722,11 @@ void paint_window(HWND hwnd) {
         Gdiplus::SolidBrush mutedBrush(Gdiplus::Color(255, 188, 180, 224));
         Gdiplus::SolidBrush accentBrush(Gdiplus::Color(255, 196, 181, 253));
 
-        g.DrawString(L"Aether", -1, &titleFont, Gdiplus::PointF(26.0f, 20.0f), &whiteBrush);
-        g.DrawString(L"Instalador oficial · Reproductor de música de escritorio", -1, &subFont, Gdiplus::PointF(28.0f, 54.0f), &mutedBrush);
+        std::wstring subtitle = std::wstring(L"Instalador oficial · v") + aether::kAppVersionW + L" · Sin dependencias externas";
+        g.DrawString(aether::kAppNameW, -1, &titleFont, Gdiplus::PointF(26.0f, 20.0f), &whiteBrush);
+        g.DrawString(subtitle.c_str(), -1, &subFont, Gdiplus::PointF(28.0f, 54.0f), &mutedBrush);
         g.DrawString(L"Carpeta de destino", -1, &labelFont, Gdiplus::PointF(42.0f, 104.0f), &accentBrush);
 
-        // Progress bar + humorous status line
         aether_art::paint_aether_progress_bar(g, 42, 232, 496, 10, g_progress);
 
         Gdiplus::RectF statusRect(42.0f, 250.0f, 446.0f, 26.0f);
@@ -917,17 +758,20 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_inputBrush = CreateSolidBrush(RGB(28, 26, 48));
 
             std::wstring initDir = default_install_dir();
+            std::wstring launchLabel = std::wstring(L"Abrir ") + aether::kAppNameW + L" al finalizar";
+            std::wstring installLabel = std::wstring(L"Instalar ") + aether::kAppNameW;
+
             g_btnClose = CreateWindowW(L"BUTTON", L"×", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, kWinW - 44, 16, 28, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CLOSE), nullptr, nullptr);
             g_editDir = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", initDir.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 42, 128, 368, 28, hwnd, reinterpret_cast<HMENU>(IDC_EDIT_DIR), nullptr, nullptr);
             g_btnBrowse = CreateWindowW(L"BUTTON", L"Cambiar...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 420, 128, 118, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
 
             g_chkDesktop = CreateWindowW(L"BUTTON", L"Acceso directo en el Escritorio", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 170, 260, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_DESKTOP), nullptr, nullptr);
-            g_chkLaunch = CreateWindowW(L"BUTTON", L"Abrir Aether al finalizar", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 198, 240, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_LAUNCH), nullptr, nullptr);
+            g_chkLaunch = CreateWindowW(L"BUTTON", launchLabel.c_str(), WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 198, 260, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_LAUNCH), nullptr, nullptr);
             SendMessageW(g_chkDesktop, BM_SETCHECK, BST_CHECKED, 0);
             SendMessageW(g_chkLaunch, BM_SETCHECK, BST_CHECKED, 0);
 
             g_btnCancel = CreateWindowW(L"BUTTON", L"Cancelar", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 304, 308, 114, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CANCEL), nullptr, nullptr);
-            g_btnAction = CreateWindowW(L"BUTTON", L"Instalar Aether", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 428, 308, 128, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_ACTION), nullptr, nullptr);
+            g_btnAction = CreateWindowW(L"BUTTON", installLabel.c_str(), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 428, 308, 128, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_ACTION), nullptr, nullptr);
 
             SendMessageW(g_editDir, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontBody), TRUE);
             SendMessageW(g_chkDesktop, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontSmall), TRUE);
@@ -1020,7 +864,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (d->success) {
                     g_installSuccess = true;
                     g_progress = 100;
-                    g_statusText = L"¡Aether está listo! Pulsa Finalizar para empezar.";
+                    g_statusText = L"¡Instalación completada! Pulsa Finalizar para empezar.";
                     SetWindowTextW(g_btnAction, L"Finalizar");
                     SetWindowTextW(g_btnCancel, L"Cerrar");
                     EnableWindow(g_btnAction, TRUE);
@@ -1061,6 +905,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
     bool silent = false;
+    bool appOnly = false;
     bool skipDeps = false;
     bool relaunch = false;
     DWORD waitPid = 0;
@@ -1069,6 +914,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
         std::wstring arg = argv[i];
         if (arg == L"--silent" || arg == L"/S" || arg == L"/s") {
             silent = true;
+        } else if (arg == L"--app-only") {
+            appOnly = true;
         } else if (arg == L"--skip-deps") {
             skipDeps = true;
         } else if (arg == L"--relaunch") {
@@ -1090,12 +937,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
         cfg.create_desktop_shortcut = false;
         cfg.launch_after = relaunch;
         cfg.silent = true;
+        cfg.app_only = appOnly;
         cfg.skip_deps = skipDeps;
         cfg.wait_pid = waitPid;
         std::wstring err;
         bool ok = perform_install(cfg, nullptr, err);
         if (ok && cfg.launch_after) {
-            log_installer("Relanzando Aether actualizado en: " + wide_to_utf8(cfg.install_dir));
+            log_installer("Relanzando aplicación actualizada en: " + wide_to_utf8(cfg.install_dir));
             launch_installed_aether(cfg.install_dir);
         }
         return ok ? 0 : 1;
@@ -1118,10 +966,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     int sx = (GetSystemMetrics(SM_CXSCREEN) - kWinW) / 2;
     int sy = (GetSystemMetrics(SM_CYSCREEN) - kWinH) / 2;
 
+    std::wstring title = std::wstring(L"Instalador de ") + aether::kAppNameW;
     g_hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         wc.lpszClassName,
-        L"Instalador de Aether",
+        title.c_str(),
         WS_POPUP | WS_CLIPCHILDREN | WS_SYSMENU,
         sx,
         sy,

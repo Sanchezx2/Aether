@@ -16,6 +16,7 @@
 #include "aether/webview_window.hpp"
 
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -30,18 +31,31 @@ struct CliOptions {
     bool dev_mode = false;
     bool self_test = false;
     int smoke_window_ms = 0;
+    bool apply_update = false;
+    DWORD wait_pid = 0;
+    std::wstring source_dir;
+    std::wstring target_dir;
 };
 
 CliOptions parse_cli(int argc, wchar_t** argv) {
     CliOptions opts;
     for (int i = 1; i < argc; ++i) {
-        std::string arg = aether::wide_to_utf8(argv[i]);
+        std::wstring warg(argv[i]);
+        std::string arg = aether::wide_to_utf8(warg);
         if (arg == "--no-update") {
             opts.no_update = true;
         } else if (arg == "--dev") {
             opts.dev_mode = true;
         } else if (arg == "--self-test") {
             opts.self_test = true;
+        } else if (arg == "--apply-update") {
+            opts.apply_update = true;
+        } else if (warg.rfind(L"--wait-pid=", 0) == 0) {
+            opts.wait_pid = static_cast<DWORD>(_wtoi(warg.substr(11).c_str()));
+        } else if (warg.rfind(L"--source-dir=", 0) == 0) {
+            opts.source_dir = warg.substr(13);
+        } else if (warg.rfind(L"--target-dir=", 0) == 0) {
+            opts.target_dir = warg.substr(13);
         } else if (arg == "--music-dir" && i + 1 < argc) {
             opts.music_dir = aether::wide_to_utf8(argv[++i]);
         } else if (arg == "--smoke-window-ms" && i + 1 < argc) {
@@ -49,6 +63,117 @@ CliOptions parse_cli(int argc, wchar_t** argv) {
         }
     }
     return opts;
+}
+
+int run_apply_update_mode(const CliOptions& opts) {
+    auto paths = aether::AppPaths::resolve();
+    paths.ensure_user_dirs();
+    auto log_line = [&](const std::string& msg) {
+        std::ofstream out(paths.logs_dir / L"updater.log", std::ios::binary | std::ios::app);
+        if (out.is_open()) {
+            out << "[apply-update] " << msg << "\n";
+        }
+    };
+
+    if (opts.source_dir.empty() || opts.target_dir.empty()) {
+        log_line("ERROR: missing source-dir or target-dir");
+        return 1;
+    }
+
+    log_line("Starting light app update waitPid=" + std::to_string(opts.wait_pid) +
+             " src=\"" + aether::wide_to_utf8(opts.source_dir) +
+             "\" dst=\"" + aether::wide_to_utf8(opts.target_dir) + "\"");
+
+    if (opts.wait_pid != 0) {
+        HANDLE hProc = OpenProcess(SYNCHRONIZE, FALSE, opts.wait_pid);
+        if (hProc) {
+            if (WaitForSingleObject(hProc, 12000) != WAIT_OBJECT_0) {
+                HWND hwnd = FindWindowW(aether::kMainWindowClassName, nullptr);
+                if (hwnd) {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+                WaitForSingleObject(hProc, 4000);
+            }
+            CloseHandle(hProc);
+        }
+    }
+
+    // Wait briefly for the single-instance mutex to be released.
+    for (int i = 0; i < 20; ++i) {
+        HANDLE hMutex = OpenMutexW(SYNCHRONIZE, FALSE, aether::kSingleInstanceMutexName);
+        if (!hMutex) break;
+        DWORD wr = WaitForSingleObject(hMutex, 120);
+        if (wr == WAIT_OBJECT_0 || wr == WAIT_ABANDONED) {
+            ReleaseMutex(hMutex);
+            CloseHandle(hMutex);
+            break;
+        }
+        CloseHandle(hMutex);
+        Sleep(100);
+    }
+
+    const std::filesystem::path src(opts.source_dir);
+    const std::filesystem::path dst(opts.target_dir);
+    const std::filesystem::path target_exe = dst / aether::kExeNameW;
+
+    for (int attempt = 0; attempt < 24; ++attempt) {
+        HANDLE hFile = CreateFileW(target_exe.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hFile != INVALID_HANDLE_VALUE) {
+            CloseHandle(hFile);
+            break;
+        }
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) break;
+        Sleep(250);
+    }
+
+    // Copy only app artifacts; runtime\ and bin\ remain untouched.
+    std::error_code ec;
+    auto copy_file_retry = [&](const std::filesystem::path& from, const std::filesystem::path& to) -> bool {
+        if (!std::filesystem::exists(from, ec)) return true;
+        std::filesystem::create_directories(to.parent_path(), ec);
+        for (int i = 0; i < 8; ++i) {
+            SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_NORMAL);
+            if (CopyFileW(from.c_str(), to.c_str(), FALSE)) {
+                return true;
+            }
+            Sleep(200);
+        }
+        log_line("ERROR: failed to copy " + aether::path_to_utf8(from) + " -> " + aether::path_to_utf8(to));
+        return false;
+    };
+
+    auto copy_tree = [&](const std::filesystem::path& from_dir, const std::filesystem::path& to_dir) -> bool {
+        if (!std::filesystem::exists(from_dir, ec) || !std::filesystem::is_directory(from_dir, ec)) return true;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(from_dir, ec)) {
+            if (ec) return false;
+            auto rel = std::filesystem::relative(entry.path(), from_dir, ec);
+            if (ec) return false;
+            auto out_path = to_dir / rel;
+            if (entry.is_directory()) {
+                std::filesystem::create_directories(out_path, ec);
+            } else if (entry.is_regular_file()) {
+                if (!copy_file_retry(entry.path(), out_path)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    bool ok = copy_file_retry(src / aether::kExeNameW, dst / aether::kExeNameW) &&
+              copy_file_retry(src / L"WebView2Loader.dll", dst / L"WebView2Loader.dll") &&
+              copy_file_retry(src / L"aether.ico", dst / L"aether.ico") &&
+              copy_tree(src / L"ui", dst / L"ui") &&
+              copy_tree(src / L"engine-python", dst / L"engine-python");
+
+    if (!ok) {
+        log_line("ERROR: light update copy failed");
+        return 1;
+    }
+
+    log_line("Light update applied cleanly; relaunching " + aether::path_to_utf8(target_exe));
+    ShellExecuteW(nullptr, L"open", target_exe.c_str(), nullptr, dst.c_str(), SW_SHOWNORMAL);
+    return 0;
 }
 
 void attach_parent_console_if_needed() {
@@ -506,6 +631,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     CliOptions opts = parse_cli(argc, argv);
     if (argv) {
         LocalFree(argv);
+    }
+
+    if (opts.apply_update) {
+        int upd_exit = run_apply_update_mode(opts);
+        if (SUCCEEDED(com_hr)) {
+            CoUninitialize();
+        }
+        return upd_exit;
     }
 
     SingleInstanceMutex single_instance;

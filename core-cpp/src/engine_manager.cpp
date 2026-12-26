@@ -154,7 +154,14 @@ std::wstring probe_py_launcher_312() {
 std::wstring find_python_executable(const AppPaths& paths, std::string& source_out) {
     std::error_code ec;
 
-    // 1. Dedicated Aether user venv (%LOCALAPPDATA%\Aether\venv)
+    // 1. Bundled embedded Python runtime (<install_dir>\runtime\python.exe)
+    const std::filesystem::path embedded_py = paths.runtime_dir / L"python.exe";
+    if (std::filesystem::exists(embedded_py, ec)) {
+        source_out = "embedded_runtime";
+        return embedded_py.wstring();
+    }
+
+    // 2. Dedicated Aether user venv (%LOCALAPPDATA%\Aether\venv) - legacy fallback
     const std::filesystem::path user_venv_win = paths.venv_dir / L"Scripts" / L"python.exe";
     if (std::filesystem::exists(user_venv_win, ec)) {
         source_out = "user_venv";
@@ -240,6 +247,12 @@ std::vector<wchar_t> build_env_block_with_token(const std::string& token,
             if (_wcsnicmp(item.c_str(), L"AETHER_ENGINE_TOKEN=", 20) == 0) {
                 continue;
             }
+            if (_wcsnicmp(item.c_str(), L"AETHER_INSTALL_DIR=", 19) == 0) {
+                continue;
+            }
+            if (_wcsnicmp(item.c_str(), L"AETHER_BIN_DIR=", 15) == 0) {
+                continue;
+            }
             if (_wcsnicmp(item.c_str(), L"PYTHONIOENCODING=", 17) == 0) {
                 continue;
             }
@@ -261,12 +274,14 @@ std::vector<wchar_t> build_env_block_with_token(const std::string& token,
         }
         path_prefix += s;
     };
+    add_prefix(paths.localappdata_dir / L"bin");
+    add_prefix(paths.bin_dir);
+    add_prefix(paths.runtime_dir);
     add_prefix(paths.venv_dir / L"Scripts");
     std::filesystem::path py_dir = std::filesystem::path(python_exe).parent_path();
     if (!py_dir.empty()) {
         add_prefix(py_dir);
     }
-    add_prefix(paths.localappdata_dir / L"bin");
 
     std::wstring merged_path = path_prefix;
     if (!existing_path.empty()) {
@@ -278,6 +293,8 @@ std::vector<wchar_t> build_env_block_with_token(const std::string& token,
 
     entries.push_back(L"PATH=" + merged_path);
     entries.push_back(L"AETHER_ENGINE_TOKEN=" + utf8_to_wide(token));
+    entries.push_back(L"AETHER_INSTALL_DIR=" + paths.exe_dir.wstring());
+    entries.push_back(L"AETHER_BIN_DIR=" + paths.bin_dir.wstring());
     entries.push_back(L"PYTHONIOENCODING=utf-8");
 
     std::vector<wchar_t> block;
@@ -671,7 +688,7 @@ JsonValue EngineManager::get_status() const {
 JsonValue EngineManager::trigger_update_check() {
     int code = 0;
     std::string resp;
-    if (!ready_.load() || !http_call("POST", "/updater/check", "{}", code, resp)) {
+    if (!ready_.load() || !http_call("POST", "/updater/check", "{\"force\":true}", code, resp)) {
         JsonObject err_upd;
         err_upd["status"] = "error";
         err_upd["message"] = "El motor Python no respondió al comprobar yt-dlp.";

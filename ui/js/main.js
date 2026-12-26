@@ -42,6 +42,14 @@ import { renderRemoteView } from "./views/remoteView.js";
 import { renderSettingsView } from "./views/settingsView.js";
 import { renderPomodoroView, syncPomodoroBackdrop, syncPomodoroPageUi } from "./views/pomodoroView.js";
 import { destroySettingsDecor } from "./settingsDecor.js";
+import { getAppVersion, syncBrandFromAppInfo } from "./brand.js";
+import {
+  loadOnboardingCompletedVersion,
+  loadSkipIntro,
+  runStartupOnboardingHook,
+  saveOnboardingCompletedVersion,
+  saveSkipIntro,
+} from "./onboardingHook.js";
 import { clearDynamicSongTheme, syncStartupThemePalette } from "./theme.js";
 import { isWhatsNewOpen, openWhatsNewModal, shouldShowWhatsNew } from "./whatsNew.js";
 
@@ -158,7 +166,22 @@ function dismissSplashOnce(allowOffline = false) {
     if (!allowOffline && !state.offlineMode) {
       scheduleAutoAppUpdateCheck();
     }
-    setTimeout(() => {
+    setTimeout(async () => {
+      const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || getAppVersion();
+      await runStartupOnboardingHook({
+        currentVersion,
+        completedVersion: state.onboardingCompletedVersion || loadOnboardingCompletedVersion(),
+        skipIntro: Boolean(state.skipIntro || loadSkipIntro()),
+        miniMode: Boolean(state.miniMode),
+        onComplete: ({ version, skipIntro }) => {
+          state.onboardingCompletedVersion = version;
+          if (skipIntro) state.skipIntro = true;
+          bridge.request("config.update", {
+            onboardingCompletedVersion: version,
+            skipIntro: Boolean(state.skipIntro),
+          }).catch(() => {});
+        },
+      });
       maybeShowWhatsNewOnStartup();
     }, 280);
   }, waitMs);
@@ -169,7 +192,7 @@ let whatsNewCheckedThisBoot = false;
 function maybeShowWhatsNewOnStartup() {
   if (whatsNewCheckedThisBoot || state.miniMode || isWhatsNewOpen()) return;
   whatsNewCheckedThisBoot = true;
-  const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || "1.3.2";
+  const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || getAppVersion();
   const shouldOpen = shouldShowWhatsNew({
     currentVersion,
     lastSeenVersion: state.lastSeenChangelogVersion,
@@ -3397,6 +3420,7 @@ async function bootstrap() {
     ]);
 
     state.appInfo = info;
+    syncBrandFromAppInfo(info);
     state.launchAtStartup = Boolean(info?.launchAtStartup);
     if (info?.window) {
       syncWindowMaximizeIcon(Boolean(info.window.maximized));
@@ -3418,6 +3442,15 @@ async function bootstrap() {
       if (cfgSeenVer) {
         state.lastSeenChangelogVersion = cfgSeenVer;
         saveLastSeenChangelogVersion(cfgSeenVer);
+      }
+      const cfgOnboardVer = String(info.config.onboardingCompletedVersion || "").trim();
+      if (cfgOnboardVer) {
+        state.onboardingCompletedVersion = cfgOnboardVer;
+        saveOnboardingCompletedVersion(cfgOnboardVer);
+      }
+      if (typeof info.config.skipIntro === "boolean") {
+        state.skipIntro = info.config.skipIntro;
+        saveSkipIntro(info.config.skipIntro);
       }
       applyTheme(info.config.theme || "aether-violet");
       state.recentArtists = (Array.isArray(info.config.recentArtists) ? info.config.recentArtists : []).filter((a) =>

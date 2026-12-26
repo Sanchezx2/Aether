@@ -278,7 +278,7 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
                             self.wfile.write(chunk)
                     return
             except urllib.error.HTTPError as http_err:
-                if http_err.code in (403, 410) and attempt == 0:
+                if http_err.code in (403, 404, 410, 416) and attempt == 0:
                     continue
                 self._send_json(
                     HTTPStatus(http_err.code) if 400 <= http_err.code < 600 else HTTPStatus.BAD_GATEWAY,
@@ -562,7 +562,8 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
             body = self._read_json_body()
             timeout = body.get("timeoutSec")
             timeout_val = float(timeout) if isinstance(timeout, (int, float)) and timeout > 0 else None
-            started = updater.start_async(timeout_sec=timeout_val)
+            force = bool(body.get("force", True))
+            started = updater.start_async(timeout_sec=timeout_val, force=force)
             self._send_json(
                 HTTPStatus.ACCEPTED if started else HTTPStatus.OK,
                 {"ok": True, "started": started, "updater": updater.get_state()},

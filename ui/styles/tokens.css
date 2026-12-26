@@ -47,7 +47,25 @@
   --danger: #f06565;
 
   --sidebar-width: 236px;
-  --player-height: 92px;
+  --topbar-height: 56px;
+  --player-height: 76px;
+  --player-inset-x: 18px;
+  --player-inset-bottom: 14px;
+  --player-padding-y: 9px;
+  --player-padding-x: 20px;
+  --player-radius: 22px;
+  --player-art-size: 44px;
+  --player-play-btn-size: 38px;
+  --sidebar-bottom-clearance: 104px;
+  --view-bottom-clearance: 112px;
+
+  /* Canonical cross-theme tokens (preferred for new themes & overrides) */
+  --bg: var(--bg-base);
+  --surface: var(--surface-2);
+  --radius: var(--radius-md);
+  --font: var(--font-sans);
+  --font-display: var(--font-sans);
+  --player-style: glass;
 
   --radius-xs: 6px;
   --radius-sm: 8px;

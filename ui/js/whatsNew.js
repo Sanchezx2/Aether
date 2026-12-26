@@ -1,4 +1,28 @@
+import { getAppVersion } from "./brand.js";
+
 export const CHANGELOG_ENTRIES = {
+  "1.3.4": {
+    title: "Novedades de Aether 1.3.4",
+    subtitle: "Reproducción continua sin cortes, auto-reintento inteligente y nueva base autónoma.",
+    highlights: [
+      {
+        label: "Reproducción continua (Precarga / Gapless)",
+        text: "Aether precarga en segundo plano la siguiente canción de la cola (incluso en modo Aleatorio) para que el salto entre pistas sea prácticamente instantáneo y sin tiempos muertos.",
+      },
+      {
+        label: "Auto-reintento silencioso y salto inteligente",
+        text: "Si un stream falla o caduca, Aether refresca el enlace y reintenta automáticamente hasta 2 veces en segundo plano; si la pista sigue fallando, avisa de forma discreta y salta a la siguiente canción para que la música no se detenga (con freno automático si no hay conexión).",
+      },
+      {
+        label: "Instalador autónomo y actualizador ligero",
+        text: "Preparada la nueva arquitectura sin dependencias de winget ni pip en el instalador (runtime embebido + bin/yt-dlp.exe), actualizaciones ligeras por .zip más rápidas y freno antibucle persistente.",
+      },
+      {
+        label: "Base escalable para futuros temas",
+        text: "Centralizados los metadatos de marca y unificadas las medidas base en tokens CSS para añadir nuevos temas e intros fácilmente.",
+      },
+    ],
+  },
   "1.3.3": {
     title: "Novedades de Aether 1.3.3",
     subtitle: "Consola clásica en madera y latón, instancia única y alineación unificada entre temas.",
@@ -99,7 +123,7 @@ export function normalizeVersion(raw) {
 }
 
 export function getChangelogForVersion(version, fallbackNotes = "") {
-  const norm = normalizeVersion(version) || "1.3.3";
+  const norm = normalizeVersion(version) || getAppVersion();
   if (CHANGELOG_ENTRIES[norm]) {
     return { version: norm, ...CHANGELOG_ENTRIES[norm] };
   }

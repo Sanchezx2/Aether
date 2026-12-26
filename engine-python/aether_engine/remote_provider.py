@@ -445,6 +445,7 @@ class StreamInfo:
     thumbnail_url: str | None = None
     http_headers: dict[str, str] = field(default_factory=dict)
     created_at_monotonic: float = field(default_factory=time.monotonic)
+    resolved_at_epoch: float = field(default_factory=time.time)
 
     def to_metadata_dict(self) -> dict[str, Any]:
         return {
@@ -455,6 +456,8 @@ class StreamInfo:
             "title": self.title,
             "artist": self.artist,
             "thumbnailUrl": self.thumbnail_url,
+            "resolvedAtMs": int(self.resolved_at_epoch * 1000),
+            "ttlSec": HybridRemoteProvider.STREAM_TTL_SEC,
         }
 
 
@@ -541,6 +544,7 @@ class HybridRemoteProvider:
         self._explicit_yt_dlp = yt_dlp_path
         self._stream_cache_lock = threading.Lock()
         self._stream_cache: dict[str, StreamInfo] = {}
+        self._stream_inflight_locks: dict[str, threading.Lock] = {}
         self._meta_cache_lock = threading.Lock()
         self._search_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._suggestions_cache: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -2014,77 +2018,97 @@ class HybridRemoteProvider:
             )
         return tracks
 
+    def _get_stream_inflight_lock(self, vid: str) -> threading.Lock:
+        with self._stream_cache_lock:
+            lock = self._stream_inflight_locks.get(vid)
+            if lock is None:
+                lock = threading.Lock()
+                self._stream_inflight_locks[vid] = lock
+            return lock
+
     def resolve_stream(self, video_id: str, force_refresh: bool = False) -> StreamInfo:
         vid = validate_video_id(video_id)
-        now = time.monotonic()
         if not force_refresh:
+            now = time.monotonic()
             with self._stream_cache_lock:
                 cached = self._stream_cache.get(vid)
                 if cached and (now - cached.created_at_monotonic) < self.STREAM_TTL_SEC:
                     return cached
 
-        ytdlp = self.yt_dlp_path
-        if not ytdlp:
-            raise RuntimeError("yt-dlp no encontrado; no se puede extraer flujo remoto.")
+        inflight_lock = self._get_stream_inflight_lock(vid)
+        with inflight_lock:
+            now = time.monotonic()
+            with self._stream_cache_lock:
+                if force_refresh:
+                    # Drop stale/broken entry immediately so a failed refresh never reuses it.
+                    self._stream_cache.pop(vid, None)
+                else:
+                    cached = self._stream_cache.get(vid)
+                    if cached and (now - cached.created_at_monotonic) < self.STREAM_TTL_SEC:
+                        return cached
 
-        watch_url = f"https://music.youtube.com/watch?v={vid}"
-        proc = subprocess.run(
-            [
-                ytdlp,
-                "--no-playlist",
-                "--no-warnings",
-                "-f",
-                "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
-                "--dump-single-json",
-                watch_url,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=20.0,
-            creationflags=_creation_flags(),
-            encoding="utf-8",
-            errors="replace",
-        )
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip().splitlines()
-            msg = err[-1][:200] if err else f"exit code {proc.returncode}"
-            raise RuntimeError(f"No se pudo extraer el audio remoto: {msg}")
+            ytdlp = self.yt_dlp_path
+            if not ytdlp:
+                raise RuntimeError("yt-dlp no encontrado; no se puede extraer flujo remoto.")
 
-        info = json.loads(proc.stdout or "{}")
-        stream_url = info.get("url")
-        ext = info.get("ext")
-        abr = info.get("abr") or info.get("tbr") or 0
-        headers = dict(info.get("http_headers") or {})
+            watch_url = f"https://music.youtube.com/watch?v={vid}"
+            proc = subprocess.run(
+                [
+                    ytdlp,
+                    "--no-playlist",
+                    "--no-warnings",
+                    "-f",
+                    "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
+                    "--dump-single-json",
+                    watch_url,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20.0,
+                creationflags=_creation_flags(),
+                encoding="utf-8",
+                errors="replace",
+            )
+            if proc.returncode != 0:
+                err = (proc.stderr or proc.stdout or "").strip().splitlines()
+                msg = err[-1][:200] if err else f"exit code {proc.returncode}"
+                raise RuntimeError(f"No se pudo extraer el audio remoto: {msg}")
 
-        if not stream_url:
-            requested = info.get("requested_formats") or info.get("formats") or []
-            audio_only = [f for f in requested if f.get("acodec") not in (None, "none") and f.get("url")]
-            if audio_only:
-                chosen = audio_only[-1]
-                stream_url = chosen.get("url")
-                ext = chosen.get("ext") or ext
-                abr = chosen.get("abr") or abr
-                if chosen.get("http_headers"):
-                    headers = dict(chosen["http_headers"])
+            info = json.loads(proc.stdout or "{}")
+            stream_url = info.get("url")
+            ext = info.get("ext")
+            abr = info.get("abr") or info.get("tbr") or 0
+            headers = dict(info.get("http_headers") or {})
 
-        if not stream_url:
-            raise RuntimeError("yt-dlp no devolvió una URL de audio reproducible.")
+            if not stream_url:
+                requested = info.get("requested_formats") or info.get("formats") or []
+                audio_only = [f for f in requested if f.get("acodec") not in (None, "none") and f.get("url")]
+                if audio_only:
+                    chosen = audio_only[-1]
+                    stream_url = chosen.get("url")
+                    ext = chosen.get("ext") or ext
+                    abr = chosen.get("abr") or abr
+                    if chosen.get("http_headers"):
+                        headers = dict(chosen["http_headers"])
 
-        stream = StreamInfo(
-            video_id=vid,
-            stream_url=str(stream_url),
-            mime_type=_mime_for_ext(ext),
-            bitrate_kbps=int(abr or 0),
-            duration_sec=int(info.get("duration") or 0),
-            title=str(info.get("track") or info.get("title") or vid),
-            artist=str(info.get("artist") or info.get("uploader") or info.get("channel") or "Artista desconocido"),
-            thumbnail_url=_upgrade_thumbnail_url(info.get("thumbnail")),
-            http_headers={str(k): str(v) for k, v in headers.items()},
-        )
+            if not stream_url:
+                raise RuntimeError("yt-dlp no devolvió una URL de audio reproducible.")
 
-        with self._stream_cache_lock:
-            self._stream_cache[vid] = stream
-        return stream
+            stream = StreamInfo(
+                video_id=vid,
+                stream_url=str(stream_url),
+                mime_type=_mime_for_ext(ext),
+                bitrate_kbps=int(abr or 0),
+                duration_sec=int(info.get("duration") or 0),
+                title=str(info.get("track") or info.get("title") or vid),
+                artist=str(info.get("artist") or info.get("uploader") or info.get("channel") or "Artista desconocido"),
+                thumbnail_url=_upgrade_thumbnail_url(info.get("thumbnail")),
+                http_headers={str(k): str(v) for k, v in headers.items()},
+            )
+
+            with self._stream_cache_lock:
+                self._stream_cache[vid] = stream
+            return stream
 
     def start_download(
         self,

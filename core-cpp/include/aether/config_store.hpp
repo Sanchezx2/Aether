@@ -25,6 +25,8 @@ struct AppConfig {
     int download_pause_sec = 5;
     std::string mini_position = "top";
     std::string last_seen_changelog_version;
+    std::string onboarding_completed_version;
+    bool skip_intro = false;
     std::vector<std::string> recent_artists;
     JsonArray followed_artists;
     std::vector<std::string> dismissed_artists;

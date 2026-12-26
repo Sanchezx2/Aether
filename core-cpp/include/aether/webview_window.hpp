@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aether/app_metadata.hpp"
 #include "aether/app_paths.hpp"
 #include "aether/ipc_router.hpp"
 #include "aether/json_util.hpp"
@@ -14,10 +15,6 @@
 #include <string>
 
 namespace aether {
-
-inline constexpr const wchar_t* kMainWindowClassName = L"AetherMainWindowClass";
-inline constexpr const wchar_t* kActivateWindowMessageName = L"AetherDesktopActivateWindowMessage";
-inline constexpr const wchar_t* kSingleInstanceMutexName = L"Local\\AetherDesktopSingleInstanceMutex";
 
 class WebViewWindow {
 public:

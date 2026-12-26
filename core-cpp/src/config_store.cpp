@@ -219,6 +219,8 @@ JsonValue AppConfig::to_json() const {
     obj["downloadPauseSec"] = download_pause_sec;
     obj["miniPosition"] = mini_position;
     obj["lastSeenChangelogVersion"] = last_seen_changelog_version;
+    obj["onboardingCompletedVersion"] = onboarding_completed_version;
+    obj["skipIntro"] = skip_intro;
     JsonArray recent;
     recent.reserve(recent_artists.size());
     for (const auto& artist : recent_artists) {
@@ -294,6 +296,15 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
         if (ver.size() <= 32) {
             cfg.last_seen_changelog_version = std::move(ver);
         }
+    }
+    if (const auto* v = json.get("onboardingCompletedVersion"); v && v->is_string()) {
+        auto ver = trim_ascii(v->as_string());
+        if (ver.size() <= 32) {
+            cfg.onboarding_completed_version = std::move(ver);
+        }
+    }
+    if (const auto* v = json.get("skipIntro"); v && v->is_bool()) {
+        cfg.skip_intro = v->as_bool(defaults.skip_intro);
     }
     if (const auto* v = json.get("recentArtists"); v && v->is_array()) {
         cfg.recent_artists = normalize_recent_artists(*v->as_array());

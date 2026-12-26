@@ -1,3 +1,5 @@
+import { APP_BRAND } from "./brand.js";
+
 const EXPLORE_LAST_COVERS_KEY = "aether_explore_last_covers_v1";
 const LAST_SEEN_CHANGELOG_KEY = "aether.lastSeenChangelogVersion";
 
@@ -276,18 +278,24 @@ export const state = {
 
   appUpdate: {
     status: "idle", // idle | checking | up_to_date | available | downloading | installing | cancelled | error
-    currentVersion: "1.3.3",
+    currentVersion: APP_BRAND.version,
     latestVersion: "",
     tagName: "",
     releaseUrl: "",
     assetName: "",
     assetUrl: "",
+    updateMode: "",
+    autoApplyBlocked: false,
+    attempt: 0,
+    maxAttempts: 3,
     progress: 0,
     message: "Listo para comprobar actualizaciones.",
     manual: false,
   },
 
   lastSeenChangelogVersion: loadLastSeenChangelogVersion(),
+  onboardingCompletedVersion: "",
+  skipIntro: false,
 
   _subs: new Set(),
 };
@@ -492,14 +500,15 @@ export function getCurrentTrack() {
   return state.queue[state.queueIndex] || null;
 }
 
-export function buildMediaUrl(track) {
+export function buildMediaUrl(track, cacheBuster = "") {
   if (!track || !state.appInfo) return "";
   const base = state.appInfo.mediaBaseUrl || "";
   const token = encodeURIComponent(state.appInfo.sessionToken || "");
+  const suffix = cacheBuster ? `&${cacheBuster}` : "";
   if (track.isRemote && track.videoId) {
-    return `${base}/media/remote/stream/${encodeURIComponent(track.videoId)}?token=${token}`;
+    return `${base}/media/remote/stream/${encodeURIComponent(track.videoId)}?token=${token}${suffix}`;
   }
-  return `${base}/media/track/${encodeURIComponent(track.id)}?token=${token}`;
+  return `${base}/media/track/${encodeURIComponent(track.id)}?token=${token}${suffix}`;
 }
 
 export function buildThumbUrl(thumbnailUrl) {

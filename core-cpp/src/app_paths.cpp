@@ -1,4 +1,5 @@
 #include "aether/app_paths.hpp"
+#include "aether/app_metadata.hpp"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -65,15 +66,18 @@ AppPaths AppPaths::resolve() {
     const auto roaming_root = get_known_folder(FOLDERID_RoamingAppData, L"APPDATA");
     const auto local_root = get_known_folder(FOLDERID_LocalAppData, L"LOCALAPPDATA");
 
-    paths.appdata_dir = roaming_root / L"Aether";
-    paths.localappdata_dir = local_root / L"Aether";
+    paths.appdata_dir = roaming_root / kAppDataFolderW;
+    paths.localappdata_dir = local_root / kAppDataFolderW;
     paths.config_file = paths.appdata_dir / L"config.json";
     paths.playlists_file = paths.appdata_dir / L"playlists.json";
     paths.favorites_file = paths.appdata_dir / L"favorites.json";
     paths.webview_user_data_dir = paths.localappdata_dir / L"WebView2";
     paths.logs_dir = paths.localappdata_dir / L"logs";
+    paths.updates_dir = paths.localappdata_dir / L"updates";
     paths.venv_dir = paths.localappdata_dir / L"venv";
 
+    paths.runtime_dir = find_project_subdir(paths.exe_dir, L"runtime");
+    paths.bin_dir = find_project_subdir(paths.exe_dir, L"bin");
     paths.ui_dir = find_project_subdir(paths.exe_dir, L"ui");
     paths.engine_dir = find_project_subdir(paths.exe_dir, L"engine-python");
     {
@@ -95,6 +99,7 @@ void AppPaths::ensure_user_dirs() const {
     std::filesystem::create_directories(localappdata_dir, ec);
     std::filesystem::create_directories(webview_user_data_dir, ec);
     std::filesystem::create_directories(logs_dir, ec);
+    std::filesystem::create_directories(updates_dir, ec);
 }
 
 }  // namespace aether

@@ -13,8 +13,26 @@ class EnginePaths:
     localappdata_dir: Path
     venv_dir: Path
     bin_dir: Path
+    bundled_bin_dir: Path | None
     cache_dir: Path
     logs_dir: Path
+
+
+def _resolve_bundled_bin_dir() -> Path | None:
+    env_bin = os.environ.get("AETHER_BIN_DIR", "").strip()
+    if env_bin:
+        candidate = Path(env_bin)
+        if candidate.is_dir():
+            return candidate
+    env_install = os.environ.get("AETHER_INSTALL_DIR", "").strip()
+    if env_install:
+        candidate = Path(env_install) / "bin"
+        if candidate.is_dir():
+            return candidate
+    project_bin = Path(__file__).resolve().parents[2] / "bin"
+    if project_bin.is_dir():
+        return project_bin
+    return None
 
 
 def resolve_engine_paths() -> EnginePaths:
@@ -27,6 +45,7 @@ def resolve_engine_paths() -> EnginePaths:
     localappdata_dir = local_root / "Aether"
     venv_dir = localappdata_dir / "venv"
     bin_dir = localappdata_dir / "bin"
+    bundled_bin_dir = _resolve_bundled_bin_dir()
     cache_dir = localappdata_dir / "cache"
     logs_dir = localappdata_dir / "logs"
 
@@ -38,25 +57,40 @@ def resolve_engine_paths() -> EnginePaths:
         localappdata_dir=localappdata_dir,
         venv_dir=venv_dir,
         bin_dir=bin_dir,
+        bundled_bin_dir=bundled_bin_dir,
         cache_dir=cache_dir,
         logs_dir=logs_dir,
     )
 
 
 def find_yt_dlp(explicit_path: str | None = None) -> str | None:
-    """Find yt-dlp binary from override, %LOCALAPPDATA%\\Aether\\bin, Aether venv, interpreter dir, or PATH."""
+    """Find standalone yt-dlp binary.
+
+    Priority:
+      1. explicit_path override
+      2. %LOCALAPPDATA%\\Aether\\bin\\yt-dlp.exe (user-writable self-updated copy)
+      3. Bundled <install_dir>\\bin\\yt-dlp.exe (via AETHER_BIN_DIR / AETHER_INSTALL_DIR)
+      4. Legacy venv Scripts\\yt-dlp.exe
+      5. Interpreter directory
+      6. System PATH
+    """
     if explicit_path:
         candidate = Path(explicit_path)
         if candidate.is_file():
             return str(candidate)
-        resolved = shutil.which(explicit_path)
-        return resolved
+        return shutil.which(explicit_path)
 
     paths = resolve_engine_paths()
     for name in ("yt-dlp.exe", "yt-dlp"):
         local_bin = paths.bin_dir / name
         if local_bin.is_file():
             return str(local_bin)
+
+    if paths.bundled_bin_dir is not None:
+        for name in ("yt-dlp.exe", "yt-dlp"):
+            bundled = paths.bundled_bin_dir / name
+            if bundled.is_file():
+                return str(bundled)
 
     for name in ("yt-dlp.exe", "yt-dlp"):
         venv_bin = paths.venv_dir / "Scripts" / name

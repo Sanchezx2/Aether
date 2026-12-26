@@ -11,14 +11,64 @@ const DEFAULT_DISC_SVG = `
   </svg>
 `;
 
-const THEME_PALETTE_HSL = {
-  "aether-violet": { hue: 266, hue2: 248, sat: 78 },
-  "midnight-blue": { hue: 215, hue2: 202, sat: 80 },
-  "emerald-noir": { hue: 158, hue2: 170, sat: 70 },
-  "crimson-dusk": { hue: 348, hue2: 326, sat: 78 },
-  "obsidian-mono": { hue: 218, hue2: 212, sat: 16 },
-  "classic-shelf": { hue: 34, hue2: 26, sat: 46 },
-};
+/**
+ * Declarative theme registry used by palette sync and future theme additions.
+ * Geometry stays anchored to canonical CSS tokens in ui/styles/tokens.css.
+ */
+export const THEME_REGISTRY = Object.freeze({
+  "aether-violet": Object.freeze({
+    id: "aether-violet",
+    label: "Violeta",
+    group: "aether",
+    supportsAccentPicker: true,
+    playerStyle: "glass",
+    hsl: { hue: 266, hue2: 248, sat: 78 },
+  }),
+  "midnight-blue": Object.freeze({
+    id: "midnight-blue",
+    label: "Azul",
+    group: "aether",
+    supportsAccentPicker: true,
+    playerStyle: "glass",
+    hsl: { hue: 215, hue2: 202, sat: 80 },
+  }),
+  "emerald-noir": Object.freeze({
+    id: "emerald-noir",
+    label: "Esmeralda",
+    group: "aether",
+    supportsAccentPicker: true,
+    playerStyle: "glass",
+    hsl: { hue: 158, hue2: 170, sat: 70 },
+  }),
+  "crimson-dusk": Object.freeze({
+    id: "crimson-dusk",
+    label: "Carmesí",
+    group: "aether",
+    supportsAccentPicker: true,
+    playerStyle: "glass",
+    hsl: { hue: 348, hue2: 326, sat: 78 },
+  }),
+  "obsidian-mono": Object.freeze({
+    id: "obsidian-mono",
+    label: "Obsidiana",
+    group: "aether",
+    supportsAccentPicker: true,
+    playerStyle: "glass",
+    hsl: { hue: 218, hue2: 212, sat: 16 },
+  }),
+  "classic-shelf": Object.freeze({
+    id: "classic-shelf",
+    label: "Clásico",
+    group: "classic",
+    supportsAccentPicker: false,
+    playerStyle: "console-walnut",
+    hsl: { hue: 34, hue2: 26, sat: 46 },
+  }),
+});
+
+const THEME_PALETTE_HSL = Object.fromEntries(
+  Object.entries(THEME_REGISTRY).map(([id, meta]) => [id, meta.hsl])
+);
 
 let activeRequestId = 0;
 let activePaletteState = { ...THEME_PALETTE_HSL["aether-violet"], isDynamic: false };

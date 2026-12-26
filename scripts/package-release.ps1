@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.3.3",
+    [string]$Version = "",
     [switch]$Rebuild
 )
 
@@ -9,9 +9,22 @@ $RootDir = Split-Path -Parent $PSScriptRoot
 $BuildDir = Join-Path $RootDir "build"
 $ExeSrc = Join-Path $BuildDir "aether.exe"
 $LoaderSrc = Join-Path $BuildDir "WebView2Loader.dll"
+$IconSrc = Join-Path $RootDir "core-cpp\resources\aether.ico"
+
+# Synchronize brand/version metadata from app-metadata.json
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "sync-metadata.ps1")
+if ($LASTEXITCODE -ne 0) {
+    throw "sync-metadata.ps1 failed with exit code $LASTEXITCODE"
+}
+
+$Meta = Get-Content -Path (Join-Path $RootDir "app-metadata.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $Version) {
+    $Version = [string]$Meta.version
+}
+$AppName = [string]$Meta.name
 
 if ($Rebuild -or (-not (Test-Path $ExeSrc)) -or (-not (Test-Path $LoaderSrc))) {
-    Write-Host "[Aether] Building release binaries..."
+    Write-Host "[$AppName] Building release binaries..."
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build.ps1")
     if ($LASTEXITCODE -ne 0) {
         throw "Build failed with exit code $LASTEXITCODE"
@@ -19,89 +32,116 @@ if ($Rebuild -or (-not (Test-Path $ExeSrc)) -or (-not (Test-Path $LoaderSrc))) {
 }
 
 $DistRoot = Join-Path $RootDir "dist"
-$PackageName = "Aether-v$Version-win-x64"
+$PackageName = "$AppName-v$Version-win-x64"
+$AppUpdateName = "$AppName-app-update-v$Version-win-x64"
 $StageDir = Join-Path $DistRoot $PackageName
+$AppUpdateStageDir = Join-Path $DistRoot $AppUpdateName
 $ZipPath = Join-Path $DistRoot "$PackageName.zip"
+$AppUpdateZipPath = Join-Path $DistRoot "$AppUpdateName.zip"
 
-if (Test-Path $StageDir) {
-    Remove-Item $StageDir -Recurse -Force
-}
-if (Test-Path $ZipPath) {
-    Remove-Item $ZipPath -Force
-}
-
-New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
-
-# 1. Core executable & WebView2Loader.dll
-Copy-Item -Path $ExeSrc -Destination (Join-Path $StageDir "aether.exe") -Force
-Copy-Item -Path $LoaderSrc -Destination (Join-Path $StageDir "WebView2Loader.dll") -Force
-
-# 2. UI assets
-Copy-Item -Path (Join-Path $RootDir "ui") -Destination (Join-Path $StageDir "ui") -Recurse -Force
-
-# 3. Python engine (source files only, strictly excluding .venv & caches)
-$EngineSrc = Join-Path $RootDir "engine-python"
-$EngineDst = Join-Path $StageDir "engine-python"
-New-Item -ItemType Directory -Path $EngineDst -Force | Out-Null
-
-Get-ChildItem -Path $EngineSrc -File | Where-Object {
-    $_.Extension -notin @(".pyc", ".pyo")
-} | ForEach-Object {
-    Copy-Item -Path $_.FullName -Destination (Join-Path $EngineDst $_.Name) -Force
+foreach ($p in @($StageDir, $AppUpdateStageDir, $ZipPath, $AppUpdateZipPath)) {
+    if (Test-Path $p) {
+        Remove-Item $p -Recurse -Force
+    }
 }
 
-$EnginePkgSrc = Join-Path $EngineSrc "aether_engine"
-$EnginePkgDst = Join-Path $EngineDst "aether_engine"
-New-Item -ItemType Directory -Path $EnginePkgDst -Force | Out-Null
-Get-ChildItem -Path $EnginePkgSrc -File | Where-Object {
-    $_.Extension -notin @(".pyc", ".pyo")
-} | ForEach-Object {
-    Copy-Item -Path $_.FullName -Destination (Join-Path $EnginePkgDst $_.Name) -Force
+function Copy-AppCoreFiles {
+    param([string]$TargetDir)
+    New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+
+    Copy-Item -Path $ExeSrc -Destination (Join-Path $TargetDir "aether.exe") -Force
+    Copy-Item -Path $LoaderSrc -Destination (Join-Path $TargetDir "WebView2Loader.dll") -Force
+    if (Test-Path $IconSrc) {
+        Copy-Item -Path $IconSrc -Destination (Join-Path $TargetDir "aether.ico") -Force
+    }
+    Copy-Item -Path (Join-Path $RootDir "ui") -Destination (Join-Path $TargetDir "ui") -Recurse -Force
+
+    $EngineSrc = Join-Path $RootDir "engine-python"
+    $EngineDst = Join-Path $TargetDir "engine-python"
+    New-Item -ItemType Directory -Path $EngineDst -Force | Out-Null
+
+    Get-ChildItem -Path $EngineSrc -File | Where-Object {
+        $_.Extension -notin @(".pyc", ".pyo")
+    } | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination (Join-Path $EngineDst $_.Name) -Force
+    }
+
+    $EnginePkgDst = Join-Path $EngineDst "aether_engine"
+    New-Item -ItemType Directory -Path $EnginePkgDst -Force | Out-Null
+    Get-ChildItem -Path (Join-Path $EngineSrc "aether_engine") -File | Where-Object {
+        $_.Extension -notin @(".pyc", ".pyo")
+    } | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination (Join-Path $EnginePkgDst $_.Name) -Force
+    }
 }
 
-# 4. Bootstrap helper script
-$ScriptsDst = Join-Path $StageDir "scripts"
-New-Item -ItemType Directory -Path $ScriptsDst -Force | Out-Null
-Copy-Item -Path (Join-Path $RootDir "scripts\bootstrap-deps.ps1") -Destination (Join-Path $ScriptsDst "bootstrap-deps.ps1") -Force
+function Assert-PackageHygiene {
+    param([string]$TargetDir)
+    $ForbiddenDirs = Get-ChildItem -Path $TargetDir -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -in @(".venv", "__pycache__", ".pytest_cache") -or $_.Name -like "*.egg-info"
+    }
+    if ($ForbiddenDirs) {
+        throw "Release staging contains excluded directories: $($ForbiddenDirs.FullName -join ', ')"
+    }
+    $AudioFiles = Get-ChildItem -Path $TargetDir -Recurse -Include "*.mp3","*.m4a","*.flac","*.ogg","*.wav" -ErrorAction SilentlyContinue
+    if ($AudioFiles) {
+        throw "Release staging contains audio files: $($AudioFiles.FullName -join ', ')"
+    }
+}
 
-# 5. Quick-start release README
+# 1. Lightweight app-only update ZIP (consumed first by AppUpdater; preserves runtime\ and bin\)
+Copy-AppCoreFiles -TargetDir $AppUpdateStageDir
+Assert-PackageHygiene -TargetDir $AppUpdateStageDir
+Compress-Archive -Path "$AppUpdateStageDir\*" -DestinationPath $AppUpdateZipPath -Force
+Remove-Item $AppUpdateStageDir -Recurse -Force -ErrorAction SilentlyContinue
+
+# 2. Full portable package ZIP (includes runtime\ and bin\ if prepared via prepare-runtime.ps1)
+Copy-AppCoreFiles -TargetDir $StageDir
+
+$RuntimeSrc = Join-Path $RootDir "runtime"
+if (Test-Path (Join-Path $RuntimeSrc "python.exe")) {
+    Copy-Item -Path $RuntimeSrc -Destination (Join-Path $StageDir "runtime") -Recurse -Force
+    Get-ChildItem -Path (Join-Path $StageDir "runtime") -Recurse -Directory -Force -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -eq "__pycache__"
+    } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+$BinSrc = Join-Path $RootDir "bin"
+if (Test-Path (Join-Path $BinSrc "yt-dlp.exe")) {
+    $BinDst = Join-Path $StageDir "bin"
+    New-Item -ItemType Directory -Path $BinDst -Force | Out-Null
+    Copy-Item -Path (Join-Path $BinSrc "yt-dlp.exe") -Destination (Join-Path $BinDst "yt-dlp.exe") -Force
+}
+
 $ReadmeRelease = @"
-Aether v$Version (Windows x64)
+$AppName v$Version (Windows x64)
 ==============================
 
 Reproductor de musica hibrido de escritorio (local + streaming bajo demanda),
 sin anuncios y sin inicio de sesion.
 
-Requisitos:
-  1. Windows 10/11 x64 con Microsoft Edge WebView2 Runtime (incluido por defecto en Windows 11).
-  2. Opcional para funciones remotas (busqueda, letras, similares, streaming y descargas):
-     - Python 3.11+ en PATH
-     - yt-dlp y ffmpeg en PATH (o yt-dlp en %LOCALAPPDATA%\Aether\bin)
-     - Instalar dependencias Python del motor:
-       powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap-deps.ps1
+Estructura autonoma (sin winget ni pip):
+  - runtime\  -> Python 3.12 embebido con ytmusicapi preinstalado
+  - bin\      -> yt-dlp.exe independiente (actualizable bajo demanda o en segundo plano)
+  - ui\       -> Interfaz WebView2
+  - engine-python\ -> Codigo del motor local HTTP
 
-Uso:
-  - Ejecuta aether.exe directamente.
-  - Tus configuraciones y playlists hibridas se guardan en: %APPDATA%\Aether\
-  - Tus caches de WebView2 y logs se guardan en: %LOCALAPPDATA%\Aether\
+Para generar o actualizar runtime\ y bin\ antes de empaquetar:
+  powershell -ExecutionPolicy Bypass -File .\scripts\prepare-runtime.ps1
+
+Actualizacion rapida:
+  - El actualizador de la app prefiere $AppUpdateName.zip para reemplazar solo
+    aether.exe, ui\ y engine-python\ sin tocar runtime\ ni bin\.
+
+Datos de usuario:
+  - Configuracion y playlists: %APPDATA%\$($Meta.windows.appDataFolder)\
+  - Logs, cache WebView2 y actualizaciones: %LOCALAPPDATA%\$($Meta.windows.appDataFolder)\
 "@
 Set-Content -Path (Join-Path $StageDir "README-RELEASE.txt") -Value $ReadmeRelease -Encoding UTF8
 
-# 6. Hygiene check before zipping
-$ForbiddenDirs = Get-ChildItem -Path $StageDir -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object {
-    $_.Name -in @(".venv", "__pycache__", ".pytest_cache") -or $_.Name -like "*.egg-info"
-}
-if ($ForbiddenDirs) {
-    throw "Release staging contains excluded directories: $($ForbiddenDirs.FullName -join ', ')"
-}
-
-$AudioFiles = Get-ChildItem -Path $StageDir -Recurse -Include "*.mp3","*.m4a","*.flac","*.ogg","*.wav" -ErrorAction SilentlyContinue
-if ($AudioFiles) {
-    throw "Release staging contains audio files: $($AudioFiles.FullName -join ', ')"
-}
-
+Assert-PackageHygiene -TargetDir $StageDir
 Compress-Archive -Path "$StageDir\*" -DestinationPath $ZipPath -Force
 
-Write-Host "[Aether] Release package created:"
-Write-Host "  Folder: $StageDir"
-Write-Host "  ZIP:    $ZipPath"
+Write-Host "[$AppName] Release packages created:"
+Write-Host "  Full Folder:    $StageDir"
+Write-Host "  Full ZIP:       $ZipPath"
+Write-Host "  App Update ZIP: $AppUpdateZipPath"
