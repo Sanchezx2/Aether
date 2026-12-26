@@ -543,7 +543,7 @@ export function renderRemoteView(container, actions) {
     `;
   }
 
-  if (state.remoteLoading && state.remoteResults.length === 0) {
+  if (state.remoteLoading && state.remoteResults.length === 0 && state.remoteAlbums.length === 0 && state.remotePlaylists.length === 0) {
     bodyHtml += `
       <div class="skeleton-section-wrap">
         <div class="aether-slow-badge remote-slow-badge ${state.remoteSearchSlow ? "is-visible" : ""}" aria-hidden="true">
@@ -575,77 +575,255 @@ export function renderRemoteView(container, actions) {
         </table>
       </div>
     `;
-  } else if (state.remoteResults.length === 0) {
-    const emptyTitle = q.length >= 2
-      ? `Sin resultados remotos para "${escapeHtml(q)}"`
-      : "Búsqueda instantánea lista";
-    const emptyMsg = q.length >= 2
-      ? "Prueba con otro artista o canción."
-      : "Empieza a escribir en la barra superior (2 o más letras) para ver canciones y artistas al instante.";
-    bodyHtml += `
-      <div class="empty-state">
-        <h2>${emptyTitle}</h2>
-        <p>${emptyMsg}</p>
-      </div>
-    `;
   } else {
-    const rows = state.remoteResults
-      .map((track, idx) => {
-        const isPlaying = current && current.isRemote && current.videoId === track.videoId;
-        const thumbUrl = track.thumbnailUrl ? buildThumbUrl(track.thumbnailUrl) : "";
-        const staggerClass = animateRemoteArrival && idx < 10 ? " stagger-row" : "";
-        const staggerStyle = animateRemoteArrival && idx < 10 ? ` style="--stagger-idx:${idx};"` : "";
-        return `
-          <tr class="track-row remote-match-row ${isPlaying ? "playing" : ""}${staggerClass}" data-idx="${idx}"${staggerStyle}>
-            <td>${isPlaying ? "&#9654;" : idx + 1}</td>
-            <td>
-              <div class="remote-track-cell">
-                <div class="track-thumb remote-img-box ${thumbUrl ? "is-skeleton" : "is-fallback is-loaded"}">
-                  ${thumbUrl ? `<img data-remote-img="1" data-src="${escapeHtml(thumbUrl)}" alt="" />` : "&#9835;"}
-                </div>
-                <div class="track-primary">
-                  <span class="track-name">${escapeHtml(track.title)}</span>
-                  <span class="track-sub">${escapeHtml(track.artist)}</span>
-                </div>
-              </div>
-            </td>
-            <td>${escapeHtml(track.album || "YouTube Music")}</td>
-            <td>${formatTime(track.durationSec)}</td>
-            <td>
-              <div class="row-actions">
-                <button class="btn-track-like btn-remote-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                </button>
-                <button class="btn btn-ghost btn-sm btn-remote-enqueue" data-idx="${idx}">+ Cola</button>
-                <button class="btn btn-ghost btn-sm btn-remote-pl" data-idx="${idx}">+ Playlist</button>
-                ${renderDownloadButton(track)}
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join("");
+    const albumsList = Array.isArray(state.remoteAlbums) ? state.remoteAlbums : [];
+    const playlistsList = Array.isArray(state.remotePlaylists) ? state.remotePlaylists : [];
+    const songsList = Array.isArray(state.remoteResults) ? state.remoteResults : [];
+    const intent = state.remoteIntent || null;
+    const activeTab = ["all", "songs", "albums", "playlists"].includes(state.remoteSearchTab)
+      ? state.remoteSearchTab
+      : "all";
+    const totalCount = songsList.length + albumsList.length + playlistsList.length;
 
-    bodyHtml += `
-      <div class="${animateRemoteArrival ? "content-crossfade" : ""}">
-        <table class="track-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Título / Artista</th>
-              <th>Álbum</th>
-              <th>Duración</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
+    if (totalCount === 0) {
+      const emptyTitle = q.length >= 2
+        ? `Sin resultados remotos para "${escapeHtml(q)}"`
+        : "Búsqueda instantánea lista";
+      const emptyMsg = q.length >= 2
+        ? "Prueba con otro artista, canción o estado de ánimo."
+        : "Empieza a escribir en la barra superior (2 o más letras) para ver canciones, álbumes y playlists al instante.";
+      bodyHtml += `
+        <div class="empty-state">
+          <h2>${emptyTitle}</h2>
+          <p>${emptyMsg}</p>
+        </div>
+      `;
+    } else {
+      const intentPillHtml = intent?.detected
+        ? `<div class="search-intent-pill">Modo inteligente · ${escapeHtml(intent.label)} · Priorizando playlists y álbumes</div>`
+        : "";
+
+      bodyHtml += `
+        <div class="search-tabs-bar">
+          <div class="search-tabs" role="tablist" aria-label="Filtrar resultados de búsqueda">
+            <button class="search-tab ${activeTab === "all" ? "active" : ""}" type="button" role="tab" data-search-tab="all" aria-selected="${activeTab === "all"}">Todo</button>
+            <button class="search-tab ${activeTab === "songs" ? "active" : ""}" type="button" role="tab" data-search-tab="songs" aria-selected="${activeTab === "songs"}">Canciones <span>(${songsList.length})</span></button>
+            <button class="search-tab ${activeTab === "albums" ? "active" : ""}" type="button" role="tab" data-search-tab="albums" aria-selected="${activeTab === "albums"}">Álbumes <span>(${albumsList.length})</span></button>
+            <button class="search-tab ${activeTab === "playlists" ? "active" : ""}" type="button" role="tab" data-search-tab="playlists" aria-selected="${activeTab === "playlists"}">Playlists <span>(${playlistsList.length})</span></button>
+          </div>
+          ${intentPillHtml}
+        </div>
+      `;
+
+      const buildSongsSection = (limitCount = 0) => {
+        const subset = limitCount > 0 ? songsList.slice(0, limitCount) : songsList;
+        if (subset.length === 0) {
+          return activeTab === "songs"
+            ? `<div class="empty-state"><h2>Sin canciones</h2><p>No se encontraron canciones para "${escapeHtml(q)}".</p></div>`
+            : "";
+        }
+        const rows = subset
+          .map((track, idx) => {
+            const isPlaying = current && current.isRemote && current.videoId === track.videoId;
+            const thumbUrl = track.thumbnailUrl ? buildThumbUrl(track.thumbnailUrl) : "";
+            const staggerClass = animateRemoteArrival && idx < 10 ? " stagger-row" : "";
+            const staggerStyle = animateRemoteArrival && idx < 10 ? ` style="--stagger-idx:${idx};"` : "";
+            return `
+              <tr class="track-row remote-match-row ${isPlaying ? "playing" : ""}${staggerClass}" data-idx="${idx}"${staggerStyle}>
+                <td>${isPlaying ? "&#9654;" : idx + 1}</td>
+                <td>
+                  <div class="remote-track-cell">
+                    <div class="track-thumb remote-img-box ${thumbUrl ? "is-skeleton" : "is-fallback is-loaded"}">
+                      ${thumbUrl ? `<img data-remote-img="1" data-src="${escapeHtml(thumbUrl)}" alt="" />` : "&#9835;"}
+                    </div>
+                    <div class="track-primary">
+                      <span class="track-name">${escapeHtml(track.title)}</span>
+                      <span class="track-sub">${escapeHtml(track.artist)}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>${escapeHtml(track.album || "YouTube Music")}</td>
+                <td>${formatTime(track.durationSec)}</td>
+                <td>
+                  <div class="row-actions">
+                    <button class="btn-track-like btn-remote-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                    </button>
+                    <button class="btn btn-ghost btn-sm btn-remote-enqueue" data-idx="${idx}">+ Cola</button>
+                    <button class="btn btn-ghost btn-sm btn-remote-pl" data-idx="${idx}">+ Playlist</button>
+                    ${renderDownloadButton(track)}
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+        const moreBtn = activeTab === "all" && songsList.length > subset.length
+          ? `<button class="btn btn-ghost btn-sm search-see-all" type="button" data-search-tab="songs">Ver todas (${songsList.length})</button>`
+          : "";
+        return `
+          <section class="search-section-block ${animateRemoteArrival ? "content-crossfade" : ""}">
+            <div class="search-section-head">
+              <div class="sug-section-label">Canciones</div>
+              ${moreBtn}
+            </div>
+            <table class="track-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Título / Artista</th>
+                  <th>Álbum</th>
+                  <th>Duración</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </section>
+        `;
+      };
+
+      const buildAlbumsSection = (limitCount = 0) => {
+        const subset = limitCount > 0 ? albumsList.slice(0, limitCount) : albumsList;
+        if (subset.length === 0) {
+          return activeTab === "albums"
+            ? `<div class="empty-state"><h2>Sin álbumes</h2><p>No se encontraron álbumes para "${escapeHtml(q)}".</p></div>`
+            : "";
+        }
+        const cards = subset
+          .map((alb, idx) => {
+            const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
+            const sub = [alb.artist, alb.year].filter(Boolean).join(" · ");
+            return `
+              <div class="album-card search-album-card" role="button" tabindex="0" data-s-alb-idx="${idx}">
+                <div class="album-cover-wrap">
+                  <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
+                    ${thumb ? `<img data-remote-img="1" src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />` : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`}
+                  </div>
+                  <button class="rec-play-pill album-quick-play search-alb-quick-play" type="button" data-s-alb-idx="${idx}" aria-label="Reproducir álbum">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </button>
+                </div>
+                <div class="album-title">${escapeHtml(alb.title)}</div>
+                <div class="album-sub">${escapeHtml(sub || "Álbum")}</div>
+              </div>
+            `;
+          })
+          .join("");
+        const moreBtn = activeTab === "all" && albumsList.length > subset.length
+          ? `<button class="btn btn-ghost btn-sm search-see-all" type="button" data-search-tab="albums">Ver todos (${albumsList.length})</button>`
+          : "";
+        return `
+          <section class="search-section-block ${animateRemoteArrival ? "content-crossfade" : ""}">
+            <div class="search-section-head">
+              <div class="sug-section-label">Álbumes</div>
+              ${moreBtn}
+            </div>
+            <div class="albums-grid">${cards}</div>
+          </section>
+        `;
+      };
+
+      const buildPlaylistsSection = (limitCount = 0) => {
+        const subset = limitCount > 0 ? playlistsList.slice(0, limitCount) : playlistsList;
+        if (subset.length === 0) {
+          return activeTab === "playlists"
+            ? `<div class="empty-state"><h2>Sin playlists</h2><p>No se encontraron playlists para "${escapeHtml(q)}".</p></div>`
+            : "";
+        }
+        const cards = subset
+          .map((pl, idx) => {
+            const thumb = pl.thumbnailUrl ? buildThumbUrl(pl.thumbnailUrl) : "";
+            return `
+              <button class="album-card search-pl-card" type="button" data-s-pl-idx="${idx}">
+                <div class="album-cover-wrap">
+                  <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
+                    ${thumb ? `<img data-remote-img="1" src="${escapeHtml(thumb)}" alt="${escapeHtml(pl.title)}" />` : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`}
+                  </div>
+                  <span class="rec-play-pill" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="album-title">${escapeHtml(pl.title)}</div>
+                <div class="album-sub">${escapeHtml(pl.description || pl.author || "Playlist")}</div>
+              </button>
+            `;
+          })
+          .join("");
+        const moreBtn = activeTab === "all" && playlistsList.length > subset.length
+          ? `<button class="btn btn-ghost btn-sm search-see-all" type="button" data-search-tab="playlists">Ver todas (${playlistsList.length})</button>`
+          : "";
+        return `
+          <section class="search-section-block ${animateRemoteArrival ? "content-crossfade" : ""}">
+            <div class="search-section-head">
+              <div class="sug-section-label">Playlists</div>
+              ${moreBtn}
+            </div>
+            <div class="explore-playlists-grid">${cards}</div>
+          </section>
+        `;
+      };
+
+      if (activeTab === "songs") {
+        bodyHtml += buildSongsSection(0);
+      } else if (activeTab === "albums") {
+        bodyHtml += buildAlbumsSection(0);
+      } else if (activeTab === "playlists") {
+        bodyHtml += buildPlaylistsSection(0);
+      } else {
+        const order = Array.isArray(intent?.sectionOrder) ? intent.sectionOrder : ["songs", "albums", "playlists"];
+        for (const sec of order) {
+          if (sec === "songs") bodyHtml += buildSongsSection(intent?.detected ? 8 : 10);
+          else if (sec === "albums") bodyHtml += buildAlbumsSection(6);
+          else if (sec === "playlists") bodyHtml += buildPlaylistsSection(6);
+        }
+      }
+    }
   }
 
   container.innerHTML = hero + bodyHtml;
   bindRemoteImages(container);
+
+  container.querySelectorAll("[data-search-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      actions.setRemoteSearchTab?.(btn.dataset.searchTab);
+    });
+  });
+
+  container.querySelectorAll(".search-album-card").forEach((card) => {
+    card.addEventListener("click", (ev) => {
+      if (ev.target.closest(".search-alb-quick-play")) return;
+      const alb = state.remoteAlbums[Number(card.dataset.sAlbIdx)];
+      if (alb) actions.openAlbum(alb);
+    });
+    card.addEventListener("keydown", (ev) => {
+      if (ev.target !== card) return;
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const alb = state.remoteAlbums[Number(card.dataset.sAlbIdx)];
+        if (alb) actions.openAlbum(alb);
+      }
+    });
+  });
+
+  container.querySelectorAll(".search-alb-quick-play").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const alb = state.remoteAlbums[Number(btn.dataset.sAlbIdx)];
+      if (alb) actions.playAlbum(alb);
+    });
+  });
+
+  container.querySelectorAll(".search-pl-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      const pl = state.remotePlaylists[Number(card.dataset.sPlIdx)];
+      if (pl) actions.playExplorePlaylist(pl);
+    });
+  });
 
   container.querySelector("#remote-retry-btn")?.addEventListener("click", () => {
     actions.searchRemote(state.remoteQuery);

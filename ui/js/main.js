@@ -4,9 +4,11 @@ import { player } from "./player.js";
 import { pomodoro } from "./pomodoro.js";
 import {
   DEFAULT_RECOMMENDATIONS,
+  DEFAULT_SEED_ARTISTS,
   THEME_PRESETS,
   bindRemoteImages,
   buildThumbUrl,
+  clearSearchHistory,
   extractPrimaryArtist,
   filterDiverseRelatedTracks,
   formatTime,
@@ -18,6 +20,8 @@ import {
   isRealArtistName,
   mergeExploreCategoryCovers,
   notify,
+  recordSearchQuery,
+  removeSearchQuery,
   resolvePlaylistTracks,
   retryFailedRemoteImages,
   rotateExploreCategoryCovers,
@@ -32,6 +36,7 @@ import {
   state,
   subscribe,
 } from "./state.js";
+import { renderAlbumView } from "./views/albumView.js";
 import { closeArtistBioDrawer, renderArtistView } from "./views/artistView.js";
 import { renderFavoritesView } from "./views/favoritesView.js";
 import { renderHomeView } from "./views/homeView.js";
@@ -51,6 +56,7 @@ import {
   saveSkipIntro,
 } from "./onboardingHook.js";
 import { clearDynamicSongTheme, syncStartupThemePalette } from "./theme.js";
+import { collectLocalFuzzyMatches, normalizeSearchText } from "./searchFuzzy.js";
 import { isWhatsNewOpen, openWhatsNewModal, shouldShowWhatsNew } from "./whatsNew.js";
 
 let lilySplash = null;
@@ -584,6 +590,8 @@ let manualUpdatePending = false;
 let lastNotifiedAppUpdateTag = "";
 let updaterFallbackTimer = null;
 let searchHistoryTimer = null;
+let albumFetchAbort = null;
+let albumFetchSeq = 0;
 let artistFetchInFlight = "";
 let artistBackfillAttempts = 0;
 let artistBackfillTimer = null;
@@ -946,7 +954,42 @@ function pollDownloadJob(videoId, jobId, trackTitle) {
 
 function hideSuggestions() {
   state.suggestionsOpen = false;
+  state.suggestionActiveIndex = -1;
   document.getElementById("search-suggestions")?.classList.add("hidden");
+}
+
+function getSuggestionSelectableNodes() {
+  const dropdown = document.getElementById("search-suggestions");
+  if (!dropdown || dropdown.classList.contains("hidden")) return [];
+  return Array.from(dropdown.querySelectorAll("[data-sug-selectable='1']"));
+}
+
+function syncSuggestionHighlight() {
+  const nodes = getSuggestionSelectableNodes();
+  nodes.forEach((node, idx) => {
+    const active = idx === state.suggestionActiveIndex;
+    node.classList.toggle("is-highlighted", active);
+    node.setAttribute("aria-selected", active ? "true" : "false");
+    if (active) {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+function executeTypeaheadSearch(rawQuery) {
+  const q = String(rawQuery || "").trim();
+  if (!q) return;
+  const input = document.getElementById("global-search-input");
+  const clearBtn = document.getElementById("btn-search-clear");
+  if (input) input.value = q;
+  state.filterQuery = q;
+  clearBtn?.classList.toggle("hidden", q.length === 0);
+  recordSearchQuery(q);
+  hideSuggestions();
+  if (state.activeView !== "remote") {
+    actions.navigate("remote");
+  }
+  actions.searchRemote(q);
 }
 
 function renderSuggestionsDropdown() {
@@ -954,31 +997,73 @@ function renderSuggestionsDropdown() {
   if (!dropdown) return;
 
   const query = state.filterQuery.trim();
-  if (!state.suggestionsOpen || query.length < 2 || state.activeView === "remote") {
+  if (!state.suggestionsOpen) {
     dropdown.classList.add("hidden");
     dropdown.innerHTML = "";
     return;
   }
 
-  const localMatches = state.tracks
-    .filter(
-      (t) =>
-        (t.title || "").toLowerCase().includes(query.toLowerCase()) ||
-        (t.artist || "").toLowerCase().includes(query.toLowerCase())
-    )
-    .slice(0, 3);
+  const { recents, fuzzySuggestions } = collectLocalFuzzyMatches(query, {
+    history: state.searchHistory,
+    followedArtists: state.followedArtists,
+    recentArtists: state.recentArtists,
+    artistSpotlights: state.artistSpotlights,
+    seedArtists: DEFAULT_SEED_ARTISTS,
+    playlists: state.playlists,
+    tracks: state.tracks,
+    favorites: state.favorites,
+  });
+  const recentKeys = new Set(recents.map((x) => normalizeSearchText(x)));
 
-  const suggestions = state.searchSuggestions || [];
-  const songs = state.searchSongPreviews || [];
+  // Merge high-confidence local/fuzzy suggestions first, then remote ytmusicapi suggestions (deduped)
+  const mergedSuggestions = [];
+  const seenSugKeys = new Set(recentKeys);
+  if (query.length >= 1) {
+    for (const s of [...fuzzySuggestions, ...(state.searchSuggestions || [])]) {
+      const clean = String(s || "").trim();
+      const key = normalizeSearchText(clean);
+      if (!clean || !key || seenSugKeys.has(key)) continue;
+      seenSugKeys.add(key);
+      mergedSuggestions.push(clean);
+      if (mergedSuggestions.length >= 6) break;
+    }
+  }
+  const suggestions = mergedSuggestions;
+  const songs = query.length >= 2 ? (state.searchSongPreviews || []).slice(0, 3) : [];
 
   let html = "";
+
+  if (recents.length > 0) {
+    html += `
+      <div class="sug-section-head">
+        <span class="sug-section-label">Recientes</span>
+        <button class="sug-clear-history" type="button" id="btn-sug-clear-history">Limpiar</button>
+      </div>
+    `;
+    html += recents
+      .map(
+        (text) => `
+        <div class="sug-recent-row">
+          <button class="sug-text-item sug-recent-item" type="button" role="option" data-sug-selectable="1" data-sug-query="${escapeHtml(text)}">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>${escapeHtml(text)}</span>
+          </button>
+          <button class="sug-recent-del" type="button" data-sug-del="${escapeHtml(text)}" aria-label="Eliminar búsqueda">&times;</button>
+        </div>
+      `
+      )
+      .join("");
+  }
 
   if (suggestions.length > 0) {
     html += `<div class="sug-section-label">Sugerencias</div>`;
     html += suggestions
       .map(
         (text) => `
-        <button class="sug-text-item" data-sug-query="${escapeHtml(text)}">
+        <button class="sug-text-item" type="button" role="option" data-sug-selectable="1" data-sug-query="${escapeHtml(text)}">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
@@ -991,12 +1076,12 @@ function renderSuggestionsDropdown() {
   }
 
   if (songs.length > 0) {
-    html += `<div class="sug-section-label">Canciones en streaming</div>`;
+    html += `<div class="sug-section-label">Canciones</div>`;
     html += songs
       .map((t, idx) => {
         const thumb = t.thumbnailUrl ? buildThumbUrl(t.thumbnailUrl) : "";
         return `
-          <button class="sug-song-item" data-sug-remote-idx="${idx}">
+          <button class="sug-song-item" type="button" role="option" data-sug-selectable="1" data-sug-remote-idx="${idx}">
             ${thumb ? `<img class="track-thumb" src="${escapeHtml(thumb)}" alt="" />` : `<div class="track-thumb">&#9835;</div>`}
             <div class="sug-song-meta">
               <div class="sug-song-title">${escapeHtml(t.title)}</div>
@@ -1009,40 +1094,37 @@ function renderSuggestionsDropdown() {
       .join("");
   }
 
-  if (localMatches.length > 0) {
-    html += `<div class="sug-section-label">En tu biblioteca local</div>`;
-    html += localMatches
-      .map(
-        (t) => `
-        <button class="sug-song-item" data-sug-local-id="${escapeHtml(t.id)}">
-          <div class="track-thumb">&#9835;</div>
-          <div class="sug-song-meta">
-            <div class="sug-song-title">${escapeHtml(t.title)}</div>
-            <div class="sug-song-sub">${escapeHtml(t.artist)} · ${escapeHtml(t.album || "")}</div>
-          </div>
-          <span class="format-badge">${escapeHtml(t.format || "LOCAL")}</span>
-        </button>
-      `
-      )
-      .join("");
-  }
-
   if (!html) {
-    html = `<div class="sug-section-label">${state.suggestionsLoading ? "Buscando sugerencias..." : `Pulsa Enter para explorar "${escapeHtml(query)}"`}</div>`;
+    if (query.length >= 1) {
+      html = `<div class="sug-section-label">${state.suggestionsLoading ? "Buscando sugerencias..." : `Pulsa Enter para buscar "${escapeHtml(query)}"`}</div>`;
+    } else {
+      dropdown.classList.add("hidden");
+      dropdown.innerHTML = "";
+      return;
+    }
   }
 
+  state.suggestionActiveIndex = -1;
   dropdown.innerHTML = html;
   dropdown.classList.remove("hidden");
 
+  dropdown.querySelector("#btn-sug-clear-history")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    clearSearchHistory();
+    renderSuggestionsDropdown();
+  });
+
+  dropdown.querySelectorAll("[data-sug-del]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      removeSearchQuery(btn.dataset.sugDel);
+      renderSuggestionsDropdown();
+    });
+  });
+
   dropdown.querySelectorAll("[data-sug-query]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const q = btn.dataset.sugQuery;
-      const input = document.getElementById("global-search-input");
-      if (input) input.value = q;
-      state.filterQuery = q;
-      hideSuggestions();
-      actions.navigate("remote");
-      actions.searchRemote(q);
+      executeTypeaheadSearch(btn.dataset.sugQuery);
     });
   });
 
@@ -1050,20 +1132,12 @@ function renderSuggestionsDropdown() {
     btn.addEventListener("click", () => {
       const idx = Number(btn.dataset.sugRemoteIdx);
       const track = songs[idx];
+      if (query.length >= 2) {
+        recordSearchQuery(query);
+      }
       hideSuggestions();
       if (track) {
         actions.playSearchTrack(track, query);
-        actions.navigate("now-playing");
-      }
-    });
-  });
-
-  dropdown.querySelectorAll("[data-sug-local-id]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const t = state.tracksById.get(btn.dataset.sugLocalId);
-      hideSuggestions();
-      if (t) {
-        actions.playList([t], 0, "Biblioteca local");
         actions.navigate("now-playing");
       }
     });
@@ -1082,7 +1156,8 @@ const actions = {
     const entrySame =
       state.activeView === view &&
       state.activePlaylistId === playlistId &&
-      (view !== "artist" || (curHistoryEntry?.artistKey || "") === (extra?.artistKey || ""));
+      (view !== "artist" || (curHistoryEntry?.artistKey || "") === (extra?.artistKey || "")) &&
+      (view !== "album" || (curHistoryEntry?.albumKey || "") === (extra?.albumKey || ""));
     if (pushHistory && !entrySame) {
       state.navHistory = state.navHistory.slice(0, state.navHistoryIndex + 1);
       state.navHistory.push({
@@ -1090,6 +1165,8 @@ const actions = {
         playlistId,
         artistKey: extra?.artistKey || "",
         artistInfo: extra?.artistInfo || null,
+        albumKey: extra?.albumKey || "",
+        albumInfo: extra?.albumInfo || null,
       });
       state.navHistoryIndex = state.navHistory.length - 1;
     }
@@ -1199,6 +1276,10 @@ const actions = {
       actions.openArtistProfile(entry.artistInfo, false, false);
       return;
     }
+    if (entry.view === "album" && entry.albumInfo) {
+      actions.openAlbum(entry.albumInfo, null, false, false);
+      return;
+    }
     actions.navigate(entry.view, entry.playlistId, false);
   },
   goForward() {
@@ -1207,6 +1288,10 @@ const actions = {
     const entry = state.navHistory[state.navHistoryIndex];
     if (entry.view === "artist" && entry.artistInfo) {
       actions.openArtistProfile(entry.artistInfo, false, false);
+      return;
+    }
+    if (entry.view === "album" && entry.albumInfo) {
+      actions.openAlbum(entry.albumInfo, null, false, false);
       return;
     }
     actions.navigate(entry.view, entry.playlistId, false);
@@ -1402,6 +1487,11 @@ const actions = {
       player.next(false);
     }
   },
+  setRemoteSearchTab(tab) {
+    if (!["all", "songs", "albums", "playlists"].includes(tab)) return;
+    state.remoteSearchTab = tab;
+    notify("remote");
+  },
   async searchRemote(rawQuery, options = {}) {
     const query = String(rawQuery || "").trim();
     const { seq = null, signal = undefined } = options;
@@ -1411,6 +1501,10 @@ const actions = {
     if (!query) {
       state.remoteTopArtist = null;
       state.remoteResults = [];
+      state.remoteAlbums = [];
+      state.remotePlaylists = [];
+      state.remoteIntent = null;
+      state.remoteSearchTab = "all";
       state.remoteLoading = false;
       setSearchSpinner(false);
       notify("remote");
@@ -1418,19 +1512,23 @@ const actions = {
     }
 
     state.remoteLoading = true;
+    state.remoteSearchTab = "all";
     setSearchSpinner(true);
     notify("remote");
 
     try {
       const res = await bridge.request("remote.search", { query, limit: 20 }, { signal });
       if (seq !== null && seq !== liveSearchSeq) return;
-      const hadNoResults = state.remoteResults.length === 0;
-      state.remoteResults = Array.isArray(res?.results) ? res.results : [];
+      const hadNoResults = state.remoteResults.length === 0 && state.remoteAlbums.length === 0 && state.remotePlaylists.length === 0;
+      state.remoteResults = Array.isArray(res?.results) ? res.results : (Array.isArray(res?.songs) ? res.songs : []);
+      state.remoteAlbums = Array.isArray(res?.albums) ? res.albums : [];
+      state.remotePlaylists = Array.isArray(res?.playlists) ? res.playlists : [];
+      state.remoteIntent = res?.intent || null;
       state.remoteProvider = res?.provider || "ytmusicapi";
       state.remoteResolvedQuery = res?.resolvedQuery || query;
       state.remoteTopArtist = res?.topArtist || null;
       state.remoteError = "";
-      if (hadNoResults && state.remoteResults.length > 0) {
+      if (hadNoResults && (state.remoteResults.length > 0 || state.remoteAlbums.length > 0 || state.remotePlaylists.length > 0)) {
         state.remoteResultsJustLoaded = true;
       }
 
@@ -1941,6 +2039,85 @@ const actions = {
       }
     } catch (err) {
       showToast(err.message || `No se pudo abrir "${pl.title}"`);
+    }
+  },
+  async openAlbum(album, artistInfo = null, force = false, pushHistory = true) {
+    const browseId = String(album?.browseId || "").trim();
+    if (!browseId) return;
+
+    closeArtistBioDrawer();
+    if (albumFetchAbort) {
+      albumFetchAbort.abort();
+      albumFetchAbort = null;
+    }
+    const reqSeq = ++albumFetchSeq;
+    const preview = {
+      browseId,
+      title: album.title || "Álbum",
+      artist: album.artist || artistInfo?.name || "",
+      artistBrowseId: album.artistBrowseId || artistInfo?.browseId || "",
+      year: album.year || "",
+      thumbnailUrl: album.thumbnailUrl || "",
+    };
+
+    state.albumKey = browseId;
+    state.albumPreview = preview;
+    state.albumError = "";
+
+    const cached = !force ? state.albumsByKey.get(browseId) : null;
+    if (cached) {
+      state.activeAlbum = cached;
+      state.albumLoading = false;
+      actions.navigate("album", null, pushHistory, {
+        albumKey: browseId,
+        albumInfo: preview,
+      });
+      return;
+    }
+
+    state.activeAlbum = null;
+    state.albumLoading = true;
+    actions.navigate("album", null, pushHistory, {
+      albumKey: browseId,
+      albumInfo: preview,
+    });
+
+    const ac = new AbortController();
+    albumFetchAbort = ac;
+    try {
+      const res = await bridge.request("remote.album", { browseId }, { signal: ac.signal });
+      if (reqSeq !== albumFetchSeq) return;
+      if (res && Array.isArray(res.tracks)) {
+        const merged = {
+          browseId,
+          title: res.title || preview.title,
+          artist: res.artist || preview.artist || "Artista",
+          artistBrowseId: res.artistBrowseId || preview.artistBrowseId || "",
+          year: res.year || preview.year || "",
+          trackCount: res.trackCount ?? res.tracks.length,
+          thumbnailUrl: res.thumbnailUrl || preview.thumbnailUrl || "",
+          tracks: res.tracks,
+        };
+        state.albumsByKey.set(browseId, merged);
+        if (state.albumKey === browseId) {
+          state.activeAlbum = merged;
+        }
+      } else {
+        state.albumError = "No se pudo cargar el álbum.";
+      }
+    } catch (err) {
+      if (err?.name === "AbortError" || reqSeq !== albumFetchSeq) return;
+      if (state.albumKey === browseId) {
+        state.albumError = err.message || "Error al cargar el álbum.";
+      }
+    } finally {
+      if (albumFetchAbort === ac) {
+        albumFetchAbort = null;
+      }
+      if (reqSeq === albumFetchSeq && state.albumKey === browseId) {
+        state.albumLoading = false;
+        notify("album");
+      }
     }
   },
   async playAlbum(album, artistInfo = null) {
@@ -2757,6 +2934,8 @@ function mountCurrentView(container) {
     renderRemoteView(container, actions);
   } else if (state.activeView === "artist") {
     renderArtistView(container, actions);
+  } else if (state.activeView === "album") {
+    renderAlbumView(container, actions);
   } else if (state.activeView === "library") {
     renderLibraryView(container, actions);
   } else if (state.activeView === "favorites") {
@@ -2777,7 +2956,7 @@ function mountCurrentView(container) {
 function renderActiveView() {
   const container = document.getElementById("view-container");
   if (!container) return;
-  const nextViewKey = `${state.activeView}:${state.activePlaylistId || ""}:${state.artistProfileKey || ""}`;
+  const nextViewKey = `${state.activeView}:${state.activePlaylistId || ""}:${state.artistProfileKey || ""}:${state.albumKey || ""}`;
   const prevViewKey = lastAnimatedViewKey;
   const isViewChange = nextViewKey !== prevViewKey;
   lastAnimatedViewKey = nextViewKey;
@@ -2885,17 +3064,29 @@ function triggerLiveSearch(rawQuery, immediate = false) {
   }
 
   const seq = ++liveSearchSeq;
-  if (query.length < 2) {
+
+  if (immediate) {
+    if (query.length < 1) return;
+    executeTypeaheadSearch(query);
+    return;
+  }
+
+  if (query.length === 0) {
     setSearchSpinner(false);
     state.searchSuggestions = [];
     state.searchSongPreviews = [];
     state.suggestionsLoading = false;
-    hideSuggestions();
-    if (state.activeView === "remote" && query.length === 0) {
+    // Keep recents dropdown visible while focused
+    state.suggestionsOpen = document.activeElement?.id === "global-search-input";
+    renderSuggestionsDropdown();
+    if (state.activeView === "remote") {
       const hadQuery = Boolean(state.remoteQuery.trim());
       state.remoteQuery = "";
       state.remoteTopArtist = null;
       state.remoteResults = [];
+      state.remoteAlbums = [];
+      state.remotePlaylists = [];
+      state.remoteIntent = null;
       state.remoteLoading = false;
       state.remoteError = "";
       if (hadQuery && state.exploreLoaded && !state.exploreActiveParams) {
@@ -2906,57 +3097,34 @@ function triggerLiveSearch(rawQuery, immediate = false) {
     return;
   }
 
-  // If user is in Library view (and didn't press Enter), show live suggestions dropdown while filtering locally
-  if (state.activeView === "library" && !immediate) {
-    state.suggestionsOpen = true;
-    state.suggestionsLoading = true;
-    renderSuggestionsDropdown();
+  // Paint local/fuzzy matches immediately (0ms), then fetch remote ytmusicapi suggestions with ~80ms debounce
+  state.suggestionsOpen = true;
+  state.suggestionsLoading = true;
+  renderSuggestionsDropdown();
 
-    liveSearchTimer = setTimeout(async () => {
-      const controller = new AbortController();
-      liveSearchAbort = controller;
-      setSearchSpinner(true);
-      try {
-        const sugRes = await bridge.request(
-          "remote.suggestions",
-          { query, limit: 5 },
-          { signal: controller.signal }
-        );
-        if (seq !== liveSearchSeq) return;
-        state.searchSuggestions = Array.isArray(sugRes?.suggestions) ? sugRes.suggestions : [];
-        state.searchSongPreviews = Array.isArray(sugRes?.songs) ? sugRes.songs : [];
-        state.suggestionsLoading = false;
-        renderSuggestionsDropdown();
-      } catch (err) {
-        if (err.name === "AbortError" || seq !== liveSearchSeq) return;
-        state.suggestionsLoading = false;
-        renderSuggestionsDropdown();
-      } finally {
-        if (seq === liveSearchSeq) setSearchSpinner(false);
-      }
-    }, 250);
-    return;
-  }
-
-  // Live letter-by-letter search directly in Explorar (without needing Enter or a Search button)
-  hideSuggestions();
-  if (state.activeView !== "remote") {
-    actions.navigate("remote");
-  }
-  state.remoteQuery = query;
-  setSearchSpinner(true);
-
-  const runSearch = async () => {
+  liveSearchTimer = setTimeout(async () => {
     const controller = new AbortController();
     liveSearchAbort = controller;
-    await actions.searchRemote(query, { seq, signal: controller.signal });
-  };
-
-  if (immediate) {
-    runSearch();
-  } else {
-    liveSearchTimer = setTimeout(runSearch, 250);
-  }
+    setSearchSpinner(true);
+    try {
+      const sugRes = await bridge.request(
+        "remote.suggestions",
+        { query, limit: 6 },
+        { signal: controller.signal }
+      );
+      if (seq !== liveSearchSeq) return;
+      state.searchSuggestions = Array.isArray(sugRes?.suggestions) ? sugRes.suggestions : [];
+      state.searchSongPreviews = Array.isArray(sugRes?.songs) ? sugRes.songs : [];
+      state.suggestionsLoading = false;
+      renderSuggestionsDropdown();
+    } catch (err) {
+      if (err.name === "AbortError" || seq !== liveSearchSeq) return;
+      state.suggestionsLoading = false;
+      renderSuggestionsDropdown();
+    } finally {
+      if (seq === liveSearchSeq) setSearchSpinner(false);
+    }
+  }, 80);
 }
 
 function syncWindowMaximizeIcon(isMaximized) {
@@ -3009,10 +3177,8 @@ function wireEvents() {
   });
 
   globalSearch.addEventListener("focus", () => {
-    if (state.activeView === "library" && globalSearch.value.trim().length >= 2) {
-      state.suggestionsOpen = true;
-      renderSuggestionsDropdown();
-    }
+    state.suggestionsOpen = true;
+    renderSuggestionsDropdown();
   });
 
   globalSearch.addEventListener("keydown", (ev) => {
@@ -3020,8 +3186,32 @@ function wireEvents() {
       hideSuggestions();
       return;
     }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      const nodes = getSuggestionSelectableNodes();
+      if (!state.suggestionsOpen) {
+        state.suggestionsOpen = true;
+        renderSuggestionsDropdown();
+        return;
+      }
+      if (nodes.length === 0) return;
+      ev.preventDefault();
+      if (ev.key === "ArrowDown") {
+        state.suggestionActiveIndex = (state.suggestionActiveIndex + 1) % nodes.length;
+      } else {
+        state.suggestionActiveIndex = state.suggestionActiveIndex <= 0
+          ? nodes.length - 1
+          : state.suggestionActiveIndex - 1;
+      }
+      syncSuggestionHighlight();
+      return;
+    }
     if (ev.key === "Enter") {
       ev.preventDefault();
+      const nodes = getSuggestionSelectableNodes();
+      if (state.suggestionsOpen && state.suggestionActiveIndex >= 0 && nodes[state.suggestionActiveIndex]) {
+        nodes[state.suggestionActiveIndex].click();
+        return;
+      }
       const q = globalSearch.value.trim();
       if (!q) return;
       triggerLiveSearch(q, true);
@@ -3036,6 +3226,10 @@ function wireEvents() {
     state.remoteResolvedQuery = "";
     state.remoteTopArtist = null;
     state.remoteResults = [];
+    state.remoteAlbums = [];
+    state.remotePlaylists = [];
+    state.remoteIntent = null;
+    state.remoteSearchTab = "all";
     state.remoteError = "";
     if (state.activeView === "remote" && hadQuery && state.exploreLoaded && !state.exploreActiveParams) {
       rotateExploreCategoryCovers();

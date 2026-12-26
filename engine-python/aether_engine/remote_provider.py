@@ -116,6 +116,155 @@ def _strip_accents_lower(text: str) -> str:
     return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn").lower().strip()
 
 
+def _normalize_for_match(text: str) -> str:
+    """Lowercase, strip accents/diacritics, replace punctuation with spaces, and collapse whitespace."""
+    norm = unicodedata.normalize("NFKD", str(text or ""))
+    ascii_ish = "".join(ch for ch in norm if unicodedata.category(ch) != "Mn").lower()
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", ascii_ish)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _levenshtein_distance(a: str, b: str, max_dist: int = 3) -> int:
+    """Bounded Levenshtein edit distance; returns max_dist + 1 if distance exceeds max_dist."""
+    if a == b:
+        return 0
+    la, lb = len(a), len(b)
+    if abs(la - lb) > max_dist:
+        return max_dist + 1
+    if la == 0:
+        return lb
+    if lb == 0:
+        return la
+    if la > lb:
+        a, b = b, a
+        la, lb = lb, la
+    prev = list(range(la + 1))
+    for j in range(1, lb + 1):
+        curr = [j] + [0] * la
+        bj = b[j - 1]
+        row_min = curr[0]
+        for i in range(1, la + 1):
+            cost = 0 if a[i - 1] == bj else 1
+            val = min(prev[i] + 1, curr[i - 1] + 1, prev[i - 1] + cost)
+            curr[i] = val
+            if val < row_min:
+                row_min = val
+        if row_min > max_dist:
+            return max_dist + 1
+        prev = curr
+    return prev[la]
+
+
+def _is_ordered_subsequence(needle: str, haystack: str) -> bool:
+    if not needle or len(needle) > len(haystack):
+        return False
+    it = iter(haystack)
+    return all(ch in it for ch in needle)
+
+
+_POPULAR_SUGGESTION_POOL: tuple[str, ...] = (
+    "Travis Scott",
+    "The Weeknd",
+    "Taylor Swift",
+    "Bad Bunny",
+    "Drake",
+    "Kendrick Lamar",
+    "Billie Eilish",
+    "Dua Lipa",
+    "Coldplay",
+    "Imagine Dragons",
+    "Linkin Park",
+    "Daft Punk",
+    "Post Malone",
+    "Sabrina Carpenter",
+    "Tate McRae",
+    "Teddy Swims",
+    "Charlie Puth",
+    "OneRepublic",
+    "Lady Gaga",
+    "Blackpink",
+    "Meduza",
+    "David Guetta",
+    "NF",
+    "Nirvana",
+    "Soundgarden",
+    "Queen",
+    "Arctic Monkeys",
+    "Tame Impala",
+    "Radiohead",
+    "Kanye West",
+    "Playboi Carti",
+    "Future",
+    "Metro Boomin",
+    "SZA",
+    "Frank Ocean",
+    "Tyler, The Creator",
+    "Rosalía",
+    "Karol G",
+    "Feid",
+    "Rauw Alejandro",
+    "EDM Gaming",
+    "Lo-Fi Study Beats",
+    "Workout Gym Mix",
+    "Chill Relax",
+    "Party Hits",
+    "Night Drive",
+)
+
+
+def _fuzzy_suggest_terms(query: str, limit: int = 6) -> list[str]:
+    qn = _normalize_for_match(query)
+    if not qn:
+        return []
+    q_compact = qn.replace(" ", "")
+    q_len = len(q_compact)
+    max_dist = 1 if q_len <= 5 else 2
+
+    scored: list[tuple[int, str]] = []
+    for candidate in _POPULAR_SUGGESTION_POOL:
+        cn = _normalize_for_match(candidate)
+        if not cn:
+            continue
+        score = 0
+        if cn.startswith(qn):
+            score = 100
+        else:
+            words = cn.split(" ")
+            if any(w.startswith(qn) for w in words):
+                score = 88
+            elif qn in cn:
+                score = 76
+            elif q_len >= 3:
+                best_word_score = 0
+                for w in words:
+                    if not w:
+                        continue
+                    d_full = _levenshtein_distance(q_compact, w, max_dist)
+                    if d_full <= max_dist:
+                        cand_s = 72 - d_full * 10
+                        if cand_s > best_word_score:
+                            best_word_score = cand_s
+                    if len(w) > q_len:
+                        prefix = w[:q_len]
+                        d_pref = _levenshtein_distance(q_compact, prefix, max_dist)
+                        if d_pref <= max_dist:
+                            cand_s = 68 - d_pref * 10
+                            if cand_s > best_word_score:
+                                best_word_score = cand_s
+                if best_word_score > 0:
+                    score = best_word_score
+                elif len(q_compact) >= 3 and _is_ordered_subsequence(q_compact, cn.replace(" ", "")):
+                    # Require first letter match to avoid noisy subsequences
+                    if q_compact[0] == cn[0]:
+                        score = 52
+        if score > 0:
+            # Slight tie-break favoring shorter, cleaner matches
+            scored.append((score, candidate))
+
+    scored.sort(key=lambda item: (-item[0], len(item[1]), item[1].lower()))
+    return [name for _, name in scored[:limit]]
+
+
 _EXCLUDED_EXPLORE_TERMS = (
     "sleep",
     "dormir",
@@ -778,30 +927,288 @@ class HybridRemoteProvider:
 
         return score
 
+    _SEARCH_INTENT_RULES: tuple[dict[str, Any], ...] = (
+        {
+            "key": "gaming",
+            "label": "Gaming",
+            "keywords": ("gaming", "gamer", "esports", "e-sports", "fps", "valorant", "fortnite", "league", "minecraft", "stream music", "bg gaming"),
+            "expansion": "gaming music playlist mix",
+        },
+        {
+            "key": "workout",
+            "label": "Entreno",
+            "keywords": ("workout", "gym", "gimnasio", "entreno", "entrenar", "entrenamiento", "fitness", "cardio", "correr", "running", "hiit", "crossfit"),
+            "expansion": "workout gym motivation playlist",
+        },
+        {
+            "key": "study",
+            "label": "Estudio y concentración",
+            "keywords": ("estudio", "estudiar", "study", "focus", "concentracion", "concentración", "concentrar", "trabajar", "work", "coding", "programar", "deep work", "lectura", "leer"),
+            "expansion": "study focus instrumental playlist",
+        },
+        {
+            "key": "lofi",
+            "label": "Lo-Fi",
+            "keywords": ("lofi", "lo-fi", "lo fi", "chillhop", "beats to study", "study beats"),
+            "expansion": "lofi hip hop beats playlist",
+        },
+        {
+            "key": "chill",
+            "label": "Chill / Relax",
+            "keywords": ("chill", "relax", "relajado", "relajar", "relajacion", "relajación", "calma", "tranquilo", "ambient", "dormir", "sleep", "lluvia", "rain", "meditar", "meditacion", "meditación", "spa"),
+            "expansion": "chill relax ambient playlist",
+        },
+        {
+            "key": "party",
+            "label": "Fiesta",
+            "keywords": ("fiesta", "party", "baile", "bailar", "club", "discoteca", "perreo", "preparty", "previa", "verano", "summer hits"),
+            "expansion": "party hits dance playlist",
+        },
+        {
+            "key": "drive",
+            "label": "Para conducir",
+            "keywords": ("conducir", "manejar", "coche", "carro", "roadtrip", "road trip", "carretera", "night drive", "synthwave", "retrowave"),
+            "expansion": "night drive road trip playlist",
+        },
+    )
+
+    @classmethod
+    def _detect_search_intent(cls, query: str) -> dict[str, Any]:
+        raw = str(query or "").strip()
+        lower = _normalize_for_match(raw)
+        if not lower:
+            return {
+                "detected": False,
+                "key": "",
+                "label": "",
+                "preferredTab": "all",
+                "sectionOrder": ["songs", "albums", "playlists"],
+                "expandedQuery": raw,
+            }
+        tokens = set(re.findall(r"[a-z0-9]+", lower))
+        for rule in cls._SEARCH_INTENT_RULES:
+            matched = False
+            for kw in rule["keywords"]:
+                kw_norm = _normalize_for_match(kw)
+                if " " in kw_norm:
+                    if kw_norm in lower:
+                        matched = True
+                        break
+                elif kw_norm in tokens or (len(kw_norm) >= 4 and kw_norm in lower):
+                    matched = True
+                    break
+            if matched:
+                expansion = str(rule["expansion"])
+                exp_tokens = [w for w in expansion.split() if w not in tokens]
+                expanded = f"{raw} {' '.join(exp_tokens[:3])}".strip() if exp_tokens else raw
+                return {
+                    "detected": True,
+                    "key": rule["key"],
+                    "label": rule["label"],
+                    "preferredTab": "playlists",
+                    "sectionOrder": ["playlists", "albums", "songs"],
+                    "expandedQuery": expanded,
+                }
+        return {
+            "detected": False,
+            "key": "",
+            "label": "",
+            "preferredTab": "all",
+            "sectionOrder": ["songs", "albums", "playlists"],
+            "expandedQuery": raw,
+        }
+
+    @staticmethod
+    def _parse_item_count(raw: Any) -> int:
+        if isinstance(raw, (int, float)) and raw > 0:
+            return int(raw)
+        text = str(raw or "")
+        m = re.search(r"(\d[\d\.,]*)", text)
+        if not m:
+            return 0
+        digits = re.sub(r"[^\d]", "", m.group(1))
+        try:
+            return int(digits) if digits else 0
+        except ValueError:
+            return 0
+
+    @staticmethod
+    def _map_ytmusic_album_search_item(item: dict[str, Any]) -> dict[str, Any] | None:
+        browse_id = str(item.get("browseId") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if not browse_id or not title:
+            return None
+        artists = item.get("artists") or []
+        artist_name = ""
+        artist_browse_id = ""
+        if isinstance(artists, list) and artists:
+            names = [str(a.get("name") or "").strip() for a in artists if isinstance(a, dict) and a.get("name")]
+            artist_name = ", ".join(names)
+            first_id = artists[0].get("id") if isinstance(artists[0], dict) else None
+            if first_id:
+                artist_browse_id = str(first_id).strip()
+        if not artist_name:
+            artist_name = str(item.get("artist") or "Artista").strip()
+        year = str(item.get("year") or "").strip()
+        alb_type = str(item.get("type") or "Álbum").strip()
+        thumb = _best_thumbnail_url(item.get("thumbnails"))
+        return {
+            "browseId": browse_id,
+            "title": title,
+            "artist": artist_name,
+            "artistBrowseId": artist_browse_id,
+            "year": year,
+            "type": alb_type,
+            "thumbnailUrl": thumb,
+        }
+
+    @classmethod
+    def _map_ytmusic_playlist_search_item(cls, item: dict[str, Any]) -> dict[str, Any] | None:
+        playlist_id = str(item.get("browseId") or item.get("playlistId") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if not playlist_id or not title:
+            return None
+        if playlist_id.startswith("VL"):
+            playlist_id_clean = playlist_id[2:]
+        else:
+            playlist_id_clean = playlist_id
+        author_raw = item.get("author")
+        if isinstance(author_raw, list):
+            author = ", ".join(str(a.get("name") or "").strip() for a in author_raw if isinstance(a, dict) and a.get("name"))
+        else:
+            author = str(author_raw or "YouTube Music").strip()
+        count_num = cls._parse_item_count(item.get("itemCount"))
+        desc_parts = []
+        if author:
+            desc_parts.append(author)
+        if count_num > 0:
+            desc_parts.append(f"{count_num} canciones")
+        thumb = _best_thumbnail_url(item.get("thumbnails"))
+        return {
+            "playlistId": playlist_id_clean,
+            "title": title,
+            "author": author or "YouTube Music",
+            "trackCount": count_num,
+            "description": " · ".join(desc_parts) if desc_parts else "Playlist",
+            "thumbnailUrl": thumb,
+        }
+
+    def _search_albums_ytm(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
+        if not self._has_ytmusicapi or self._ytmusic_cls is None:
+            return []
+        try:
+            ytm = self._ytmusic_cls()
+            raw = ytm.search(query, filter="albums", limit=max(1, min(limit, 20))) or []
+            seen: set[str] = set()
+            albums: list[dict[str, Any]] = []
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                mapped = self._map_ytmusic_album_search_item(item)
+                if mapped and mapped["browseId"] not in seen:
+                    seen.add(mapped["browseId"])
+                    albums.append(mapped)
+            return albums
+        except Exception:
+            return []
+
+    def _search_playlists_ytm(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
+        if not self._has_ytmusicapi or self._ytmusic_cls is None:
+            return []
+        try:
+            ytm = self._ytmusic_cls()
+            raw = ytm.search(query, filter="playlists", limit=max(1, min(limit, 20))) or []
+            seen: set[str] = set()
+            playlists: list[dict[str, Any]] = []
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                mapped = self._map_ytmusic_playlist_search_item(item)
+                if mapped and mapped["playlistId"] not in seen:
+                    seen.add(mapped["playlistId"])
+                    playlists.append(mapped)
+            return playlists
+        except Exception:
+            return []
+
     def search(self, query: str, limit: int = 20) -> dict[str, Any]:
         cleaned = (query or "").strip()
         if not cleaned:
             raise ValueError("Introduce un término de búsqueda.")
         bounded_limit = max(1, min(int(limit), 30))
 
-        cache_key = f"{cleaned.lower()}:{bounded_limit}"
+        cache_key = f"v2:{cleaned.lower()}:{bounded_limit}"
         now = time.monotonic()
         with self._meta_cache_lock:
             cached = self._search_cache.get(cache_key)
             if cached and (now - cached[0]) < self.SEARCH_TTL_SEC:
                 return cached[1]
 
+        intent = self._detect_search_intent(cleaned)
         ytm_error: Exception | None = None
         if self._has_ytmusicapi and self._ytmusic_cls is not None:
             try:
-                results, resolved_query = self._search_ytmusic_ranked(cleaned, bounded_limit)
-                top_artist = self._resolve_top_artist_match(cleaned, resolved_query)
+                songs_out: list[RemoteTrack] = []
+                resolved_query = cleaned
+                albums_out: list[dict[str, Any]] = []
+                playlists_out: list[dict[str, Any]] = []
+                expanded_playlists: list[dict[str, Any]] = []
+                top_artist: dict[str, Any] | None = None
+
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    fut_songs = pool.submit(self._search_ytmusic_ranked, cleaned, bounded_limit)
+                    fut_albums = pool.submit(self._search_albums_ytm, cleaned, 12)
+                    fut_playlists = pool.submit(self._search_playlists_ytm, cleaned, 12)
+                    fut_extra_pl = None
+                    fut_artist = None
+
+                    if intent["detected"] and intent["expandedQuery"].lower() != cleaned.lower():
+                        fut_extra_pl = pool.submit(self._search_playlists_ytm, intent["expandedQuery"], 10)
+                    elif not intent["detected"]:
+                        fut_artist = pool.submit(self._resolve_top_artist_match, cleaned, cleaned)
+
+                    songs_out, resolved_query = fut_songs.result()
+                    albums_out = fut_albums.result()
+                    playlists_out = fut_playlists.result()
+                    if fut_extra_pl is not None:
+                        expanded_playlists = fut_extra_pl.result()
+                    if fut_artist is not None:
+                        top_artist = fut_artist.result()
+
+                if not intent["detected"] and top_artist is None and resolved_query.lower() != cleaned.lower():
+                    top_artist = self._resolve_top_artist_match(cleaned, resolved_query)
+
+                # Merge & rank playlists: when mood/context intent detected, favor longer playlists first
+                seen_pl: set[str] = set()
+                merged_pl: list[dict[str, Any]] = []
+                for pl in playlists_out + expanded_playlists:
+                    pid = pl.get("playlistId")
+                    if not pid or pid in seen_pl:
+                        continue
+                    seen_pl.add(pid)
+                    merged_pl.append(pl)
+
+                if intent["detected"]:
+                    q_words = set(re.findall(r"[a-z0-9]+", _normalize_for_match(cleaned)))
+                    def _pl_rank(pl: dict[str, Any]) -> tuple[int, int]:
+                        title_norm = _normalize_for_match(pl.get("title") or "")
+                        overlap = sum(1 for w in q_words if len(w) >= 3 and w in title_norm)
+                        cnt = int(pl.get("trackCount") or 0)
+                        long_bonus = 1 if cnt >= 25 else 0
+                        return (overlap + long_bonus, cnt)
+                    merged_pl.sort(key=_pl_rank, reverse=True)
+
+                songs_dicts = [t.to_dict() for t in songs_out]
                 payload = {
                     "provider": "ytmusicapi",
                     "query": cleaned,
                     "resolvedQuery": resolved_query,
                     "topArtist": top_artist,
-                    "results": [t.to_dict() for t in results],
+                    "intent": intent,
+                    "results": songs_dicts,
+                    "songs": songs_dicts,
+                    "albums": albums_out[:12],
+                    "playlists": merged_pl[:14],
                 }
                 with self._meta_cache_lock:
                     if len(self._search_cache) > 128:
@@ -813,12 +1220,17 @@ class HybridRemoteProvider:
 
         try:
             results = self._search_yt_dlp(cleaned, bounded_limit)
+            dicts = [t.to_dict() for t in results]
             return {
                 "provider": "yt-dlp",
                 "query": cleaned,
                 "resolvedQuery": cleaned,
                 "topArtist": None,
-                "results": [t.to_dict() for t in results],
+                "intent": intent,
+                "results": dicts,
+                "songs": dicts,
+                "albums": [],
+                "playlists": [],
             }
         except Exception as fallback_exc:
             if ytm_error is not None:
@@ -827,12 +1239,13 @@ class HybridRemoteProvider:
                 ) from fallback_exc
             raise
 
-    def get_suggestions(self, query: str, limit: int = 5) -> dict[str, Any]:
+    def get_suggestions(self, query: str, limit: int = 6) -> dict[str, Any]:
         cleaned = (query or "").strip()
-        if len(cleaned) < 2:
+        if len(cleaned) < 1:
             return {"query": cleaned, "suggestions": [], "songs": []}
 
         bounded = max(1, min(int(limit), 8))
+        song_limit = min(3, bounded)
         cache_key = f"{cleaned.lower()}:{bounded}"
         now = time.monotonic()
         with self._meta_cache_lock:
@@ -844,22 +1257,54 @@ class HybridRemoteProvider:
         songs: list[dict[str, Any]] = []
 
         if self._has_ytmusicapi and self._ytmusic_cls is not None:
-            try:
-                ytm = self._ytmusic_cls()
-                raw_sug = ytm.get_search_suggestions(cleaned) or []
-                for item in raw_sug:
-                    if isinstance(item, str) and item.strip():
-                        suggestions.append(item.strip())
+            def _fetch_text_sug() -> list[str]:
+                try:
+                    ytm = self._ytmusic_cls()
+                    raw_sug = ytm.get_search_suggestions(cleaned) or []
+                    out: list[str] = []
+                    for item in raw_sug:
+                        if isinstance(item, str) and item.strip():
+                            out.append(item.strip())
+                        if len(out) >= bounded:
+                            break
+                    return out
+                except Exception:
+                    return []
+
+            if len(cleaned) == 1:
+                suggestions = _fetch_text_sug()
+            else:
+                def _fetch_song_sug() -> list[dict[str, Any]]:
+                    try:
+                        song_tracks, _ = self._search_ytmusic_ranked(cleaned, song_limit)
+                        return [t.to_dict() for t in song_tracks[:song_limit]]
+                    except Exception:
+                        return []
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    fs = pool.submit(_fetch_text_sug)
+                    ft = pool.submit(_fetch_song_sug)
+                    suggestions = fs.result()
+                    songs = ft.result()
+
+        # Merge local fuzzy suggestions for instant 1-char and typo tolerance
+        fuzzy_matches = _fuzzy_suggest_terms(cleaned, bounded)
+        if fuzzy_matches:
+            seen_sug = {_normalize_for_match(s) for s in suggestions}
+            if len(suggestions) < bounded:
+                for term in fuzzy_matches:
+                    key = _normalize_for_match(term)
+                    if key and key not in seen_sug:
+                        suggestions.append(term)
+                        seen_sug.add(key)
                     if len(suggestions) >= bounded:
                         break
-            except Exception:
-                suggestions = []
-
-            try:
-                song_tracks, _ = self._search_ytmusic_ranked(cleaned, bounded)
-                songs = [t.to_dict() for t in song_tracks[:bounded]]
-            except Exception:
-                songs = []
+            elif len(cleaned) >= 3:
+                # If remote didn't contain our top exact/typo match, keep it visible at the front
+                top_fuzzy = fuzzy_matches[0]
+                top_key = _normalize_for_match(top_fuzzy)
+                if top_key and top_key not in seen_sug:
+                    suggestions = [top_fuzzy, *suggestions[: max(0, bounded - 1)]]
 
         result = {
             "query": cleaned,
@@ -1474,6 +1919,11 @@ class HybridRemoteProvider:
         alb_year = str(alb.get("year") or "").strip()
         alb_artists = alb.get("artists") or []
         alb_artist = ", ".join(str(a.get("name") or "").strip() for a in alb_artists if a.get("name")) or "Artista"
+        alb_artist_browse_id = ""
+        if isinstance(alb_artists, list) and alb_artists and isinstance(alb_artists[0], dict):
+            raw_aid = alb_artists[0].get("id")
+            if raw_aid:
+                alb_artist_browse_id = str(raw_aid).strip()
         alb_thumb = _best_thumbnail_url(alb.get("thumbnails"))
 
         tracks: list[RemoteTrack] = []
@@ -1503,7 +1953,9 @@ class HybridRemoteProvider:
             "browseId": bid,
             "title": alb_title,
             "artist": alb_artist,
+            "artistBrowseId": alb_artist_browse_id,
             "year": alb_year,
+            "trackCount": len(tracks),
             "thumbnailUrl": alb_thumb,
             "tracks": [t.to_dict() for t in tracks],
         }

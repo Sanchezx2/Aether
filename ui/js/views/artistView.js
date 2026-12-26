@@ -101,7 +101,7 @@ function buildClassicAlbumShelvesHtml(albums, cols) {
         const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
 
         return `
-          <button class="artist-v2-album${isAlbLoading ? " is-loading" : ""}" type="button" data-alb-idx="${idx}">
+          <div class="artist-v2-album${isAlbLoading ? " is-loading" : ""}" role="button" tabindex="0" data-alb-idx="${idx}">
             <span class="artist-v2-album-niche">
               <span class="artist-v2-album-stage">
                 <span class="artist-v2-album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
@@ -111,6 +111,11 @@ function buildClassicAlbumShelvesHtml(albums, cols) {
                       : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
                   }
                 </span>
+                <button class="artist-v2-album-play" type="button" data-alb-idx="${idx}" aria-label="Reproducir álbum">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </button>
               </span>
             </span>
             <span class="artist-v2-album-plaque-wrap">
@@ -119,7 +124,7 @@ function buildClassicAlbumShelvesHtml(albums, cols) {
                 ${metaSub ? `<span class="artist-v2-album-year">${escapeHtml(metaSub)}</span>` : ""}
               </span>
             </span>
-          </button>
+          </div>
         `;
       })
       .join("");
@@ -797,14 +802,30 @@ function renderClassicArtistCollector(container, ctx) {
     });
   }
 
-  // Delegated lower shelf album clicks + unified responsive row reflow
+  // Delegated lower shelf album clicks (card = open album view, hover button = quick play) + responsive row reflow
   const albumsCase = container.querySelector(".artist-v2-albums-case");
   if (albumsCase && albums.length > 0) {
     albumsCase.addEventListener("click", (ev) => {
+      const quickPlay = ev.target.closest(".artist-v2-album-play");
+      if (quickPlay) {
+        ev.stopPropagation();
+        const alb = albums[Number(quickPlay.dataset.albIdx)];
+        if (alb) actions.playAlbum(alb, artist);
+        return;
+      }
       const btn = ev.target.closest(".artist-v2-album");
-      if (!btn) return;
+      if (!btn || btn.classList.contains("is-skel")) return;
       const alb = albums[Number(btn.dataset.albIdx)];
-      if (alb) actions.playAlbum(alb, artist);
+      if (alb) actions.openAlbum(alb, artist);
+    });
+    albumsCase.addEventListener("keydown", (ev) => {
+      const btn = ev.target.closest(".artist-v2-album");
+      if (!btn || ev.target !== btn || btn.classList.contains("is-skel")) return;
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const alb = albums[Number(btn.dataset.albIdx)];
+        if (alb) actions.openAlbum(alb, artist);
+      }
     });
   }
 
@@ -1097,7 +1118,7 @@ export function renderArtistView(container, actions) {
         const sub = [alb.year, alb.type].filter(Boolean).join(" · ");
         const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
         return `
-          <button class="album-card ${isAlbLoading ? "is-loading" : ""}" data-alb-idx="${idx}">
+          <div class="album-card ${isAlbLoading ? "is-loading" : ""}" role="button" tabindex="0" data-alb-idx="${idx}">
             <div class="album-cover-wrap">
               <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
                 ${
@@ -1106,15 +1127,15 @@ export function renderArtistView(container, actions) {
                     : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
                 }
               </div>
-              <span class="rec-play-pill" aria-hidden="true">
+              <button class="rec-play-pill album-quick-play" type="button" data-alb-idx="${idx}" aria-label="Reproducir álbum">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                   <path d="M8 5v14l11-7z" />
                 </svg>
-              </span>
+              </button>
             </div>
             <div class="album-title">${escapeHtml(alb.title)}</div>
             <div class="album-sub">${escapeHtml(sub)}</div>
-          </button>
+          </div>
         `;
       })
       .join("");
@@ -1173,8 +1194,25 @@ export function renderArtistView(container, actions) {
   });
 
   container.querySelectorAll(".album-card").forEach((card) => {
-    card.addEventListener("click", () => {
+    card.addEventListener("click", (ev) => {
+      if (ev.target.closest(".album-quick-play")) return;
       const alb = albums[Number(card.dataset.albIdx)];
+      if (alb) actions.openAlbum(alb, artist);
+    });
+    card.addEventListener("keydown", (ev) => {
+      if (ev.target !== card) return;
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const alb = albums[Number(card.dataset.albIdx)];
+        if (alb) actions.openAlbum(alb, artist);
+      }
+    });
+  });
+
+  container.querySelectorAll(".album-quick-play").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const alb = albums[Number(btn.dataset.albIdx)];
       if (alb) actions.playAlbum(alb, artist);
     });
   });

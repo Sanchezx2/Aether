@@ -8,8 +8,8 @@ namespace aether {
 inline constexpr const char* kAppName = "Aether";
 inline constexpr const wchar_t* kAppNameW = L"Aether";
 inline constexpr const char* kAppSlug = "aether";
-inline constexpr const char* kAppVersion = "1.3.4";
-inline constexpr const wchar_t* kAppVersionW = L"1.3.4";
+inline constexpr const char* kAppVersion = "1.3.5";
+inline constexpr const wchar_t* kAppVersionW = L"1.3.5";
 inline constexpr const char* kAppPublisher = "Carlos";
 inline constexpr const wchar_t* kAppPublisherW = L"Carlos";
 inline constexpr const char* kAppTagline = "Reproductor híbrido de escritorio";

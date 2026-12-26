@@ -2,6 +2,65 @@ import { APP_BRAND } from "./brand.js";
 
 const EXPLORE_LAST_COVERS_KEY = "aether_explore_last_covers_v1";
 const LAST_SEEN_CHANGELOG_KEY = "aether.lastSeenChangelogVersion";
+const SEARCH_HISTORY_KEY = "aether.searchHistory.v1";
+const MAX_SEARCH_HISTORY = 12;
+
+export function loadSearchHistory() {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of parsed) {
+      const q = String(item || "").trim();
+      const key = q.toLowerCase();
+      if (!q || q.length < 2 || seen.has(key)) continue;
+      seen.add(key);
+      out.push(q);
+      if (out.length >= MAX_SEARCH_HISTORY) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function saveSearchHistory(list) {
+  try {
+    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify((list || []).slice(0, MAX_SEARCH_HISTORY)));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export function recordSearchQuery(query) {
+  const clean = String(query || "").trim();
+  if (clean.length < 2) return state.searchHistory;
+  const key = clean.toLowerCase();
+  const next = [clean, ...(state.searchHistory || []).filter((x) => String(x || "").toLowerCase() !== key)].slice(
+    0,
+    MAX_SEARCH_HISTORY
+  );
+  state.searchHistory = next;
+  saveSearchHistory(next);
+  return next;
+}
+
+export function removeSearchQuery(query) {
+  const key = String(query || "").trim().toLowerCase();
+  const next = (state.searchHistory || []).filter((x) => String(x || "").toLowerCase() !== key);
+  state.searchHistory = next;
+  saveSearchHistory(next);
+  return next;
+}
+
+export function clearSearchHistory() {
+  state.searchHistory = [];
+  saveSearchHistory([]);
+  return [];
+}
 
 export function loadLastSeenChangelogVersion() {
   try {
@@ -185,6 +244,8 @@ export const state = {
   filterQuery: "",
   searchSuggestions: [],
   searchSongPreviews: [],
+  searchHistory: loadSearchHistory(),
+  suggestionActiveIndex: -1,
   suggestionsOpen: false,
   suggestionsLoading: false,
 
@@ -192,6 +253,10 @@ export const state = {
   remoteResolvedQuery: "",
   remoteTopArtist: null,
   remoteResults: [],
+  remoteAlbums: [],
+  remotePlaylists: [],
+  remoteIntent: null,
+  remoteSearchTab: "all", // all | songs | albums | playlists
   remoteProvider: "",
   remoteLoading: false,
   remoteError: "",
@@ -217,6 +282,13 @@ export const state = {
   artistProfileError: "",
   artistProfileKey: "",
   artistProfilesByKey: new Map(),
+
+  activeAlbum: null,
+  albumPreview: null,
+  albumLoading: false,
+  albumError: "",
+  albumKey: "",
+  albumsByKey: new Map(),
 
   recommendations: DEFAULT_RECOMMENDATIONS.map((r) => ({ ...r, playlistId: "", thumbnailUrl: "" })),
   loadingRecommendationId: "",

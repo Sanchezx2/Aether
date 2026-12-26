@@ -1,6 +1,28 @@
 import { getAppVersion } from "./brand.js";
 
 export const CHANGELOG_ENTRIES = {
+  "1.3.5": {
+    title: "Novedades de Aether 1.3.5",
+    subtitle: "Vista dedicada de álbum, búsqueda multi-tipo inteligente y typeahead instantáneo.",
+    highlights: [
+      {
+        label: "Vista dedicada de álbum (albumView)",
+        text: "Navegación directa al hacer clic en cualquier álbum desde la ficha de artista, con botón de vuelta al artista, reproducción completa, modo aleatorio y listado de pistas.",
+      },
+      {
+        label: "Búsqueda multi-tipo y Modo inteligente",
+        text: "Resultados organizados en Todo, Canciones, Álbumes y Playlists con detección local de intención (gaming, estudio, gym, chill, lo-fi, fiesta y conducir).",
+      },
+      {
+        label: "Autocompletado instantáneo desde la 1.ª letra",
+        text: "Historial persistente con limpieza individual o total, navegación por teclado (flechas, Enter y Escape) y corrección local de erratas obvias.",
+      },
+      {
+        label: "Estabilidad del motor de búsqueda",
+        text: "Corregido el error _normalize_for_match en remote_provider.py y añadida la sincronización automática de UI y motor en cada compilación.",
+      },
+    ],
+  },
   "1.3.4": {
     title: "Novedades de Aether 1.3.4",
     subtitle: "Reproducción continua sin cortes, auto-reintento inteligente y nueva base autónoma.",

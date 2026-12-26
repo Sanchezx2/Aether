@@ -4,7 +4,7 @@
 export const APP_BRAND = Object.freeze({
     "name":  "Aether",
     "slug":  "aether",
-    "version":  "1.3.4",
+    "version":  "1.3.5",
     "publisher":  "Carlos",
     "tagline":  "Reproductor híbrido de escritorio",
     "githubOwner":  "Sanchezx2",

@@ -3268,3 +3268,51 @@
 }
 
 /* Section 8 (Classic Artist Shelf) moved to ui/styles/artistView.css (imported above). */
+
+/* ============================================================================
+ * 9. Classic-Shelf Overrides: Album View, Multi-Type Search Tabs & Typeahead
+ * ============================================================================ */
+
+:root[data-theme="classic-shelf"] .album-hero-cover {
+  border-radius: 6px;
+  border: 1px solid rgba(212, 168, 102, 0.44);
+  background: #1b110a;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="classic-shelf"] .album-hero-title {
+  font-family: var(--cs-serif);
+  color: #f4e2c2;
+}
+
+:root[data-theme="classic-shelf"] .search-tab {
+  border-radius: 5px;
+  background: rgba(34, 21, 13, 0.72);
+  border: 1px solid rgba(213, 166, 98, 0.28);
+  color: #dfc9a7;
+}
+
+:root[data-theme="classic-shelf"] .search-tab:hover {
+  background: rgba(54, 34, 20, 0.88);
+  border-color: rgba(232, 194, 126, 0.46);
+  color: #fff4df;
+}
+
+:root[data-theme="classic-shelf"] .search-tab.active {
+  background: linear-gradient(180deg, #ecc586 0%, #c18d4a 100%);
+  border-color: rgba(255, 236, 196, 0.56);
+  color: #1a1008;
+}
+
+:root[data-theme="classic-shelf"] .search-intent-pill {
+  border-radius: 4px;
+  background: rgba(212, 161, 90, 0.16);
+  border: 1px solid rgba(226, 190, 138, 0.36);
+  color: #f3d7a0;
+}
+
+:root[data-theme="classic-shelf"] .sug-text-item.is-highlighted,
+:root[data-theme="classic-shelf"] .sug-song-item.is-highlighted {
+  background: rgba(212, 161, 90, 0.20);
+  color: #fff6e6;
+}

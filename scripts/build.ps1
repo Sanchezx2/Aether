@@ -115,4 +115,36 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Copy-Item -Path $DepsLoader -Destination (Join-Path $BuildDir "WebView2Loader.dll") -Force
+
+# Always keep build\ui and build\engine-python strictly synced so build\aether.exe never loads stale assets/code.
+$BuildUiDir = Join-Path $BuildDir "ui"
+if (Test-Path $BuildUiDir) {
+    Remove-Item $BuildUiDir -Recurse -Force
+}
+Copy-Item -Path (Join-Path $RootDir "ui") -Destination $BuildUiDir -Recurse -Force
+
+$EngineSrcDir = Join-Path $RootDir "engine-python"
+$BuildEngineDir = Join-Path $BuildDir "engine-python"
+if (Test-Path $BuildEngineDir) {
+    Remove-Item $BuildEngineDir -Recurse -Force
+}
+New-Item -ItemType Directory -Path $BuildEngineDir -Force | Out-Null
+Get-ChildItem -Path $EngineSrcDir -File | Where-Object {
+    $_.Extension -notin @(".pyc", ".pyo")
+} | ForEach-Object {
+    Copy-Item -Path $_.FullName -Destination (Join-Path $BuildEngineDir $_.Name) -Force
+}
+$BuildEnginePkgDir = Join-Path $BuildEngineDir "aether_engine"
+New-Item -ItemType Directory -Path $BuildEnginePkgDir -Force | Out-Null
+Get-ChildItem -Path (Join-Path $EngineSrcDir "aether_engine") -File | Where-Object {
+    $_.Extension -notin @(".pyc", ".pyo")
+} | ForEach-Object {
+    Copy-Item -Path $_.FullName -Destination (Join-Path $BuildEnginePkgDir $_.Name) -Force
+}
+$VendorSrcDir = Join-Path $EngineSrcDir "vendor"
+if (Test-Path $VendorSrcDir) {
+    Copy-Item -Path $VendorSrcDir -Destination (Join-Path $BuildEngineDir "vendor") -Recurse -Force
+}
+
+Write-Host "[Aether] Synced build\ui and build\engine-python."
 Write-Host "[Aether] Build succeeded -> $OutExe"
