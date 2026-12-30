@@ -22,11 +22,13 @@ struct AppConfig {
     bool auto_update_ytdlp = true;
     int update_timeout_sec = 6;
     std::string theme = "aether-violet";
+    std::string startup_mode = "full";  // full | fast
     int download_pause_sec = 5;
     std::string mini_position = "top";
     std::string last_seen_changelog_version;
     std::string onboarding_completed_version;
     bool skip_intro = false;
+    bool umbra_1_6_default_applied = false;
     std::vector<std::string> recent_artists;
     JsonArray followed_artists;
     std::vector<std::string> dismissed_artists;
@@ -82,6 +84,9 @@ public:
     JsonArray toggle_favorite(const JsonValue& item, bool& liked_out);
     JsonArray remove_favorite(const std::string& key);
 
+    JsonValue get_pulse() const;
+    bool save_pulse(const JsonValue& payload);
+
     JsonValue export_bundle(const JsonValue& ui_prefs = JsonValue(JsonObject{})) const;
     bool export_bundle_to_file(const std::filesystem::path& target_path,
                                const JsonValue& ui_prefs,
@@ -94,10 +99,12 @@ private:
     AppConfig config_;
     std::vector<Playlist> playlists_;
     JsonArray favorites_;
+    JsonValue pulse_data_{JsonObject{}};
 
     bool save_config_locked() const;
     bool save_playlists_locked() const;
     bool save_favorites_locked() const;
+    bool save_pulse_locked() const;
 };
 
 }  // namespace aether

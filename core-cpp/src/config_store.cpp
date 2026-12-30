@@ -216,11 +216,13 @@ JsonValue AppConfig::to_json() const {
     obj["autoUpdateYtDlp"] = auto_update_ytdlp;
     obj["updateTimeoutSec"] = update_timeout_sec;
     obj["theme"] = theme;
+    obj["startupMode"] = startup_mode;
     obj["downloadPauseSec"] = download_pause_sec;
     obj["miniPosition"] = mini_position;
     obj["lastSeenChangelogVersion"] = last_seen_changelog_version;
     obj["onboardingCompletedVersion"] = onboarding_completed_version;
     obj["skipIntro"] = skip_intro;
+    obj["umbra16DefaultApplied"] = umbra_1_6_default_applied;
     JsonArray recent;
     recent.reserve(recent_artists.size());
     for (const auto& artist : recent_artists) {
@@ -278,8 +280,15 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
     if (const auto* v = json.get("theme"); v && v->is_string()) {
         auto t = trim_ascii(v->as_string());
         if (t == "aether-violet" || t == "midnight-blue" || t == "emerald-noir" ||
-            t == "crimson-dusk" || t == "obsidian-mono" || t == "classic-shelf") {
+            t == "crimson-dusk" || t == "obsidian-mono" || t == "classic-shelf" ||
+            t == "umbra") {
             cfg.theme = std::move(t);
+        }
+    }
+    if (const auto* v = json.get("startupMode"); v && v->is_string()) {
+        auto mode = aether::ascii_lower(trim_ascii(v->as_string()));
+        if (mode == "fast" || mode == "full") {
+            cfg.startup_mode = std::move(mode);
         }
     }
     if (const auto* v = json.get("downloadPauseSec"); v && v->is_number()) {
@@ -305,6 +314,9 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
     }
     if (const auto* v = json.get("skipIntro"); v && v->is_bool()) {
         cfg.skip_intro = v->as_bool(defaults.skip_intro);
+    }
+    if (const auto* v = json.get("umbra16DefaultApplied"); v && v->is_bool()) {
+        cfg.umbra_1_6_default_applied = v->as_bool(defaults.umbra_1_6_default_applied);
     }
     if (const auto* v = json.get("recentArtists"); v && v->is_array()) {
         cfg.recent_artists = normalize_recent_artists(*v->as_array());
@@ -468,6 +480,13 @@ void ConfigStore::load() {
         }
     } else {
         save_favorites_locked();
+    }
+
+    pulse_data_ = JsonValue(JsonObject{});
+    if (auto raw_pulse = read_text_file(paths_.pulse_file)) {
+        if (auto parsed_pulse = JsonValue::parse(*raw_pulse); parsed_pulse && parsed_pulse->is_object()) {
+            pulse_data_ = std::move(*parsed_pulse);
+        }
     }
 }
 
@@ -641,12 +660,30 @@ bool ConfigStore::save_playlists_locked() const {
     return write_text_file_atomic(paths_.playlists_file, JsonValue(std::move(root)).dump(true));
 }
 
+JsonValue ConfigStore::get_pulse() const {
+    std::lock_guard lock(mutex_);
+    return pulse_data_;
+}
+
+bool ConfigStore::save_pulse(const JsonValue& payload) {
+    if (!payload.is_object()) {
+        return false;
+    }
+    std::lock_guard lock(mutex_);
+    pulse_data_ = payload;
+    return save_pulse_locked();
+}
+
 bool ConfigStore::save_favorites_locked() const {
     JsonObject root;
     root["schema_version"] = kCurrentDataSchemaVersion;
     root["version"] = 1;
     root["favorites"] = JsonValue(favorites_);
     return write_text_file_atomic(paths_.favorites_file, JsonValue(std::move(root)).dump(true));
+}
+
+bool ConfigStore::save_pulse_locked() const {
+    return write_text_file_atomic(paths_.pulse_file, pulse_data_.dump(false));
 }
 
 JsonValue ConfigStore::export_bundle(const JsonValue& ui_prefs) const {

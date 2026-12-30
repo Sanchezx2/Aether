@@ -1,7 +1,7 @@
 import { getAppVersion } from "../brand.js";
 import { POMODORO_SOUNDS, pomodoro } from "../pomodoro.js";
 import { HERO_GEAR_1_PATH, HERO_GEAR_2_PATH, destroySettingsDecor, startSettingsDecor } from "../settingsDecor.js";
-import { THEME_PRESETS, isClassicShelfTheme, state } from "../state.js";
+import { THEME_PRESETS, UMBRA_THEME_ENABLED, isClassicShelfTheme, isUmbraTheme, state } from "../state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -83,7 +83,11 @@ export function renderSettingsView(container, actions) {
     (state.dismissedArtists?.length || 0) + (state.dismissedCards?.length || 0);
 
   const isClassic = state.theme === "classic-shelf";
-  const basePresets = THEME_PRESETS.filter((p) => p.id !== "classic-shelf");
+  const isUmbra = state.theme === "umbra";
+  const isBaseAether = !isClassic && !isUmbra;
+  const isFastStartup = state.startupMode === "fast";
+  const isFullStartup = !isFastStartup;
+  const basePresets = THEME_PRESETS.filter((p) => p.id !== "classic-shelf" && p.id !== "umbra");
   const themeSwatchesHtml = basePresets.map((preset) => {
     const active = state.theme === preset.id;
     return `
@@ -136,15 +140,15 @@ export function renderSettingsView(container, actions) {
       <section class="settings-card">
         <div class="settings-card-main">
           <h2>Apariencia y temas</h2>
-          <p class="settings-desc">Alterna entre el tema Aether y el tema Clásico.</p>
+          <p class="settings-desc">${UMBRA_THEME_ENABLED ? "Alterna entre Aether, Clásico y Umbra." : "Alterna entre Aether y Clásico."}</p>
           <div class="settings-status-line" style="margin-top:10px;flex-wrap:wrap;gap:10px;">
             <span style="color:var(--text-secondary);font-size:12.5px;">Tema:</span>
             <div class="dl-pause-pills">
               <button
                 id="set-style-base"
-                class="pill-choice ${!isClassic ? "active" : ""}"
+                class="pill-choice ${isBaseAether ? "active" : ""}"
                 type="button"
-                aria-pressed="${!isClassic ? "true" : "false"}"
+                aria-pressed="${isBaseAether ? "true" : "false"}"
               >Aether</button>
               <button
                 id="set-style-classic"
@@ -152,9 +156,15 @@ export function renderSettingsView(container, actions) {
                 type="button"
                 aria-pressed="${isClassic ? "true" : "false"}"
               >Clásico</button>
+              ${UMBRA_THEME_ENABLED ? `<button
+                id="set-style-umbra"
+                class="pill-choice ${isUmbra ? "active" : ""}"
+                type="button"
+                aria-pressed="${isUmbra ? "true" : "false"}"
+              >Umbra</button>` : ""}
             </div>
           </div>
-          ${!isClassic ? `
+          ${isBaseAether ? `
             <div class="theme-swatches" style="margin-top:12px;">
               ${themeSwatchesHtml}
             </div>
@@ -326,6 +336,44 @@ export function renderSettingsView(container, actions) {
         </div>
       </section>
 
+      <section class="settings-card startup-mode-card">
+        <div class="settings-card-main">
+          <h2>Modo de arranque</h2>
+          <p class="settings-desc">Elige si prefieres entrar al instante para escuchar música o esperar a que carguen las portadas visibles.</p>
+          <div class="startup-mode-options" role="radiogroup" aria-label="Modo de arranque">
+            <button
+              id="set-startup-full"
+              class="startup-mode-option ${isFullStartup ? "active" : ""}"
+              type="button"
+              role="radio"
+              data-startup-mode="full"
+              aria-checked="${isFullStartup ? "true" : "false"}"
+            >
+              <span class="startup-mode-option-head">
+                <span class="startup-mode-radio-dot" aria-hidden="true"></span>
+                <span class="startup-mode-option-title">Arranque completo</span>
+                <span class="startup-mode-badge">Por defecto</span>
+              </span>
+              <span class="startup-mode-option-desc">Espera a que carguen las portadas visibles y los datos principales antes de despejar la pantalla de carga para una entrada visual más ordenada.</span>
+            </button>
+            <button
+              id="set-startup-fast"
+              class="startup-mode-option ${isFastStartup ? "active" : ""}"
+              type="button"
+              role="radio"
+              data-startup-mode="fast"
+              aria-checked="${isFastStartup ? "true" : "false"}"
+            >
+              <span class="startup-mode-option-head">
+                <span class="startup-mode-radio-dot" aria-hidden="true"></span>
+                <span class="startup-mode-option-title">Arranque rápido</span>
+              </span>
+              <span class="startup-mode-option-desc">Muestra la interfaz de inmediato para escuchar música cuanto antes, cargando portadas y datos remotos progresivamente en segundo plano.</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section class="settings-card">
         <div class="settings-card-main">
           <h2>Sistema e inicio automático</h2>
@@ -347,7 +395,7 @@ export function renderSettingsView(container, actions) {
     </div>
   `;
 
-  if (isClassicShelfTheme()) {
+  if (isClassicShelfTheme() || isUmbraTheme()) {
     destroySettingsDecor();
   } else {
     startSettingsDecor(container);
@@ -357,7 +405,7 @@ export function renderSettingsView(container, actions) {
     let fallback = "aether-violet";
     try {
       const saved = localStorage.getItem("aether.lastBaseTheme");
-      if (saved && saved !== "classic-shelf") fallback = saved;
+      if (saved && saved !== "classic-shelf" && saved !== "umbra") fallback = saved;
     } catch {
       // Ignore storage error
     }
@@ -366,7 +414,7 @@ export function renderSettingsView(container, actions) {
 
   container.querySelector("#set-style-classic")?.addEventListener("click", () => {
     try {
-      if (state.theme && state.theme !== "classic-shelf") {
+      if (state.theme && state.theme !== "classic-shelf" && state.theme !== "umbra") {
         localStorage.setItem("aether.lastBaseTheme", state.theme);
       }
     } catch {
@@ -374,6 +422,19 @@ export function renderSettingsView(container, actions) {
     }
     actions.setTheme("classic-shelf");
   });
+
+  if (UMBRA_THEME_ENABLED) {
+    container.querySelector("#set-style-umbra")?.addEventListener("click", () => {
+      try {
+        if (state.theme && state.theme !== "classic-shelf" && state.theme !== "umbra") {
+          localStorage.setItem("aether.lastBaseTheme", state.theme);
+        }
+      } catch {
+        // Ignore storage error
+      }
+      actions.setTheme("umbra");
+    });
+  }
 
   container.querySelectorAll(".theme-swatch-btn").forEach((btn) => {
     btn.addEventListener("click", () => actions.setTheme(btn.dataset.themeId));
@@ -473,5 +534,8 @@ export function renderSettingsView(container, actions) {
   container.querySelector("#set-export-data")?.addEventListener("click", actions.exportUserData);
   container.querySelector("#set-import-data")?.addEventListener("click", actions.openImportUserDataModal);
   container.querySelector("#set-reset-dismissed")?.addEventListener("click", actions.resetDismissedItems);
+  container.querySelectorAll("[data-startup-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => actions.setStartupMode?.(btn.dataset.startupMode));
+  });
   container.querySelector("#set-startup-toggle")?.addEventListener("click", actions.toggleLaunchAtStartup);
 }

@@ -420,7 +420,22 @@
 
 :root[data-theme="classic-shelf"] .search-box:focus-within {
   background: rgba(255, 255, 255, 0.10);
-  border-color: rgba(226, 195, 148, 0.56);
+  border-color: rgba(226, 195, 148, 0.68);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.36),
+    0 0 0 2px rgba(226, 195, 148, 0.22);
+}
+
+:root[data-theme="classic-shelf"] .search-box input,
+:root[data-theme="classic-shelf"] .search-box input:focus,
+:root[data-theme="classic-shelf"] .search-box input:focus-visible,
+:root[data-theme="classic-shelf"] #global-search-input:focus,
+:root[data-theme="classic-shelf"] #global-search-input:focus-visible {
+  background: transparent;
+  border: 0;
+  outline: none;
+  outline-offset: 0;
+  box-shadow: none;
 }
 
 :root[data-theme="classic-shelf"] .suggestions-dropdown {
@@ -3157,14 +3172,22 @@
   filter: drop-shadow(0 20px 38px rgba(0, 0, 0, 0.68));
   transform: rotate(-0.35deg);
   animation: none;
-  overflow: visible;
+  overflow: hidden;
 }
 
 :root[data-theme="classic-shelf"] .whats-new-sheet::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: url("/assets/classic-shelf/parts/papel-manchas.png") center / 100% 100% no-repeat;
+  background: url("/assets/classic-shelf/parts/papel-manchas.png") center / 92% 92% no-repeat;
+  -webkit-mask-image: url("/assets/classic-shelf/parts/papel-limpio.png");
+  -webkit-mask-position: center;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: url("/assets/classic-shelf/parts/papel-limpio.png");
+  mask-position: center;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
   mix-blend-mode: multiply;
   opacity: 0.76;
   pointer-events: none;
@@ -3214,6 +3237,7 @@
   color: #1F1208;
 }
 
+:root[data-theme="classic-shelf"] .whats-new-intro,
 :root[data-theme="classic-shelf"] .whats-new-item {
   font-family: var(--cs-serif);
   color: #3A2516;
@@ -3315,4 +3339,38 @@
 :root[data-theme="classic-shelf"] .sug-song-item.is-highlighted {
   background: rgba(212, 161, 90, 0.20);
   color: #fff6e6;
+}
+
+/* Settings: Startup Mode Selector (Classic Shelf) */
+:root[data-theme="classic-shelf"] .startup-mode-option {
+  border-radius: 6px;
+  background: rgba(28, 17, 10, 0.78);
+  border: 1px solid rgba(213, 166, 98, 0.24);
+  box-shadow: inset 0 1px 0 rgba(240, 207, 149, 0.06);
+}
+
+:root[data-theme="classic-shelf"] .startup-mode-option:hover,
+:root[data-theme="classic-shelf"] .startup-mode-option:focus-visible {
+  background: rgba(54, 34, 20, 0.86);
+  border-color: rgba(213, 166, 98, 0.44);
+}
+
+:root[data-theme="classic-shelf"] .startup-mode-option.active {
+  background: rgba(213, 166, 98, 0.16);
+  border-color: rgba(213, 166, 98, 0.56);
+}
+
+:root[data-theme="classic-shelf"] .startup-mode-radio-dot {
+  border-color: rgba(213, 166, 98, 0.44);
+}
+
+:root[data-theme="classic-shelf"] .startup-mode-option.active .startup-mode-radio-dot {
+  border-color: #e2b673;
+  background: #e2b673;
+  box-shadow: inset 0 0 0 3px rgba(28, 17, 10, 0.85);
+}
+
+:root[data-theme="classic-shelf"] .startup-mode-badge {
+  background: rgba(213, 166, 98, 0.18);
+  color: #f3d7a0;
 }

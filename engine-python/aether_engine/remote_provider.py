@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -17,7 +18,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+try:
+    import requests
+except Exception:  # pragma: no cover
+    requests = None  # type: ignore[assignment]
+
 from .config import find_yt_dlp
+from .spain_charts import SpainChartsProvider
 
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 _PROGRESS_RE = re.compile(
@@ -78,11 +85,11 @@ def _upgrade_thumbnail_url(url: str | None) -> str | None:
     elif cleaned.startswith("http://"):
         cleaned = "https://" + cleaned[7:]
     if "googleusercontent.com" in cleaned or "ggpht.com" in cleaned:
-        return re.sub(r"=w\d+-h\d+", "=w360-h360", cleaned)
+        return re.sub(r"=w\d+-h\d+", "=w544-h544", cleaned)
     return cleaned
 
 
-def _best_thumbnail_url(thumbs: Any) -> str | None:
+def _best_thumbnail_url(thumbs: Any, prefer_square: bool = True) -> str | None:
     if not thumbs:
         return None
     if isinstance(thumbs, str):
@@ -90,19 +97,106 @@ def _best_thumbnail_url(thumbs: Any) -> str | None:
     if isinstance(thumbs, dict):
         return _upgrade_thumbnail_url(thumbs.get("url"))
     if isinstance(thumbs, list):
-        candidates = [t for t in thumbs if isinstance(t, dict) and t.get("url")]
+        candidates = [
+            (idx, t)
+            for idx, t in enumerate(thumbs)
+            if isinstance(t, dict) and t.get("url")
+        ]
         if not candidates:
             return None
 
-        def _area(item: dict[str, Any]) -> int:
+        def _score(pair: tuple[int, dict[str, Any]]) -> tuple[int, int, int]:
+            idx, item = pair
+            url = str(item.get("url") or "").lower()
             try:
-                return int(item.get("width") or 0) * int(item.get("height") or 0)
+                w = int(item.get("width") or 0)
+                h = int(item.get("height") or 0)
             except (TypeError, ValueError):
-                return 0
+                w, h = 0, 0
+            area = w * h
+            is_cover_host = ("googleusercontent.com" in url or "ggpht.com" in url) and "ytimg.com" not in url
+            is_square = False
+            if w > 0 and h > 0:
+                ratio = w / h
+                is_square = 0.85 <= ratio <= 1.18
+            square_rank = 1 if (prefer_square and (is_square or is_cover_host)) else 0
+            return (square_rank, area, idx)
 
-        best = max(candidates, key=_area)
+        _, best = max(candidates, key=_score)
         return _upgrade_thumbnail_url(str(best.get("url")))
     return None
+
+
+def _best_panoramic_thumbnail_url(thumbs: Any) -> str | None:
+    """Return highest-resolution panoramic URL without forcing square =w544-h544 cropping."""
+    if not thumbs:
+        return None
+    if isinstance(thumbs, str):
+        cleaned = thumbs.strip()
+        return ("https://" + cleaned[7:]) if cleaned.startswith("http://") else (cleaned or None)
+    if isinstance(thumbs, dict):
+        return _best_panoramic_thumbnail_url(thumbs.get("url"))
+    if isinstance(thumbs, list):
+        candidates: list[tuple[int, int, int, str]] = []
+        for idx, t in enumerate(thumbs):
+            if not isinstance(t, dict) or not t.get("url"):
+                continue
+            url = str(t["url"]).strip()
+            if url.startswith("http://"):
+                url = "https://" + url[7:]
+            try:
+                w = int(t.get("width") or 0)
+                h = int(t.get("height") or 0)
+            except (TypeError, ValueError):
+                w, h = 0, 0
+            is_wide = 1 if (w > 0 and h > 0 and (w / h) >= 1.25) else 0
+            candidates.append((is_wide, w * h, idx, url))
+        if not candidates:
+            return None
+        candidates.sort(reverse=True)
+        return candidates[0][3]
+    return None
+
+
+_EN_BIO_STOPWORDS_RE = re.compile(
+    r"\b(the|and|with|from|known|singer|songwriter|producer|released|album|albums|band|born|american|british|canadian|australian|his|her|their|was|were|has|have|which|that|for|into|after|before|including|became|music)\b",
+    re.IGNORECASE,
+)
+_ES_BIO_STOPWORDS_RE = re.compile(
+    r"\b(el|la|los|las|del|una|uno|con|por|para|como|conocido|conocida|cantante|compositor|productor|lanzó|álbum|banda|nacido|nacida|argentino|español|canadiense|estadounidense|fue|son|está|desde|hasta|entre|también|más|sus|este|esta)\b",
+    re.IGNORECASE,
+)
+_QUOTED_TITLE_RE = re.compile(r'(["“”«»\']([^"“”«»\']{2,70})["“”«»\'])')
+
+
+def _bio_cache_path() -> Path:
+    appdata = os.environ.get("APPDATA", "").strip()
+    base = Path(appdata) / "Aether" if appdata else (Path.home() / ".aether")
+    return base / "artist-bio-es-cache.json"
+
+
+def _looks_like_english_bio(text: str) -> bool:
+    sample = str(text or "").strip()
+    if len(sample) < 40:
+        return False
+    en_hits = len(_EN_BIO_STOPWORDS_RE.findall(sample))
+    es_hits = len(_ES_BIO_STOPWORDS_RE.findall(sample))
+    return en_hits >= 4 and en_hits > (es_hits * 1.6)
+
+
+def _clean_metric_number(raw: Any, strip_words_re: re.Pattern[str]) -> str:
+    txt = str(raw or "").replace("\xa0", " ").strip()
+    if not txt:
+        return ""
+    txt = strip_words_re.sub("", txt).strip(" ·,-")
+    return " ".join(txt.split())
+
+
+_SUBS_SUFFIX_RE = re.compile(r"\b(suscriptores|subscribers?)\b", re.IGNORECASE)
+_MONTHLY_SUFFIX_RE = re.compile(
+    r"\b(usuarios?\s+mensuales?|oyentes?\s+mensuales?|monthly\s+audience|monthly\s+listeners?)\b",
+    re.IGNORECASE,
+)
 
 
 def _default_disk_cache_path() -> Path:
@@ -566,6 +660,7 @@ class RemoteTrack:
     source: str = "ytmusic"
     is_remote: bool = True
     is_explicit: bool = False
+    views: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -579,6 +674,7 @@ class RemoteTrack:
             "source": self.source,
             "isRemote": self.is_remote,
             "isExplicit": self.is_explicit,
+            "views": self.views,
         }
 
 
@@ -655,6 +751,7 @@ class HybridRemoteProvider:
     RELATED_TTL_SEC = 30 * 60
     ARTIST_TTL_SEC = 6 * 60 * 60
     PROFILE_TTL_SEC = 30 * 60
+    SONG_VIEWS_TTL_SEC = 30 * 60
     ALBUM_TTL_SEC = 30 * 60
     RECOMMENDATIONS_TTL_SEC = 6 * 60 * 60
     EXPLORE_TTL_SEC = 12 * 60 * 60
@@ -698,13 +795,21 @@ class HybridRemoteProvider:
         self._search_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._suggestions_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._lyrics_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._song_match_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
         self._duration_cache: dict[str, int] = {}
+        self._song_views_cache: dict[str, tuple[float, str]] = {}
         self._related_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._artist_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._artist_profile_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._album_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._recommendations_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._explore_cache: tuple[float, dict[str, Any]] | None = None
+        self._daily_seen_releases: dict[str, dict[str, Any]] = {}
+        self._explore_fetch_lock = threading.Lock()
+        self._spain_charts = SpainChartsProvider()
+        self._bio_cache_lock = threading.Lock()
+        self._bio_cache_path = _bio_cache_path()
+        self._bio_cache: dict[str, str] | None = None
         self._mood_playlists_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._disk_cache_path = _default_disk_cache_path()
         self._jobs_lock = threading.Lock()
@@ -745,6 +850,15 @@ class HybridRemoteProvider:
             if saved_at <= 0 or (now_wall - saved_at) > self.DISK_CACHE_TTL_SEC:
                 return
             with self._meta_cache_lock:
+                raw_daily = raw.get("dailySeen")
+                if isinstance(raw_daily, dict):
+                    cutoff = now_wall - (14 * 86400)
+                    for rkey, entry in list(raw_daily.items())[:160]:
+                        if not isinstance(rkey, str) or not isinstance(entry, dict):
+                            continue
+                        ts = float(entry.get("firstSeenTs") or 0)
+                        if ts >= cutoff:
+                            self._daily_seen_releases[rkey] = dict(entry)
                 for key, entry in (raw.get("artists") or {}).items():
                     if isinstance(key, str) and isinstance(entry, dict) and entry.get("thumbnailUrl"):
                         norm = _upgrade_thumbnail_url(entry.get("thumbnailUrl"))
@@ -829,11 +943,23 @@ class HybridRemoteProvider:
                 artists_dump = {k: v[1] for k, v in list(self._artist_cache.items())[:128]}
                 recs_dump = {k: v[1] for k, v in list(self._recommendations_cache.items())[:64]}
                 explore_dump = self._explore_cache[1] if self._explore_cache else None
+                cutoff = time.time() - (14 * 86400)
+                daily_dump = {
+                    k: v
+                    for k, v in sorted(
+                        self._daily_seen_releases.items(),
+                        key=lambda kv: float(kv[1].get("firstSeenTs") or 0),
+                        reverse=True,
+                    )
+                    if float(v.get("firstSeenTs") or 0) >= cutoff
+                }
+                daily_dump = dict(list(daily_dump.items())[:120])
             payload = {
                 "savedAt": time.time(),
                 "artists": artists_dump,
                 "recommendations": recs_dump,
                 "explore": explore_dump,
+                "dailySeen": daily_dump,
             }
             self._disk_cache_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._disk_cache_path.with_suffix(".json.tmp")
@@ -924,6 +1050,13 @@ class HybridRemoteProvider:
         for marker in cls._NOISY_TITLE_MARKERS:
             if marker not in query_lower and marker in title_l:
                 score -= 280.0
+
+        # Strongly prefer square album cover art (official ATV song) over 16:9 video frames
+        thumb_l = str(track.thumbnail_url or "").lower()
+        if "googleusercontent.com" in thumb_l or "ggpht.com" in thumb_l:
+            score += 45.0
+        elif "ytimg.com" in thumb_l:
+            score -= 60.0
 
         return score
 
@@ -1317,6 +1450,98 @@ class HybridRemoteProvider:
             self._suggestions_cache[cache_key] = (now, result)
         return result
 
+    def _resolve_official_song_match(self, title: str, artist: str) -> dict[str, Any] | None:
+        clean_title = str(title or "").strip()
+        clean_artist = str(artist or "").strip()
+        if not clean_title and not clean_artist:
+            return None
+        if not self._has_ytmusicapi or self._ytmusic_cls is None:
+            return None
+
+        norm_title = _normalize_for_match(clean_title)
+        norm_artist = _normalize_for_match(clean_artist)
+        cache_key = f"{norm_artist}::{norm_title}"
+        now = time.monotonic()
+        with self._meta_cache_lock:
+            cached = self._song_match_cache.get(cache_key)
+            if cached and (now - cached[0]) < self.ARTIST_TTL_SEC:
+                return cached[1]
+
+        best_match: dict[str, Any] | None = None
+        best_score = -1
+        query = f"{clean_artist} {clean_title}".strip()
+        try:
+            ytm = self._ytmusic_cls()
+            raw = ytm.search(query, filter="songs", limit=5) or []
+            for idx, item in enumerate(raw):
+                if not isinstance(item, dict):
+                    continue
+                vid = str(item.get("videoId") or "").strip()
+                if not vid or not _VIDEO_ID_RE.fullmatch(vid):
+                    continue
+                cand_title = str(item.get("title") or "").strip()
+                cand_artists = item.get("artists") or []
+                cand_artist_names = [
+                    str(a.get("name") or "").strip()
+                    for a in cand_artists
+                    if isinstance(a, dict) and a.get("name")
+                ]
+                cand_artist = ", ".join(cand_artist_names)
+                cand_title_n = _normalize_for_match(cand_title)
+                cand_artist_n = _normalize_for_match(cand_artist)
+
+                score = max(0, 15 - idx * 3)
+                if str(item.get("videoType") or "") == "MUSIC_VIDEO_TYPE_ATV":
+                    score += 80
+                if str(item.get("resultType") or "").lower() == "song":
+                    score += 40
+
+                thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"), prefer_square=True) or ""
+                if "googleusercontent.com" in thumb_url.lower() or "ggpht.com" in thumb_url.lower():
+                    score += 50
+                elif "ytimg.com" in thumb_url.lower():
+                    score -= 40
+
+                if norm_title:
+                    if cand_title_n == norm_title:
+                        score += 100
+                    elif norm_title in cand_title_n or cand_title_n in norm_title:
+                        score += 55
+                    else:
+                        score -= 70
+
+                if norm_artist:
+                    if norm_artist in cand_artist_n or cand_artist_n in norm_artist:
+                        score += 65
+                    else:
+                        score -= 45
+
+                if score > best_score and score >= 80:
+                    alb_info = item.get("album")
+                    alb_name = str(alb_info.get("name") or "").strip() if isinstance(alb_info, dict) else str(alb_info or "").strip()
+                    alb_bid = str(alb_info.get("id") or "").strip() if isinstance(alb_info, dict) else ""
+                    dur_sec = item.get("duration_seconds")
+                    if not isinstance(dur_sec, int) or dur_sec <= 0:
+                        dur_sec = _parse_duration_seconds(item.get("duration"))
+                    best_score = score
+                    best_match = {
+                        "videoId": vid,
+                        "title": cand_title or clean_title,
+                        "artist": cand_artist or clean_artist,
+                        "albumName": alb_name,
+                        "albumBrowseId": alb_bid,
+                        "thumbnailUrl": thumb_url,
+                        "durationSec": int(dur_sec or 0),
+                    }
+        except Exception:
+            best_match = None
+
+        with self._meta_cache_lock:
+            if len(self._song_match_cache) > 256:
+                self._song_match_cache.clear()
+            self._song_match_cache[cache_key] = (now, best_match)
+        return best_match
+
     def _resolve_seed_video_id(self, video_id: str | None, title: str, artist: str) -> str | None:
         if video_id and _VIDEO_ID_RE.fullmatch(video_id.strip()):
             return video_id.strip()
@@ -1366,59 +1591,97 @@ class HybridRemoteProvider:
             "message": "Esta pista no tiene letra disponible en YouTube Music.",
         }
 
-        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+        def _fetch_lyrics_for_vid(target_vid: str, ytm_client: Any) -> tuple[bool, dict[str, Any] | None]:
             try:
-                ytm = self._ytmusic_cls()
-                watch = ytm.get_watch_playlist(videoId=vid, limit=5) or {}
+                watch = ytm_client.get_watch_playlist(videoId=target_vid, limit=5) or {}
                 lyrics_id = watch.get("lyrics")
-                if lyrics_id:
-                    timed_res: Any = None
-                    try:
-                        timed_res = ytm.get_lyrics(lyrics_id, timestamps=True)
-                    except Exception:
-                        timed_res = None
+                if not lyrics_id:
+                    return False, None
+                timed_res: Any = None
+                try:
+                    timed_res = ytm_client.get_lyrics(lyrics_id, timestamps=True)
+                except Exception:
+                    timed_res = None
 
-                    if isinstance(timed_res, dict) and timed_res.get("hasTimestamps") and timed_res.get("lyrics"):
-                        lines: list[dict[str, Any]] = []
-                        for entry in timed_res["lyrics"]:
-                            text_line = str(getattr(entry, "text", None) or (entry.get("text") if isinstance(entry, dict) else "") or "")
-                            start_ms = int(getattr(entry, "start_time", None) or (entry.get("start_time") if isinstance(entry, dict) else 0) or 0)
-                            end_ms = int(getattr(entry, "end_time", None) or (entry.get("end_time") if isinstance(entry, dict) else 0) or 0)
-                            lines.append({
-                                "text": text_line,
-                                "startMs": start_ms,
-                                "endMs": end_ms,
-                            })
-                        lyrics_text = "\n".join(item["text"] for item in lines).strip()
-                        if lines:
-                            payload = {
-                                "available": True,
-                                "videoId": vid,
-                                "hasTimestamps": True,
-                                "lines": lines,
-                                "lyrics": lyrics_text,
-                                "source": str(timed_res.get("source") or "YouTube Music"),
-                                "message": "",
-                            }
-                    else:
-                        lyr = ytm.get_lyrics(lyrics_id, timestamps=False) or {}
-                        raw_lyrics = lyr.get("lyrics")
-                        if isinstance(raw_lyrics, list):
-                            text = "\n".join(str(getattr(x, "text", x)) for x in raw_lyrics).strip()
-                        else:
-                            text = str(raw_lyrics or "").strip()
-                        if text:
-                            payload = {
-                                "available": True,
-                                "videoId": vid,
-                                "hasTimestamps": False,
-                                "lines": [],
-                                "lyrics": text,
-                                "source": str(lyr.get("source") or "YouTube Music"),
-                                "message": "",
-                            }
+                if isinstance(timed_res, dict) and timed_res.get("hasTimestamps") and timed_res.get("lyrics"):
+                    lines: list[dict[str, Any]] = []
+                    for entry in timed_res["lyrics"]:
+                        text_line = str(getattr(entry, "text", None) or (entry.get("text") if isinstance(entry, dict) else "") or "")
+                        raw_start = getattr(entry, "start_time", None)
+                        if raw_start is None and isinstance(entry, dict):
+                            raw_start = entry.get("start_time")
+                        raw_end = getattr(entry, "end_time", None)
+                        if raw_end is None and isinstance(entry, dict):
+                            raw_end = entry.get("end_time")
+                        start_ms = max(0, int(raw_start or 0))
+                        end_ms = max(start_ms, int(raw_end or start_ms))
+                        lines.append({
+                            "text": text_line,
+                            "startMs": start_ms,
+                            "endMs": end_ms,
+                        })
+                    lines.sort(key=lambda it: it["startMs"])
+                    lyrics_text = "\n".join(item["text"] for item in lines).strip()
+                    if lines:
+                        return True, {
+                            "available": True,
+                            "videoId": target_vid,
+                            "hasTimestamps": True,
+                            "lines": lines,
+                            "lyrics": lyrics_text,
+                            "source": str(timed_res.get("source") or "YouTube Music"),
+                            "message": "",
+                        }
+
+                lyr = ytm_client.get_lyrics(lyrics_id, timestamps=False) or {}
+                raw_lyrics = lyr.get("lyrics")
+                if isinstance(raw_lyrics, list):
+                    text = "\n".join(str(getattr(x, "text", x)) for x in raw_lyrics).strip()
+                else:
+                    text = str(raw_lyrics or "").strip()
+                if text:
+                    return False, {
+                        "available": True,
+                        "videoId": target_vid,
+                        "hasTimestamps": False,
+                        "lines": [],
+                        "lyrics": text,
+                        "source": str(lyr.get("source") or "YouTube Music"),
+                        "message": "",
+                    }
             except Exception as exc:
-                payload["message"] = f"No se pudo cargar la letra ({exc})."
+                return False, {
+                    "available": False,
+                    "videoId": target_vid,
+                    "hasTimestamps": False,
+                    "lines": [],
+                    "lyrics": "",
+                    "source": "",
+                    "message": f"No se pudo cargar la letra ({exc}).",
+                }
+            return False, None
+
+        if self._has_ytmusicapi and self._ytmusic_cls is not None:
+            ytm = self._ytmusic_cls()
+            has_timed, first_res = _fetch_lyrics_for_vid(vid, ytm)
+            if has_timed and first_res:
+                payload = first_res
+            else:
+                if first_res and first_res.get("available"):
+                    payload = first_res
+                elif first_res and first_res.get("message"):
+                    payload["message"] = first_res["message"]
+                # Temporarily disabled during playback to isolate freeze/latency
+                if False and (title or artist):
+                    official = self._resolve_official_song_match(title, artist)
+                    off_vid = str((official or {}).get("videoId") or "").strip()
+                    if off_vid and off_vid != vid:
+                        off_timed, off_res = _fetch_lyrics_for_vid(off_vid, ytm)
+                        if off_timed and off_res:
+                            off_res["syncDurationSec"] = int((official or {}).get("durationSec") or 0)
+                            payload = off_res
+                        elif not payload.get("available") and off_res and off_res.get("available"):
+                            payload = off_res
 
         with self._meta_cache_lock:
             if len(self._lyrics_cache) > 128:
@@ -1748,6 +2011,197 @@ class HybridRemoteProvider:
 
         return updated
 
+    def _fill_missing_song_metadata(
+        self,
+        tracks: list[RemoteTrack],
+        extra_dur_map: dict[str, int] | None = None,
+    ) -> list[RemoteTrack]:
+        if not tracks:
+            return []
+        now = time.monotonic()
+        updated: list[RemoteTrack] = []
+        missing_indices: list[int] = []
+
+        for idx, tr in enumerate(tracks):
+            dur = int(tr.duration_sec or 0)
+            views_str = str(tr.views or "").replace("\xa0", " ").strip()
+            if dur <= 0 and extra_dur_map:
+                dur = int(extra_dur_map.get(tr.video_id) or 0)
+            if dur <= 0 or not views_str:
+                with self._meta_cache_lock:
+                    if dur <= 0:
+                        dur = int(self._duration_cache.get(tr.video_id) or 0)
+                    if not views_str:
+                        cached_views = self._song_views_cache.get(tr.video_id)
+                        if cached_views and (now - cached_views[0]) < self.SONG_VIEWS_TTL_SEC:
+                            views_str = cached_views[1]
+            if dur > 0 and dur != tr.duration_sec:
+                tr = replace(tr, duration_sec=dur)
+                with self._meta_cache_lock:
+                    if len(self._duration_cache) > 1024:
+                        self._duration_cache.clear()
+                    self._duration_cache[tr.video_id] = dur
+            if views_str and views_str != tr.views:
+                tr = replace(tr, views=views_str)
+            if (dur <= 0 or not views_str) and tr.video_id and len(missing_indices) < 18:
+                missing_indices.append(idx)
+            updated.append(tr)
+
+        if missing_indices and self._has_ytmusicapi:
+            def _fetch_song_meta(vid: str) -> tuple[int, str]:
+                try:
+                    ytm = self._get_ytmusic()
+                    if ytm is None:
+                        return 0, ""
+                    info = ytm.get_song(vid) or {}
+                    details = info.get("videoDetails") if isinstance(info, dict) else None
+                    if not isinstance(details, dict):
+                        return 0, ""
+                    resolved_dur = _parse_duration_seconds(details.get("lengthSeconds"))
+                    raw_vc = details.get("viewCount")
+                    resolved_views = ""
+                    if raw_vc is not None and str(raw_vc).strip() != "":
+                        try:
+                            vc_int = int(str(raw_vc).replace(",", "").strip())
+                            if vc_int > 0:
+                                resolved_views = str(vc_int)
+                        except (TypeError, ValueError):
+                            resolved_views = ""
+                    return resolved_dur, resolved_views
+                except Exception:
+                    return 0, ""
+
+            pool = ThreadPoolExecutor(max_workers=min(6, len(missing_indices)))
+            try:
+                fut_map = {
+                    pool.submit(_fetch_song_meta, updated[idx].video_id): idx
+                    for idx in missing_indices
+                }
+                done, _ = wait(fut_map.keys(), timeout=4.5)
+                fetched_now = time.monotonic()
+                for fut in done:
+                    idx = fut_map[fut]
+                    try:
+                        resolved_dur, resolved_views = fut.result()
+                        tr = updated[idx]
+                        new_dur = resolved_dur if resolved_dur > 0 else tr.duration_sec
+                        new_views = resolved_views if resolved_views else tr.views
+                        if new_dur != tr.duration_sec or new_views != tr.views:
+                            updated[idx] = replace(tr, duration_sec=new_dur, views=new_views)
+                        with self._meta_cache_lock:
+                            if resolved_dur > 0:
+                                if len(self._duration_cache) > 2048:
+                                    self._duration_cache.clear()
+                                self._duration_cache[tr.video_id] = resolved_dur
+                            if resolved_views:
+                                if len(self._song_views_cache) > 2048:
+                                    self._song_views_cache.clear()
+                                self._song_views_cache[tr.video_id] = (fetched_now, resolved_views)
+                    except Exception:
+                        pass
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        return updated
+
+    def _translate_bio_en_to_es(
+        self,
+        browse_id: str,
+        artist_name: str,
+        text: str,
+        protected_titles: list[str] | None = None,
+    ) -> str:
+        raw = str(text or "").strip()
+        if not raw or not _looks_like_english_bio(raw):
+            return raw
+
+        digest = hashlib.sha1(raw.encode("utf-8", errors="ignore")).hexdigest()[:12]
+        cache_key = f"{browse_id or _normalize_for_match(artist_name)}:{digest}"
+        with self._bio_cache_lock:
+            if self._bio_cache is None:
+                try:
+                    if self._bio_cache_path.is_file():
+                        loaded = json.loads(self._bio_cache_path.read_text(encoding="utf-8"))
+                        self._bio_cache = loaded if isinstance(loaded, dict) else {}
+                    else:
+                        self._bio_cache = {}
+                except Exception:
+                    self._bio_cache = {}
+            cached = self._bio_cache.get(cache_key)
+            if cached:
+                return str(cached)
+
+        if requests is None:
+            return raw
+
+        # Protect artist name, quoted titles, and known album/song names from translation.
+        tokens: list[tuple[str, str]] = []
+        working = raw
+
+        def _protect_term(term: str) -> None:
+            nonlocal working
+            clean = str(term or "").strip()
+            if len(clean) < 2 or len(tokens) >= 24:
+                return
+            if any(clean.lower() == orig.lower() for _, orig in tokens):
+                return
+            pattern = re.compile(re.escape(clean))
+            if not pattern.search(working):
+                return
+            marker = f"[[K{len(tokens)}]]"
+            working = pattern.sub(lambda _m, mk=marker: mk, working)
+            tokens.append((marker, clean))
+
+        _protect_term(artist_name)
+        for m in _QUOTED_TITLE_RE.finditer(raw):
+            _protect_term(m.group(2))
+        for title in protected_titles or []:
+            if len(str(title or "").strip()) >= 3:
+                _protect_term(title)
+
+        try:
+            resp = requests.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={"client": "gtx", "sl": "en", "tl": "es", "dt": "t", "q": working},
+                timeout=3.5,
+            )
+            if resp.status_code != 200:
+                return raw
+            data = resp.json()
+            if not isinstance(data, list) or not data or not isinstance(data[0], list):
+                return raw
+            translated = "".join(
+                str(chunk[0]) for chunk in data[0] if isinstance(chunk, list) and chunk and chunk[0]
+            ).strip()
+            if not translated:
+                return raw
+            for marker, orig in tokens:
+                # Allow minor whitespace injected around placeholders by translation engine.
+                idx_num = marker[3:-2]
+                translated = re.sub(
+                    rf"\[\[\s*K\s*{re.escape(idx_num)}\s*\]\]",
+                    lambda _m, o=orig: o,
+                    translated,
+                    flags=re.IGNORECASE,
+                )
+        except Exception:
+            return raw
+
+        with self._bio_cache_lock:
+            if self._bio_cache is None:
+                self._bio_cache = {}
+            if len(self._bio_cache) > 256:
+                self._bio_cache.clear()
+            self._bio_cache[cache_key] = translated
+            try:
+                self._bio_cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._bio_cache_path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(self._bio_cache, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(self._bio_cache_path)
+            except Exception:
+                pass
+        return translated
+
     def get_artist_profile(self, browse_id: str = "", name: str = "") -> dict[str, Any]:
         bid = str(browse_id or "").strip()
         artist_name = " ".join(str(name or "").split()).strip()
@@ -1764,7 +2218,12 @@ class HybridRemoteProvider:
         if not self._has_ytmusicapi or self._ytmusic_cls is None:
             raise RuntimeError("ytmusicapi no está disponible en el entorno.")
 
-        ytm = self._ytmusic_cls()
+        ytm_en = self._ytmusic_cls()
+        try:
+            ytm_es = self._ytmusic_cls(language="es")
+        except Exception:
+            ytm_es = ytm_en
+
         square_thumb: str | None = None
         if artist_name:
             spot = self._resolve_single_artist(artist_name)
@@ -1773,26 +2232,104 @@ class HybridRemoteProvider:
                 bid = str(spot["browseId"])
 
         if not bid:
-            hits = ytm.search(artist_name, filter="artists", limit=1) or []
+            hits = ytm_es.search(artist_name, filter="artists", limit=1) or []
             if not hits or not hits[0].get("browseId"):
                 raise RuntimeError(f"No se encontró perfil para '{artist_name}'.")
             bid = str(hits[0]["browseId"])
             if not square_thumb:
                 square_thumb = _best_thumbnail_url(hits[0].get("thumbnails"))
 
-        art = ytm.get_artist(bid) or {}
+        try:
+            art = ytm_es.get_artist(bid) or {}
+        except Exception:
+            art = ytm_en.get_artist(bid) or {}
         canonical_name = str(art.get("name") or artist_name or "Artista").strip()
         if not square_thumb:
             spot = self._resolve_single_artist(canonical_name)
             square_thumb = spot.get("thumbnailUrl")
 
-        banner_thumb = _best_thumbnail_url(art.get("thumbnails"))
+        banner_thumb = _best_panoramic_thumbnail_url(art.get("thumbnails")) or _best_thumbnail_url(art.get("thumbnails"))
+
+        def _track_belongs_to_artist(raw_item: dict[str, Any], allow_missing: bool = False) -> bool:
+            target_norm = _normalize_for_match(canonical_name)
+            artists_list = raw_item.get("artists")
+            if isinstance(artists_list, list) and artists_list:
+                ids: list[str] = []
+                names: list[str] = []
+                non_empty_count = 0
+                for a_entry in artists_list:
+                    if isinstance(a_entry, dict):
+                        aid = str(a_entry.get("id") or "").strip()
+                        aname = _normalize_for_match(str(a_entry.get("name") or ""))
+                        if aid or aname:
+                            non_empty_count += 1
+                        if aid:
+                            ids.append(aid)
+                        if aname:
+                            names.append(aname)
+                    elif isinstance(a_entry, str):
+                        aname = _normalize_for_match(a_entry)
+                        if aname:
+                            non_empty_count += 1
+                            names.append(aname)
+                if bid and ids:
+                    if bid in ids:
+                        return True
+                    if len(ids) == non_empty_count:
+                        return False
+                if target_norm and names:
+                    return any(n == target_norm for n in names)
+                return allow_missing
+
+            raw_artist_str = str(raw_item.get("artist") or "").strip()
+            if raw_artist_str:
+                if not target_norm:
+                    return False
+                parts = re.split(r"\s*(?:,|&|;|\bfeat\.?|\bft\.?|\bfeaturing\b|\s+[x×]\s+)\s*", raw_artist_str, flags=re.IGNORECASE)
+                return any(_normalize_for_match(p) == target_norm for p in parts if p.strip())
+            return allow_missing
+
+        albums: list[dict[str, Any]] = []
+        seen_albums: set[str] = set()
+        for sec_key, sec_label in (("albums", "Album"), ("singles", "Single")):
+            sec_results = (art.get(sec_key) or {}).get("results") or []
+            for alb in sec_results:
+                alb_bid = str(alb.get("browseId") or "").strip()
+                if not alb_bid or alb_bid in seen_albums:
+                    continue
+                seen_albums.add(alb_bid)
+                raw_type = str(alb.get("type") or "").strip().lower()
+                if "ep" in raw_type:
+                    norm_type = "EP"
+                elif "single" in raw_type or "sencillo" in raw_type:
+                    norm_type = "Single"
+                elif "album" in raw_type or "álbum" in raw_type:
+                    norm_type = "Album"
+                else:
+                    norm_type = sec_label
+                alb_thumb = _best_thumbnail_url(alb.get("thumbnails"))
+                albums.append(
+                    {
+                        "title": str(alb.get("title") or "Álbum").strip(),
+                        "browseId": alb_bid,
+                        "year": str(alb.get("year") or "").strip(),
+                        "type": norm_type,
+                        "artist": canonical_name,
+                        "thumbnailUrl": alb_thumb or square_thumb or banner_thumb,
+                    }
+                )
+                if len(albums) >= 12:
+                    break
+            if len(albums) >= 12:
+                break
 
         songs: list[RemoteTrack] = []
         seen_vids: set[str] = set()
         extra_dur_map: dict[str, int] = {}
         raw_songs = (art.get("songs") or {}).get("results") or []
         for item in raw_songs:
+            if not isinstance(item, dict) or not _track_belongs_to_artist(item, allow_missing=True):
+                continue
             mapped = self._map_ytmusic_song_item(item)
             if mapped is None:
                 continue
@@ -1808,7 +2345,7 @@ class HybridRemoteProvider:
             songs_bid = songs_bid[2:]
         if songs_bid and len(songs) < 30:
             try:
-                pl = ytm.get_playlist(songs_bid, limit=30) or {}
+                pl = ytm_es.get_playlist(songs_bid, limit=30) or {}
                 for p_item in pl.get("tracks") or []:
                     if not isinstance(p_item, dict):
                         continue
@@ -1820,14 +2357,14 @@ class HybridRemoteProvider:
                         p_dur = _parse_duration_seconds(p_dur if p_dur is not None else p_item.get("duration"))
                     if p_dur > 0:
                         extra_dur_map[p_vid] = p_dur
-                    if p_vid in seen_vids:
+                    if p_vid in seen_vids or not _track_belongs_to_artist(p_item, allow_missing=False):
                         continue
                     mapped = self._map_ytmusic_song_item(p_item)
                     if mapped is None:
                         continue
                     tr = mapped[0]
                     if not tr.duration_sec and p_dur > 0:
-                        tr.duration_sec = p_dur
+                        tr = replace(tr, duration_sec=p_dur)
                     seen_vids.add(tr.video_id)
                     songs.append(tr)
                     if len(songs) >= 30:
@@ -1835,57 +2372,99 @@ class HybridRemoteProvider:
             except Exception:
                 pass
 
-        if len(songs) < 25:
-            try:
-                extra_songs, _ = self._search_ytmusic_ranked(canonical_name, 30)
-                for tr in extra_songs:
-                    if tr.video_id in seen_vids:
-                        continue
-                    seen_vids.add(tr.video_id)
-                    songs.append(tr)
-                    if len(songs) >= 30:
-                        break
-            except Exception:
-                pass
-
-        albums: list[dict[str, Any]] = []
-        seen_albums: set[str] = set()
-        for sec_key, sec_label in (("albums", "Álbum"), ("singles", "Sencillo / EP")):
-            sec_results = (art.get(sec_key) or {}).get("results") or []
-            for alb in sec_results:
-                alb_bid = str(alb.get("browseId") or "").strip()
-                if not alb_bid or alb_bid in seen_albums:
-                    continue
-                seen_albums.add(alb_bid)
-                alb_thumb = _best_thumbnail_url(alb.get("thumbnails"))
-                albums.append(
-                    {
-                        "title": str(alb.get("title") or "Álbum").strip(),
-                        "browseId": alb_bid,
-                        "year": str(alb.get("year") or "").strip(),
-                        "type": sec_label,
-                        "artist": canonical_name,
-                        "thumbnailUrl": alb_thumb or square_thumb or banner_thumb,
-                    }
-                )
-                if len(albums) >= 12:
+        # Complete sparse artist profiles strictly from their own official discography (browseId releases)
+        if len(songs) < 15 and albums:
+            for alb_meta in albums[:6]:
+                if len(songs) >= 30:
                     break
-            if len(albums) >= 12:
-                break
+                alb_bid = str(alb_meta.get("browseId") or "").strip()
+                if not alb_bid:
+                    continue
+                try:
+                    alb_data = ytm_es.get_album(alb_bid) or {}
+                    alb_title = str(alb_data.get("title") or alb_meta.get("title") or "").strip()
+                    alb_thumb = _best_thumbnail_url(alb_data.get("thumbnails")) or alb_meta.get("thumbnailUrl")
+                    for t_item in alb_data.get("tracks") or []:
+                        if not isinstance(t_item, dict):
+                            continue
+                        t_vid = str(t_item.get("videoId") or "").strip()
+                        if not t_vid or t_vid in seen_vids:
+                            continue
+                        if not _track_belongs_to_artist(t_item, allow_missing=True):
+                            continue
+                        mapped = self._map_ytmusic_song_item(t_item)
+                        if mapped is None:
+                            continue
+                        tr = mapped[0]
+                        if tr.artist == "Artista desconocido":
+                            tr = replace(tr, artist=canonical_name)
+                        if not tr.album and alb_title:
+                            tr = replace(tr, album=alb_title)
+                        if not tr.thumbnail_url and alb_thumb:
+                            tr = replace(tr, thumbnail_url=alb_thumb)
+                        seen_vids.add(t_vid)
+                        songs.append(tr)
+                        if len(songs) >= 30:
+                            break
+                except Exception:
+                    continue
 
-        desc = str(art.get("description") or "").strip()
+        # Single English song search enriches per-track `views` ONLY for verified tracks (never injects unrelated songs)
+        views_by_vid: dict[str, str] = {}
+        views_by_title: dict[str, str] = {}
+        try:
+            en_hits = ytm_en.search(canonical_name, filter="songs", limit=30) or []
+            for h in en_hits:
+                if not isinstance(h, dict) or not _track_belongs_to_artist(h, allow_missing=False):
+                    continue
+                v_str = str(h.get("views") or "").replace("\xa0", " ").strip()
+                if not v_str:
+                    continue
+                h_vid = str(h.get("videoId") or "").strip()
+                if h_vid and h_vid not in views_by_vid:
+                    views_by_vid[h_vid] = v_str
+                    with self._meta_cache_lock:
+                        if len(self._song_views_cache) > 2048:
+                            self._song_views_cache.clear()
+                        self._song_views_cache[h_vid] = (now, v_str)
+                h_title = _normalize_for_match(str(h.get("title") or ""))
+                if h_title and h_title not in views_by_title:
+                    views_by_title[h_title] = v_str
+        except Exception:
+            pass
 
         songs = _dedupe_tracks_prefer_explicit(songs)[:30]
+        if views_by_vid or views_by_title:
+            enriched_songs: list[RemoteTrack] = []
+            for tr in songs:
+                if tr.views:
+                    enriched_songs.append(tr)
+                    continue
+                matched_views = views_by_vid.get(tr.video_id) or views_by_title.get(_normalize_for_match(tr.title)) or ""
+                enriched_songs.append(replace(tr, views=matched_views) if matched_views else tr)
+            songs = enriched_songs
 
-        if any((s.duration_sec or 0) <= 0 for s in songs):
-            songs = self._fill_missing_durations(songs, ytm, extra_dur_map)
+        if any((s.duration_sec or 0) <= 0 or not str(s.views or "").strip() for s in songs):
+            songs = self._fill_missing_song_metadata(songs, extra_dur_map)
+
+        raw_desc = str(art.get("description") or "").strip()
+        protected_titles = [a["title"] for a in albums[:12] if a.get("title")] + [
+            s.title for s in songs[:12] if s.title
+        ]
+        desc = self._translate_bio_en_to_es(bid, canonical_name, raw_desc, protected_titles)
+
+        subs_clean = _clean_metric_number(art.get("subscribers"), _SUBS_SUFFIX_RE)
+        raw_monthly = art.get("monthlyListeners") or art.get("monthlyAudience") or ""
+        monthly_clean = _clean_metric_number(raw_monthly, _MONTHLY_SUFFIX_RE)
+        total_views_clean = str(art.get("views") or "").replace("\xa0", " ").strip()
 
         payload = {
             "artist": {
                 "name": canonical_name,
                 "browseId": bid,
-                "subscribers": str(art.get("subscribers") or "").strip(),
-                "monthlyListeners": str(art.get("monthlyListeners") or "").strip(),
+                "subscribers": subs_clean,
+                "monthlyListeners": monthly_clean,
+                "totalViews": total_views_clean,
                 "description": desc,
                 "thumbnailUrl": square_thumb or banner_thumb,
                 "bannerUrl": banner_thumb or square_thumb,
@@ -2218,98 +2797,596 @@ class HybridRemoteProvider:
             "thumbnailUrls": cover_pool,
         }
 
-    def get_explore_discovery(self) -> dict[str, Any]:
+    @staticmethod
+    def _clean_trending_title(raw_title: str, artist_name: str = "") -> str:
+        title = str(raw_title or "").strip()
+        if not title:
+            return ""
+        # Strip trailing official video/audio tags
+        title = re.sub(
+            r"\s*[\(\[]\s*(?:official(?:\s+(?:music\s+)?video|\s+audio|\s+visualizer|\s+lyric\s+video)?|video\s+oficial|audio\s+oficial|lyric\s+video|music\s+video|visualizer)\s*[\)\]]\s*$",
+            "",
+            title,
+            flags=re.IGNORECASE,
+        ).strip()
+        if artist_name:
+            prefix_re = re.compile(rf"^\s*{re.escape(artist_name)}\s*[-–—:]\s*", re.IGNORECASE)
+            title = prefix_re.sub("", title).strip()
+        return title
+
+    def get_explore_discovery(self, force: bool = False) -> dict[str, Any]:
         now = time.monotonic()
-        with self._meta_cache_lock:
-            if (
-                self._explore_cache
-                and (now - self._explore_cache[0]) < self.EXPLORE_TTL_SEC
-                and self._explore_cache[1].get("version") == 3
-            ):
-                return self._explore_cache[1]
+        now_dt = datetime.now()
+        today_str = now_dt.strftime("%Y-%m-%d")
+        now_wall = time.time()
+        current_year = now_dt.year
+        if not force:
+            with self._meta_cache_lock:
+                if (
+                    self._explore_cache
+                    and (now - self._explore_cache[0]) < self.EXPLORE_TTL_SEC
+                    and self._explore_cache[1].get("version") == 12
+                    and self._explore_cache[1].get("cacheDate") == today_str
+                ):
+                    return self._explore_cache[1]
 
-        moods_pool: list[tuple[int, dict[str, Any]]] = []
-        genres_pool: list[tuple[int, dict[str, Any]]] = []
-        seen_titles: set[str] = set()
+        # Single-flight lock so concurrent /remote/explore requests coalesce into one fetch
+        with self._explore_fetch_lock:
+            now = time.monotonic()
+            now_dt = datetime.now()
+            today_str = now_dt.strftime("%Y-%m-%d")
+            now_wall = time.time()
+            current_year = now_dt.year
+            if not force:
+                with self._meta_cache_lock:
+                    if (
+                        self._explore_cache
+                        and (now - self._explore_cache[0]) < self.EXPLORE_TTL_SEC
+                        and self._explore_cache[1].get("version") == 12
+                        and self._explore_cache[1].get("cacheDate") == today_str
+                    ):
+                        return self._explore_cache[1]
 
-        if self._has_ytmusicapi and self._ytmusic_cls is not None:
-            try:
-                ytm = self._get_ytmusic()
-                cats = ytm.get_mood_categories() or {}
-                for section_key, items in cats.items():
-                    if not isinstance(items, list):
-                        continue
-                    is_mood = "mood" in str(section_key).lower()
-                    priority_map = _EXPLORE_MOOD_PRIORITY if is_mood else _EXPLORE_GENRE_PRIORITY
-                    target_pool = moods_pool if is_mood else genres_pool
-                    for item in items:
+            moods_pool: list[tuple[int, dict[str, Any]]] = []
+            genres_pool: list[tuple[int, dict[str, Any]]] = []
+            new_releases: list[dict[str, Any]] = []
+            trending_releases: list[dict[str, Any]] = []
+            global_top_artists: list[dict[str, Any]] = []
+            local_charts_es: dict[str, Any] = {
+                "market": "ES",
+                "updatedAt": today_str,
+                "artists": [],
+                "trendingTracks": [],
+            }
+            loaded_markets: list[str] = []
+            seen_titles: set[str] = set()
+            chart_markets: tuple[str, ...] = ("US", "ES", "KR", "GB")
+
+            if self._has_ytmusicapi and self._ytmusic_cls is not None:
+                ytm_cls = self._ytmusic_cls
+
+                def _fetch_moods() -> dict[str, Any]:
+                    try:
+                        return ytm_cls().get_mood_categories() or {}
+                    except Exception:
+                        return {}
+
+                def _fetch_explore() -> dict[str, Any]:
+                    try:
+                        return ytm_cls().get_explore() or {}
+                    except Exception:
+                        return {}
+
+                def _fetch_market_chart(market_code: str) -> tuple[str, list[dict[str, Any]], str, list[dict[str, Any]]]:
+                    try:
+                        ch = ytm_cls().get_charts(country=market_code) or {}
+                        raw_artists = ch.get("artists")
+                        if isinstance(raw_artists, dict):
+                            raw_artists = raw_artists.get("items") or []
+                        out: list[dict[str, Any]] = []
+                        if isinstance(raw_artists, list):
+                            artist_limit = 30 if market_code == "ES" else 10
+                            for rank_idx, art in enumerate(raw_artists[:artist_limit]):
+                                if not isinstance(art, dict):
+                                    continue
+                                a_name = str(art.get("title") or art.get("name") or "").strip()
+                                a_bid = str(art.get("browseId") or "").strip()
+                                if not a_name:
+                                    continue
+                                subs_str = str(art.get("subscribers") or "").strip()
+                                out.append(
+                                    {
+                                        "name": a_name,
+                                        "browseId": a_bid,
+                                        "thumbnailUrl": _best_thumbnail_url(art.get("thumbnails")),
+                                        "subscribers": subs_str,
+                                        "subscribersCount": self._parse_play_count(subs_str),
+                                        "trend": str(art.get("trend") or "neutral").strip().lower(),
+                                        "rank": rank_idx + 1,
+                                        "market": market_code,
+                                    }
+                                )
+                        es_songs: list[dict[str, Any]] = []
+                        if market_code == "ES":
+                            raw_songs = ch.get("songs")
+                            if isinstance(raw_songs, dict):
+                                raw_songs = raw_songs.get("items") or []
+                            if isinstance(raw_songs, list):
+                                for sitem in raw_songs[:30]:
+                                    if not isinstance(sitem, dict):
+                                        continue
+                                    s_title = str(sitem.get("title") or "").strip()
+                                    if not s_title:
+                                        continue
+                                    s_artists = sitem.get("artists") or []
+                                    s_art_name = ""
+                                    s_art_bid = ""
+                                    if isinstance(s_artists, list) and s_artists:
+                                        first = s_artists[0]
+                                        if isinstance(first, dict):
+                                            s_art_name = str(first.get("name") or "").strip()
+                                            s_art_bid = str(first.get("id") or "").strip()
+                                        elif isinstance(first, str):
+                                            s_art_name = first.strip()
+                                    if not s_art_name:
+                                        continue
+                                    es_songs.append(
+                                        {
+                                            "videoId": str(sitem.get("videoId") or "").strip(),
+                                            "title": self._clean_trending_title(s_title, s_art_name) or s_title,
+                                            "artistName": s_art_name,
+                                            "artistBrowseId": s_art_bid,
+                                            "thumbnailUrl": _best_thumbnail_url(sitem.get("thumbnails")),
+                                            "views": sitem.get("views"),
+                                        }
+                                    )
+                        trending_pid = ""
+                        raw_videos = ch.get("videos")
+                        if isinstance(raw_videos, dict):
+                            raw_videos = raw_videos.get("items") or []
+                        if isinstance(raw_videos, list):
+                            for vitem in raw_videos:
+                                if not isinstance(vitem, dict):
+                                    continue
+                                vtitle = str(vitem.get("title") or "").lower()
+                                pid = str(vitem.get("playlistId") or "").strip()
+                                if pid and "trending" in vtitle:
+                                    trending_pid = pid
+                                    break
+                        return market_code, out, trending_pid, es_songs
+                    except Exception:
+                        return market_code, [], "", []
+
+                def _fetch_trending_playlist(market_code: str, playlist_id: str) -> tuple[str, list[dict[str, Any]]]:
+                    if not playlist_id:
+                        return market_code, []
+                    try:
+                        pl = ytm_cls().get_playlist(playlist_id, limit=15) or {}
+                        tracks = pl.get("tracks") or []
+                        return market_code, tracks if isinstance(tracks, list) else []
+                    except Exception:
+                        return market_code, []
+
+                cats: dict[str, Any] = {}
+                ex: dict[str, Any] = {}
+                market_results: dict[str, list[dict[str, Any]]] = {}
+                market_trending_pids: dict[str, str] = {}
+                es_top_songs: list[dict[str, Any]] = []
+
+                top_pool = ThreadPoolExecutor(max_workers=6)
+                try:
+                    fut_cats = top_pool.submit(_fetch_moods)
+                    fut_ex = top_pool.submit(_fetch_explore)
+                    market_futs = {
+                        top_pool.submit(_fetch_market_chart, m): m for m in chart_markets
+                    }
+                    all_futs = [fut_cats, fut_ex, *market_futs.keys()]
+                    done_top, _ = wait(all_futs, timeout=6.0)
+                    if fut_cats in done_top:
+                        try:
+                            cats = fut_cats.result() or {}
+                        except Exception:
+                            cats = {}
+                    if fut_ex in done_top:
+                        try:
+                            ex = fut_ex.result() or {}
+                        except Exception:
+                            ex = {}
+                    for mf, mcode in market_futs.items():
+                        if mf in done_top:
+                            try:
+                                code, items, t_pid, songs_list = mf.result()
+                                if items:
+                                    market_results[code] = items
+                                if t_pid:
+                                    market_trending_pids[code] = t_pid
+                                if code == "ES" and songs_list:
+                                    es_top_songs = songs_list
+                            except Exception:
+                                pass
+                finally:
+                    top_pool.shutdown(wait=False, cancel_futures=True)
+
+                # Fetch per-market Trending 20 playlists in parallel for daily fresh singles
+                trending_tracks_by_market: dict[str, list[dict[str, Any]]] = {}
+                if market_trending_pids:
+                    tr_pool = ThreadPoolExecutor(max_workers=min(4, len(market_trending_pids)))
+                    try:
+                        tr_futs = {
+                            tr_pool.submit(_fetch_trending_playlist, m, pid): m
+                            for m, pid in market_trending_pids.items()
+                        }
+                        done_tr, _ = wait(tr_futs.keys(), timeout=4.0)
+                        for tf in done_tr:
+                            try:
+                                mcode, tr_items = tf.result()
+                                if tr_items:
+                                    trending_tracks_by_market[mcode] = tr_items
+                            except Exception:
+                                pass
+                    finally:
+                        tr_pool.shutdown(wait=False, cancel_futures=True)
+
+                try:
+                    for section_key, items in cats.items():
+                        if not isinstance(items, list):
+                            continue
+                        is_mood = "mood" in str(section_key).lower()
+                        priority_map = _EXPLORE_MOOD_PRIORITY if is_mood else _EXPLORE_GENRE_PRIORITY
+                        target_pool = moods_pool if is_mood else genres_pool
+                        for item in items:
+                            if not isinstance(item, dict):
+                                continue
+                            raw_title = str(item.get("title") or "").strip()
+                            p = str(item.get("params") or "").strip()
+                            norm = _strip_accents_lower(raw_title)
+                            if not raw_title or not p or norm in seen_titles or _is_excluded_explore_category(raw_title):
+                                continue
+                            seen_titles.add(norm)
+                            display_title = _EXPLORE_LABEL_ES.get(norm, raw_title)
+                            rank = priority_map.get(norm, 100 + len(target_pool))
+                            target_pool.append(
+                                (
+                                    rank,
+                                    {
+                                        "title": display_title,
+                                        "params": p,
+                                        "searchQuery": raw_title,
+                                        "thumbnailUrl": None,
+                                    },
+                                )
+                            )
+                except Exception:
+                    pass
+
+                # Global new releases from YouTube Music Explore (independent guard)
+                try:
+                    raw_nr = ex.get("new_releases") or []
+                    seen_nr: set[str] = set()
+                    for rank_idx, item in enumerate(raw_nr):
                         if not isinstance(item, dict):
                             continue
-                        raw_title = str(item.get("title") or "").strip()
-                        p = str(item.get("params") or "").strip()
-                        norm = _strip_accents_lower(raw_title)
-                        if not raw_title or not p or norm in seen_titles or _is_excluded_explore_category(raw_title):
+                        alb_bid = str(item.get("browseId") or "").strip()
+                        title = str(item.get("title") or "").strip()
+                        if not alb_bid or not title or alb_bid in seen_nr:
                             continue
-                        seen_titles.add(norm)
-                        display_title = _EXPLORE_LABEL_ES.get(norm, raw_title)
-                        rank = priority_map.get(norm, 100 + len(target_pool))
-                        target_pool.append(
-                            (
-                                rank,
-                                {
-                                    "title": display_title,
-                                    "params": p,
-                                    "searchQuery": raw_title,
-                                    "thumbnailUrl": None,
-                                },
-                            )
-                        )
-            except Exception:
-                pass
-
-        moods_pool.sort(key=lambda pair: pair[0])
-        genres_pool.sort(key=lambda pair: pair[0])
-        moods: list[dict[str, Any]] = [pair[1] for pair in moods_pool[:8]]
-        genres: list[dict[str, Any]] = [pair[1] for pair in genres_pool[:12]]
-
-        combined = [("mood", idx, it) for idx, it in enumerate(moods)] + [
-            ("genre", idx, it) for idx, it in enumerate(genres)
-        ]
-        if combined:
-            pool = ThreadPoolExecutor(max_workers=min(10, len(combined)))
-            try:
-                future_map = {
-                    pool.submit(self._resolve_explore_category_cover, entry): (group, idx)
-                    for group, idx, entry in combined
-                }
-                done, _ = wait(future_map.keys(), timeout=12.0)
-                for fut in done:
-                    group, idx = future_map[fut]
-                    try:
-                        resolved_item = fut.result()
-                        if resolved_item and resolved_item.get("title"):
-                            if group == "mood":
-                                moods[idx] = resolved_item
+                        seen_nr.add(alb_bid)
+                        artists = item.get("artists") or []
+                        artist_name = ""
+                        artist_bid = ""
+                        if isinstance(artists, list) and artists:
+                            first = artists[0]
+                            if isinstance(first, dict):
+                                artist_name = str(first.get("name") or "").strip()
+                                artist_bid = str(first.get("id") or "").strip()
+                            elif isinstance(first, str):
+                                artist_name = first.strip()
+                        raw_type = str(item.get("type") or "").strip().lower()
+                        if "ep" in raw_type:
+                            norm_type = "EP"
+                        elif "single" in raw_type or "sencillo" in raw_type:
+                            norm_type = "Single"
+                        else:
+                            norm_type = "Album"
+                        with self._meta_cache_lock:
+                            prev_seen = self._daily_seen_releases.get(alb_bid)
+                            first_seen_ts = float(prev_seen.get("firstSeenTs") or 0) if prev_seen else 0.0
+                            if first_seen_ts <= 0:
+                                first_seen_ts = now_wall - (rank_idx * 3600)
+                                rel_date = today_str
                             else:
-                                genres[idx] = resolved_item
-                    except Exception:
-                        pass
-            finally:
-                pool.shutdown(wait=False, cancel_futures=True)
+                                rel_date = str(prev_seen.get("releaseDate") or datetime.fromtimestamp(first_seen_ts).strftime("%Y-%m-%d"))
+                            self._daily_seen_releases[alb_bid] = {
+                                "browseId": alb_bid,
+                                "firstSeenTs": first_seen_ts,
+                                "releaseDate": rel_date,
+                                "source": "new_releases",
+                            }
+                        new_releases.append(
+                            {
+                                "browseId": alb_bid,
+                                "title": title,
+                                "type": norm_type,
+                                "artistName": artist_name,
+                                "artistBrowseId": artist_bid,
+                                "thumbnailUrl": _best_thumbnail_url(item.get("thumbnails")),
+                                "year": str(item.get("year") or "").strip(),
+                                "rankIndex": rank_idx,
+                                "source": "explore",
+                                "dateSource": "first_seen",
+                                "firstSeenTs": int(first_seen_ts * 1000),
+                                "releaseDate": rel_date,
+                            }
+                        )
+                        if len(new_releases) >= 24:
+                            break
+                except Exception:
+                    pass
 
-        payload = {
-            "version": 3,
-            "moods": moods,
-            "genres": genres,
-            "activeParams": "",
-            "activeTitle": "",
-            "playlists": [],
-        }
-        if moods or genres:
-            with self._meta_cache_lock:
-                self._explore_cache = (now, payload)
-            self._save_disk_cache()
-        return payload
+                # Daily fresh singles/tracks from per-market Trending 20 + explore trending
+                try:
+                    trending_map: dict[str, dict[str, Any]] = {}
+
+                    def _ingest_trending_item(item: dict[str, Any], market_code: str, rank_idx: int) -> None:
+                        if not isinstance(item, dict):
+                            return
+                        vid = str(item.get("videoId") or "").strip()
+                        alb_info = item.get("album")
+                        alb_bid = ""
+                        if isinstance(alb_info, dict):
+                            cand_id = str(alb_info.get("id") or "").strip()
+                            if cand_id.startswith("MPREb_"):
+                                alb_bid = cand_id
+                        key = alb_bid if alb_bid else (f"yt:{vid}" if vid else "")
+                        if not key:
+                            return
+
+                        raw_year = str(item.get("year") or "").strip()
+                        yr_match = re.search(r"(?:19|20)\d{2}", raw_year)
+                        if yr_match and int(yr_match.group(0)) < current_year:
+                            return
+
+                        artists = item.get("artists") or []
+                        artist_name = ""
+                        artist_bid = ""
+                        if isinstance(artists, list) and artists:
+                            first = artists[0]
+                            if isinstance(first, dict):
+                                artist_name = str(first.get("name") or "").strip()
+                                artist_bid = str(first.get("id") or "").strip()
+                            elif isinstance(first, str):
+                                artist_name = first.strip()
+                        if not artist_name:
+                            return
+                        cleaned_title = self._clean_trending_title(item.get("title") or "", artist_name)
+                        if not cleaned_title:
+                            return
+
+                        thumb = _best_thumbnail_url(item.get("thumbnails"))
+                        existing = trending_map.get(key)
+                        if existing is not None:
+                            if market_code and market_code not in existing["markets"]:
+                                existing["markets"].append(market_code)
+                            if rank_idx < existing["rankIndex"]:
+                                existing["rankIndex"] = rank_idx
+                            if not existing.get("thumbnailUrl") and thumb:
+                                existing["thumbnailUrl"] = thumb
+                            if not existing.get("albumBrowseId") and alb_bid:
+                                existing["albumBrowseId"] = alb_bid
+                            return
+
+                        with self._meta_cache_lock:
+                            prev_seen = self._daily_seen_releases.get(key)
+                            first_seen_ts = float(prev_seen.get("firstSeenTs") or 0) if prev_seen else 0.0
+                            if first_seen_ts <= 0:
+                                first_seen_ts = now_wall - (rank_idx * 1800)
+                                rel_date = today_str
+                            else:
+                                rel_date = str(prev_seen.get("releaseDate") or datetime.fromtimestamp(first_seen_ts).strftime("%Y-%m-%d"))
+                            self._daily_seen_releases[key] = {
+                                "browseId": key,
+                                "firstSeenTs": first_seen_ts,
+                                "releaseDate": rel_date,
+                                "source": "trending",
+                            }
+
+                        trending_map[key] = {
+                            "browseId": key,
+                            "albumBrowseId": alb_bid,
+                            "videoId": vid,
+                            "title": cleaned_title,
+                            "type": "Single",
+                            "artistName": artist_name,
+                            "artistBrowseId": artist_bid,
+                            "thumbnailUrl": thumb,
+                            "year": raw_year or str(current_year),
+                            "markets": [market_code] if market_code else [],
+                            "rankIndex": rank_idx,
+                            "source": "trending",
+                            "dateSource": "first_seen",
+                            "firstSeenTs": int(first_seen_ts * 1000),
+                            "releaseDate": rel_date,
+                        }
+
+                    for mcode in chart_markets:
+                        for r_idx, tr in enumerate(trending_tracks_by_market.get(mcode) or []):
+                            _ingest_trending_item(tr, mcode, r_idx)
+
+                    ex_trending = ex.get("trending")
+                    ex_tr_items = ex_trending.get("items") if isinstance(ex_trending, dict) else []
+                    if isinstance(ex_tr_items, list):
+                        for r_idx, tr in enumerate(ex_tr_items[:15]):
+                            _ingest_trending_item(tr, "", r_idx)
+
+                    trending_releases = sorted(
+                        trending_map.values(),
+                        key=lambda x: (-len(x.get("markets") or []), int(x.get("rankIndex") or 999)),
+                    )[:36]
+                except Exception:
+                    pass
+
+                # Unify top 10 artists across balanced markets (US, ES, KR, GB)
+                try:
+                    unified: dict[str, dict[str, Any]] = {}
+                    for mcode in chart_markets:
+                        items = market_results.get(mcode) or []
+                        if not items:
+                            continue
+                        loaded_markets.append(mcode)
+                        for entry in items:
+                            a_bid = str(entry.get("browseId") or "").strip()
+                            a_name = str(entry.get("name") or "").strip()
+                            if not a_name:
+                                continue
+                            key = f"id:{a_bid.lower()}" if a_bid else f"n:{_normalize_for_match(a_name)}"
+                            rank_val = int(entry.get("rank") or 999)
+                            existing = unified.get(key)
+                            if existing is None:
+                                unified[key] = {
+                                    "name": a_name,
+                                    "browseId": a_bid,
+                                    "thumbnailUrl": entry.get("thumbnailUrl"),
+                                    "markets": [mcode],
+                                    "bestRank": rank_val,
+                                    "marketCount": 1,
+                                    "rank": rank_val,
+                                }
+                            else:
+                                if mcode not in existing["markets"]:
+                                    existing["markets"].append(mcode)
+                                    existing["marketCount"] = len(existing["markets"])
+                                if rank_val < existing["bestRank"]:
+                                    existing["bestRank"] = rank_val
+                                    existing["rank"] = rank_val
+                                if not existing.get("thumbnailUrl") and entry.get("thumbnailUrl"):
+                                    existing["thumbnailUrl"] = entry.get("thumbnailUrl")
+
+                    # Also merge any entries that shared normalized name with a different/missing browseId
+                    merged_by_name: dict[str, dict[str, Any]] = {}
+                    for rec in unified.values():
+                        nkey = _normalize_for_match(rec["name"])
+                        prev = merged_by_name.get(nkey)
+                        if prev is None:
+                            merged_by_name[nkey] = rec
+                        else:
+                            for m in rec["markets"]:
+                                if m not in prev["markets"]:
+                                    prev["markets"].append(m)
+                            prev["marketCount"] = len(prev["markets"])
+                            if rec["bestRank"] < prev["bestRank"]:
+                                prev["bestRank"] = rec["bestRank"]
+                                prev["rank"] = rec["bestRank"]
+                            if not prev.get("browseId") and rec.get("browseId"):
+                                prev["browseId"] = rec["browseId"]
+                            if not prev.get("thumbnailUrl") and rec.get("thumbnailUrl"):
+                                prev["thumbnailUrl"] = rec["thumbnailUrl"]
+
+                    sorted_unified = sorted(
+                        merged_by_name.values(),
+                        key=lambda x: (-int(x["marketCount"]), int(x["bestRank"]), str(x["name"]).lower()),
+                    )
+                    global_top_artists = sorted_unified[:30]
+                except Exception:
+                    pass
+
+                # Build Spain local chart from real Spotify Spain streams (Kworb) with ytmusicapi Top Songs ES fallback
+                try:
+                    es_trending_tracks: list[dict[str, Any]] = []
+                    for r_idx, tr in enumerate((trending_tracks_by_market.get("ES") or [])[:15]):
+                        if not isinstance(tr, dict):
+                            continue
+                        vid = str(tr.get("videoId") or "").strip()
+                        artists = tr.get("artists") or []
+                        artist_name = ""
+                        artist_bid = ""
+                        if isinstance(artists, list) and artists:
+                            first = artists[0]
+                            if isinstance(first, dict):
+                                artist_name = str(first.get("name") or "").strip()
+                                artist_bid = str(first.get("id") or "").strip()
+                            elif isinstance(first, str):
+                                artist_name = first.strip()
+                        if not artist_name:
+                            continue
+                        cleaned_title = self._clean_trending_title(tr.get("title") or "", artist_name)
+                        if not cleaned_title:
+                            continue
+                        es_trending_tracks.append(
+                            {
+                                "rank": r_idx + 1,
+                                "videoId": vid,
+                                "title": cleaned_title,
+                                "artistName": artist_name,
+                                "artistBrowseId": artist_bid,
+                                "thumbnailUrl": _best_thumbnail_url(tr.get("thumbnails")),
+                                "duration": str(tr.get("duration") or "").strip(),
+                                "views": tr.get("views"),
+                            }
+                        )
+
+                    local_charts_es = self._spain_charts.get_top_artists_es(
+                        force=force,
+                        ytm_es_songs=es_top_songs,
+                        es_trending_tracks=es_trending_tracks,
+                        es_known_artists=[*(market_results.get("ES") or []), *global_top_artists],
+                        resolve_artist_fn=self._resolve_single_artist,
+                        resolve_song_fn=self._resolve_official_song_match,
+                    )
+                except Exception:
+                    pass
+
+            moods_pool.sort(key=lambda pair: pair[0])
+            genres_pool.sort(key=lambda pair: pair[0])
+            moods: list[dict[str, Any]] = [pair[1] for pair in moods_pool[:8]]
+            genres: list[dict[str, Any]] = [pair[1] for pair in genres_pool[:12]]
+
+            combined = [("mood", idx, it) for idx, it in enumerate(moods)] + [
+                ("genre", idx, it) for idx, it in enumerate(genres)
+            ]
+            if combined:
+                pool = ThreadPoolExecutor(max_workers=min(8, len(combined)))
+                try:
+                    future_map = {
+                        pool.submit(self._resolve_explore_category_cover, entry): (group, idx)
+                        for group, idx, entry in combined
+                    }
+                    done, _ = wait(future_map.keys(), timeout=5.5)
+                    for fut in done:
+                        group, idx = future_map[fut]
+                        try:
+                            resolved_item = fut.result()
+                            if resolved_item and resolved_item.get("title"):
+                                if group == "mood":
+                                    moods[idx] = resolved_item
+                                else:
+                                    genres[idx] = resolved_item
+                        except Exception:
+                            pass
+                finally:
+                    pool.shutdown(wait=False, cancel_futures=True)
+
+            payload = {
+                "version": 12,
+                "cacheDate": today_str,
+                "moods": moods,
+                "genres": genres,
+                "newReleases": new_releases,
+                "trendingReleases": trending_releases,
+                "globalTopArtists": global_top_artists,
+                "localChartsEs": local_charts_es,
+                "chartMarkets": loaded_markets,
+                "activeParams": "",
+                "activeTitle": "",
+                "playlists": [],
+            }
+            if moods or genres or new_releases or trending_releases or global_top_artists or local_charts_es.get("artists"):
+                with self._meta_cache_lock:
+                    self._explore_cache = (time.monotonic(), payload)
+                try:
+                    self._save_disk_cache()
+                except Exception:
+                    pass
+            return payload
 
     def _map_ytmusic_song_item(self, item: dict[str, Any]) -> tuple[RemoteTrack, int] | None:
         video_id = item.get("videoId")
@@ -2348,7 +3425,8 @@ class HybridRemoteProvider:
             with self._meta_cache_lock:
                 duration_sec = int(self._duration_cache.get(vid_str) or 0)
         thumb_url = _best_thumbnail_url(item.get("thumbnails") or item.get("thumbnail"))
-        play_count = self._parse_play_count(item.get("views"))
+        raw_views = str(item.get("views") or "").replace("\xa0", " ").strip()
+        play_count = self._parse_play_count(raw_views)
         track = RemoteTrack(
             id=f"yt-{video_id}",
             video_id=str(video_id),
@@ -2359,6 +3437,7 @@ class HybridRemoteProvider:
             thumbnail_url=thumb_url,
             source="ytmusic",
             is_explicit=bool(item.get("isExplicit")),
+            views=raw_views,
         )
         return track, play_count
 

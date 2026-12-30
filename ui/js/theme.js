@@ -64,6 +64,14 @@ export const THEME_REGISTRY = Object.freeze({
     playerStyle: "console-walnut",
     hsl: { hue: 34, hue2: 26, sat: 46 },
   }),
+  "umbra": Object.freeze({
+    id: "umbra",
+    label: "Umbra",
+    group: "umbra",
+    supportsAccentPicker: false,
+    playerStyle: "umbra-dock",
+    hsl: { hue: 39, hue2: 34, sat: 76 },
+  }),
 });
 
 const THEME_PALETTE_HSL = Object.fromEntries(
@@ -370,10 +378,12 @@ export function applyTrackBackdrop(track) {
   }
 
   const proxiedThumb = getTrackCoverUrl(track);
-  const isClassicShelf = document.documentElement.dataset.theme === "classic-shelf";
+  const isStaticPaletteTheme =
+    document.documentElement.dataset.theme === "classic-shelf" ||
+    document.documentElement.dataset.theme === "umbra";
   if (!proxiedThumb) {
     if (artEl) artEl.innerHTML = DEFAULT_DISC_SVG;
-    if (isClassicShelf) {
+    if (isStaticPaletteTheme) {
       setAmbientCss(null, "");
       return;
     }
@@ -383,19 +393,43 @@ export function applyTrackBackdrop(track) {
   }
 
   if (artEl) {
-    artEl.innerHTML = "";
-    const imgThumb = document.createElement("img");
-    imgThumb.alt = track.title || "Carátula";
-    imgThumb.src = proxiedThumb;
-    imgThumb.onerror = () => {
-      if (reqId === activeRequestId && artEl) {
-        artEl.innerHTML = DEFAULT_DISC_SVG;
-      }
-    };
-    artEl.appendChild(imgThumb);
+    const existingImg = artEl.querySelector("img");
+    const sameLoaded =
+      existingImg &&
+      existingImg.dataset.baseSrc === proxiedThumb &&
+      existingImg.complete &&
+      existingImg.naturalWidth > 0;
+    if (!sameLoaded) {
+      artEl.innerHTML = "";
+      const imgThumb = document.createElement("img");
+      imgThumb.alt = track.title || "Carátula";
+      imgThumb.loading = "eager";
+      imgThumb.decoding = "async";
+      imgThumb.dataset.baseSrc = proxiedThumb;
+      let retryCount = 0;
+      const attachHandlers = () => {
+        imgThumb.onerror = () => {
+          if (reqId !== activeRequestId || !artEl.isConnected) return;
+          if (retryCount < 2) {
+            retryCount += 1;
+            const delayMs = retryCount === 1 ? 450 : 1100;
+            setTimeout(() => {
+              if (reqId !== activeRequestId || !artEl.isConnected || !imgThumb.isConnected) return;
+              const sep = proxiedThumb.includes("?") ? "&" : "?";
+              imgThumb.src = `${proxiedThumb}${sep}_r=${retryCount}-${Date.now() % 10000}`;
+            }, delayMs);
+            return;
+          }
+          artEl.innerHTML = DEFAULT_DISC_SVG;
+        };
+      };
+      attachHandlers();
+      imgThumb.src = proxiedThumb;
+      artEl.appendChild(imgThumb);
+    }
   }
 
-  if (isClassicShelf) {
+  if (isStaticPaletteTheme) {
     setAmbientCss(null, "");
     return;
   }

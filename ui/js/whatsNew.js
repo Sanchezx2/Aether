@@ -1,6 +1,38 @@
 import { getAppVersion } from "./brand.js";
 
+export const LATEST_NEWS_ID = "1.6.0";
+
 export const CHANGELOG_ENTRIES = {
+  "1.6.0": {
+    title: "Novedades — Aether Umbra 1.6",
+    subtitle: "",
+    intro:
+      "Hola a todos, soy Sanchezx2. Llevaba tiempo dándole vueltas a un rebranding de Aether para darle un giro grande e incluir varias mejoras que tenía pendientes, y ya está listo. Quise esperar a resolver algunos detalles de anteriores entregas y, después de mucho curro, el resultado queda bastante fino. De momento no toco el cambio total de nombre ni el icono de escritorio (quizá en el futuro), porque quería aprovechar la 1.6: tiene mucha historia, muy en la línea del Counter, y como homenaje nace Aether Umbra 1.6, la que para mí es la mejor versión del proyecto.",
+    highlights: [
+      {
+        label: "Modo Umbra",
+        text: "llega un nuevo tema Umbra con mayor presencia visual.",
+      },
+      {
+        label: "Novedades y funciones",
+        text: "gran diversidad de características, un wrap actualizado en tiempo real, ranking de artistas en España y nuevo menú de novedades.",
+      },
+    ],
+  },
+  "1.4.0": {
+    title: "Novedades de Aether 1.4",
+    subtitle: "Mejoras en el motor y retoques visuales en el modo Clásico.",
+    highlights: [
+      {
+        label: "Correcciones de motor",
+        text: "Mejoras de estabilidad y carga inicial al arrancar la aplicación.",
+      },
+      {
+        label: "Arreglos menores de tema clásico",
+        text: "Ajuste visual en Novedades del modo Clásico para mantener los detalles dentro de los límites del papel.",
+      },
+    ],
+  },
   "1.3.5": {
     title: "Novedades de Aether 1.3.5",
     subtitle: "Vista dedicada de álbum, búsqueda multi-tipo inteligente y typeahead instantáneo.",
@@ -145,9 +177,11 @@ export function normalizeVersion(raw) {
 }
 
 export function getChangelogForVersion(version, fallbackNotes = "") {
+  const rawKey = String(version ?? "").trim().replace(/^[vV]/, "");
   const norm = normalizeVersion(version) || getAppVersion();
-  if (CHANGELOG_ENTRIES[norm]) {
-    return { version: norm, ...CHANGELOG_ENTRIES[norm] };
+  const matched = CHANGELOG_ENTRIES[norm] || CHANGELOG_ENTRIES[rawKey];
+  if (matched) {
+    return { version: norm, ...matched };
   }
   const lines = String(fallbackNotes || "")
     .split(/\r?\n/)
@@ -163,6 +197,18 @@ export function getChangelogForVersion(version, fallbackNotes = "") {
     subtitle: "Resumen de cambios incluidos en esta versión.",
     highlights,
   };
+}
+
+export function getCurrentNewsId(version = "") {
+  return normalizeVersion(version || getAppVersion()) || LATEST_NEWS_ID;
+}
+
+export function hasUnreadWhatsNew({ currentVersion, lastSeenVersion, appUpdateStatus } = {}) {
+  return shouldShowWhatsNew({
+    currentVersion: getCurrentNewsId(currentVersion),
+    lastSeenVersion,
+    appUpdateStatus,
+  });
 }
 
 export function shouldShowWhatsNew({ currentVersion, lastSeenVersion, appUpdateStatus } = {}) {
@@ -213,13 +259,21 @@ export function openWhatsNewModal({ currentVersion, releaseNotes = "", onDismiss
   const badgeEl = document.getElementById("whats-new-badge");
   const titleEl = document.getElementById("whats-new-title");
   const subEl = document.getElementById("whats-new-subtitle");
+  const introEl = document.getElementById("whats-new-intro");
   const listEl = document.getElementById("whats-new-list");
   const ackBtn = document.getElementById("whats-new-ack");
   const closeBtn = document.getElementById("whats-new-close");
 
   if (badgeEl) badgeEl.textContent = `Versión ${entry.version}`;
   if (titleEl) titleEl.textContent = entry.title;
-  if (subEl) subEl.textContent = entry.subtitle;
+  if (subEl) {
+    subEl.textContent = entry.subtitle || "";
+    subEl.classList.toggle("hidden", !entry.subtitle);
+  }
+  if (introEl) {
+    introEl.textContent = entry.intro || "";
+    introEl.classList.toggle("hidden", !entry.intro);
+  }
   if (listEl) {
     listEl.innerHTML = entry.highlights
       .map((item) => {

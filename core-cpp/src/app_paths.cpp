@@ -71,6 +71,7 @@ AppPaths AppPaths::resolve() {
     paths.config_file = paths.appdata_dir / L"config.json";
     paths.playlists_file = paths.appdata_dir / L"playlists.json";
     paths.favorites_file = paths.appdata_dir / L"favorites.json";
+    paths.pulse_file = paths.appdata_dir / L"pulse.json";
     paths.webview_user_data_dir = paths.localappdata_dir / L"WebView2";
     paths.logs_dir = paths.localappdata_dir / L"logs";
     paths.updates_dir = paths.localappdata_dir / L"updates";

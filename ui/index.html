@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles/layout.css" />
   <link rel="stylesheet" href="/styles/components.css" />
   <link rel="stylesheet" href="/styles/classicShelf.css" />
+  <link rel="stylesheet" href="/styles/umbra.css" />
 </head>
 <body>
   <!-- Generative Lily Boot Overlay (stops canvas loop and removes itself once ready) -->
@@ -56,6 +57,13 @@
       <div class="brand">
         <button id="btn-brand-home" class="brand-btn" type="button" aria-label="Volver a Principal">
           <img src="/assets/aether-logo.svg" alt="Aether" class="brand-logo" />
+          <span class="brand-umbra-lockup">
+            <img src="/assets/umbra-icon.png" alt="Umbra" class="brand-umbra-icon" />
+            <span class="brand-umbra-title">
+              <span class="brand-umbra-name">Umbra</span>
+              <span id="brand-umbra-version" class="brand-umbra-version"></span>
+            </span>
+          </span>
         </button>
       </div>
 
@@ -177,6 +185,13 @@
             <span class="status-dot warn" aria-hidden="true"></span>
             <span id="offline-pill-label">Sin conexión · Reconectar</span>
           </button>
+          <button id="btn-whats-new-indicator" class="whats-new-indicator-btn" type="button" title="Novedades" aria-label="Novedades">
+            <svg class="whats-new-bell-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="whats-new-bell-dot" aria-hidden="true"></span>
+          </button>
           <div class="window-controls" aria-label="Controles de ventana">
             <button id="btn-win-min" class="win-ctrl-btn" aria-label="Minimizar">
               <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -279,6 +294,9 @@
       </div>
 
       <div class="player-right">
+        <div id="umbra-player-sleep-slot" class="umbra-player-sleep-slot" aria-hidden="true">
+          <img src="/assets/umbreon-sleep.gif" alt="" class="umbra-player-sleep-gif" draggable="false" />
+        </div>
         <button id="btn-mute" class="ctrl-btn" type="button" aria-label="Silenciar">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9">
             <path d="M11 5 6 9H2v6h4l5 4V5z" />
@@ -312,13 +330,14 @@
     <div class="whats-new-sheet">
       <div class="whats-new-header">
         <div class="whats-new-title-wrap">
-          <span id="whats-new-badge" class="whats-new-badge">Versión 1.3.5</span>
-          <h2 id="whats-new-title" class="whats-new-title">Novedades de Aether 1.3.5</h2>
-          <p id="whats-new-subtitle" class="whats-new-subtitle"></p>
+          <span id="whats-new-badge" class="whats-new-badge">Versión 1.6</span>
+          <h2 id="whats-new-title" class="whats-new-title">Novedades — Aether Umbra 1.6</h2>
+          <p id="whats-new-subtitle" class="whats-new-subtitle hidden"></p>
         </div>
         <button id="whats-new-close" class="whats-new-close-btn" type="button" aria-label="Cerrar">&times;</button>
       </div>
       <div class="whats-new-body">
+        <p id="whats-new-intro" class="whats-new-intro hidden"></p>
         <ul id="whats-new-list" class="whats-new-list"></ul>
       </div>
       <div class="whats-new-footer">

@@ -2,14 +2,17 @@ import { bridge } from "./bridge.js";
 import { createLilySplash } from "./lilySplash.js";
 import { player } from "./player.js";
 import { pomodoro } from "./pomodoro.js";
+import { flushSessionPulse } from "./sessionPulse.js";
 import {
   DEFAULT_RECOMMENDATIONS,
   DEFAULT_SEED_ARTISTS,
   THEME_PRESETS,
+  UMBRA_THEME_ENABLED,
   bindRemoteImages,
   buildThumbUrl,
   clearSearchHistory,
   extractPrimaryArtist,
+  extractReleaseArtistName,
   filterDiverseRelatedTracks,
   formatTime,
   getCurrentTrack,
@@ -18,8 +21,13 @@ import {
   hydrateHomeCache,
   isClassicShelfTheme,
   isRealArtistName,
+  isThumbLoaded,
+  isUmbraTheme,
+  loadStartupMode,
+  markThumbLoaded,
   mergeExploreCategoryCovers,
   notify,
+  promoteVisibleImages,
   recordSearchQuery,
   removeSearchQuery,
   resolvePlaylistTracks,
@@ -27,6 +35,8 @@ import {
   rotateExploreCategoryCovers,
   saveHomeCache,
   saveLastSeenChangelogVersion,
+  saveStartupMode,
+  saveUmbra16DefaultApplied,
   serializeTrackItem,
   setDismissedItems,
   setFavorites,
@@ -39,11 +49,17 @@ import {
 import { renderAlbumView } from "./views/albumView.js";
 import { closeArtistBioDrawer, renderArtistView } from "./views/artistView.js";
 import { renderFavoritesView } from "./views/favoritesView.js";
-import { renderHomeView } from "./views/homeView.js";
+import {
+  collectUmbraVisibleCoverUrls,
+  isUmbraHomeIncomplete,
+  notifyUmbraEngineReady,
+  preloadUmbraHome,
+  renderHomeView,
+} from "./views/homeView.js";
 import { renderLibraryView } from "./views/libraryView.js";
 import { previewTurntableSeek, renderNowPlayingView } from "./views/nowPlayingView.js";
 import { renderPlaylistsView } from "./views/playlistsView.js";
-import { renderRemoteView } from "./views/remoteView.js";
+import { renderRemoteView, setUmbraExploreSubView } from "./views/remoteView.js";
 import { renderSettingsView } from "./views/settingsView.js";
 import { renderPomodoroView, syncPomodoroBackdrop, syncPomodoroPageUi } from "./views/pomodoroView.js";
 import { destroySettingsDecor } from "./settingsDecor.js";
@@ -57,7 +73,13 @@ import {
 } from "./onboardingHook.js";
 import { clearDynamicSongTheme, syncStartupThemePalette } from "./theme.js";
 import { collectLocalFuzzyMatches, normalizeSearchText } from "./searchFuzzy.js";
-import { isWhatsNewOpen, openWhatsNewModal, shouldShowWhatsNew } from "./whatsNew.js";
+import {
+  getCurrentNewsId,
+  hasUnreadWhatsNew,
+  isWhatsNewOpen,
+  openWhatsNewModal,
+  shouldShowWhatsNew,
+} from "./whatsNew.js";
 
 let lilySplash = null;
 try {
@@ -68,8 +90,13 @@ try {
 } catch {
   // Ignore localStorage unavailability
 }
+syncUmbraBrandVersion();
 lilySplash = createLilySplash(state.theme || "aether-violet");
-let lilyMinDoneAt = performance.now() + 900;
+lilySplash.setTask?.("init", { tag: "INIT", label: "Verificando entorno...", status: "running" });
+const bootT0 = performance.now();
+window.__aetherBootPerf = { mode: state.startupMode, stages: {} };
+let isBootstrappingState = false;
+let lilyMinDoneAt = performance.now() + (state.startupMode === "fast" ? 240 : 750);
 let lilyEngineReady = false;
 let lilyUpdaterReady = false;
 let lilyPreloadStarted = false;
@@ -80,6 +107,20 @@ let startupProbeSeq = 0;
 let updaterFallbackBootTimer = null;
 let maxSplashBootTimer = null;
 let splashWatchdogTimer = null;
+const UMBRA_FULL_BOOT_PRELOAD_MAX_MS = 22000;
+const STANDARD_FULL_BOOT_PRELOAD_MAX_MS = 12000;
+
+function markBootPerf(stage, detail = "") {
+  const ms = Math.round(performance.now() - bootT0);
+  try {
+    if (window.__aetherBootPerf?.stages) {
+      window.__aetherBootPerf.stages[stage] = ms;
+    }
+  } catch {
+    // Non-fatal
+  }
+  logBoot(`perf:${stage}`, `${ms}ms${detail ? ` | ${detail}` : ""}`);
+}
 
 function logBoot(stage, detail = "") {
   try {
@@ -101,6 +142,13 @@ function clearOnlineBootTimers() {
 function showSplashRetryOrOffline(title, message, reason) {
   clearOnlineBootTimers();
   logBoot("splash:error", `${title} | ${reason}`);
+  if (lilyDismissScheduled) {
+    state.offlineMode = true;
+    state.offlineReason = reason;
+    renderControlsAndStatus();
+    showToast(`Sin conexión · ${reason}`);
+    return;
+  }
   lilySplash.showOfflineError({
     title,
     message,
@@ -121,6 +169,24 @@ async function retryBootAndEngine() {
     // Continue to readiness probe
   }
   await verifyStartupReadiness(true);
+  window.addEventListener("aether:artist-thumb-failed", (ev) => {
+    const rawName = String(ev?.detail?.name || "").trim();
+    if (!rawName || state.offlineMode) return;
+    const key = rawName.toLowerCase();
+    const existing = state.artistSpotlights.get(key);
+    if (existing) {
+      existing.thumbnailUrl = "";
+    }
+    if (Array.isArray(state.followedArtists)) {
+      for (const fa of state.followedArtists) {
+        if (String(fa?.name || "").trim().toLowerCase() === key) {
+          fa.thumbnailUrl = "";
+        }
+      }
+    }
+    actions.loadHomeArtists();
+  });
+
   startSplashWatchdog();
 }
 
@@ -128,6 +194,9 @@ function startSplashWatchdog() {
   clearTimeout(splashWatchdogTimer);
   splashWatchdogTimer = setTimeout(async () => {
     if (lilyDismissScheduled) return;
+    if (state.startupMode !== "fast" && lilyPreloadStarted && internetState === "online" && lilyEngineReady) {
+      return;
+    }
     logBoot(
       "splash:watchdog",
       `internet=${internetState} engineReady=${lilyEngineReady} preload=${lilyPreloadStarted}`
@@ -160,13 +229,14 @@ function startSplashWatchdog() {
   }, 7000);
 }
 
-function dismissSplashOnce(allowOffline = false) {
-  if (!allowOffline && internetState !== "online") return;
+function dismissSplashOnce(allowOffline = false, { immediate = false } = {}) {
+  if (!allowOffline && !immediate && internetState !== "online") return;
   if (lilyDismissScheduled) return;
   lilyDismissScheduled = true;
   clearOnlineBootTimers();
-  logBoot("splash:dismiss", `allowOffline=${allowOffline} internet=${internetState} engineReady=${lilyEngineReady}`);
-  const waitMs = allowOffline ? 0 : Math.max(0, lilyMinDoneAt - performance.now());
+  markBootPerf("splashDismiss", `immediate=${immediate} allowOffline=${allowOffline} internet=${internetState} engineReady=${lilyEngineReady}`);
+  logBoot("splash:dismiss", `allowOffline=${allowOffline} immediate=${immediate} internet=${internetState} engineReady=${lilyEngineReady}`);
+  const waitMs = allowOffline || immediate ? 0 : Math.max(0, lilyMinDoneAt - performance.now());
   setTimeout(() => {
     lilySplash.dismiss();
     if (!allowOffline && !state.offlineMode) {
@@ -194,8 +264,39 @@ function dismissSplashOnce(allowOffline = false) {
 }
 
 let whatsNewCheckedThisBoot = false;
+let whatsNewConfigLoaded = false;
+
+function syncWhatsNewBellIndicator() {
+  const btn = document.getElementById("btn-whats-new-indicator");
+  if (!btn) return;
+  if (!whatsNewConfigLoaded) {
+    btn.classList.remove("has-unread");
+    btn.title = "Novedades";
+    btn.setAttribute("aria-label", "Novedades");
+    return;
+  }
+  const currentNewsId = getCurrentNewsId(state.appInfo?.version || state.appUpdate?.currentVersion || getAppVersion());
+  const hasUnread = hasUnreadWhatsNew({
+    currentVersion: currentNewsId,
+    lastSeenVersion: state.lastSeenChangelogVersion,
+    appUpdateStatus: state.appUpdate?.status,
+  });
+  btn.classList.toggle("has-unread", hasUnread);
+  btn.title = hasUnread ? "Novedades sin leer" : "Novedades";
+  btn.setAttribute("aria-label", hasUnread ? "Novedades sin leer" : "Novedades");
+}
+
+function markWhatsNewAsRead(version) {
+  const newsId = getCurrentNewsId(version);
+  if (!newsId) return;
+  state.lastSeenChangelogVersion = newsId;
+  saveLastSeenChangelogVersion(newsId);
+  bridge.request("config.update", { lastSeenChangelogVersion: newsId }).catch(() => {});
+  syncWhatsNewBellIndicator();
+}
 
 function maybeShowWhatsNewOnStartup() {
+  syncWhatsNewBellIndicator();
   if (whatsNewCheckedThisBoot || state.miniMode || isWhatsNewOpen()) return;
   whatsNewCheckedThisBoot = true;
   const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || getAppVersion();
@@ -205,14 +306,11 @@ function maybeShowWhatsNewOnStartup() {
     appUpdateStatus: state.appUpdate?.status,
   });
   if (!shouldOpen) return;
+  markWhatsNewAsRead(currentVersion);
   openWhatsNewModal({
     currentVersion,
     releaseNotes: state.appUpdate?.releaseNotes || "",
-    onDismiss: (dismissedVer) => {
-      state.lastSeenChangelogVersion = dismissedVer;
-      saveLastSeenChangelogVersion(dismissedVer);
-      bridge.request("config.update", { lastSeenChangelogVersion: dismissedVer }).catch(() => {});
-    },
+    onDismiss: (dismissedVer) => markWhatsNewAsRead(dismissedVer),
   });
 }
 
@@ -231,34 +329,217 @@ function enterOfflineMode(reason = "Modo sin conexión") {
   showToast("Modo sin conexión activo · Cargando datos locales");
 }
 
-function preloadImageUrls(urls, timeoutMs = 1400) {
-  const unique = [...new Set((urls || []).filter((u) => typeof u === "string" && u.length > 0))].slice(0, 20);
+function preloadImageUrls(urls, timeoutMs = 1400, onProgress = null) {
+  const unique = [...new Set((urls || []).filter((u) => typeof u === "string" && u.length > 0 && !isThumbLoaded(u)))].slice(0, 48);
   if (unique.length === 0) {
+    onProgress?.(1, 1);
     return Promise.resolve();
   }
+  const deadline = Date.now() + Math.max(200, timeoutMs);
+  onProgress?.(0, unique.length);
   return new Promise((resolve) => {
     let settled = false;
     let remaining = unique.length;
+    let completed = 0;
+    const activeEntries = [];
+    const retryTimers = [];
+    const cleanup = () => {
+      while (retryTimers.length > 0) {
+        clearTimeout(retryTimers.pop());
+      }
+      for (const entry of activeEntries) {
+        entry.img.onload = null;
+        entry.img.onerror = null;
+      }
+      activeEntries.length = 0;
+    };
     const finish = () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
+      cleanup();
       resolve();
     };
     const timer = setTimeout(finish, timeoutMs);
-    for (const url of unique) {
+
+    const loadOne = (url, attempt = 0) => {
+      if (settled) return;
       const img = new Image();
-      const onDone = () => {
+      img.decoding = "async";
+      const entry = { img };
+      activeEntries.push(entry);
+      const sep = url.includes("?") ? "&" : "?";
+      const targetSrc = attempt > 0 ? `${url}${sep}_r=pre${attempt}` : url;
+      const done = () => {
+        if (settled) return;
+        img.onload = null;
+        img.onerror = null;
         remaining -= 1;
-        if (remaining <= 0) {
-          clearTimeout(timer);
-          finish();
+        completed += 1;
+        onProgress?.(completed, unique.length);
+        if (remaining <= 0) finish();
+      };
+      img.onload = () => {
+        markThumbLoaded(url);
+        if (typeof img.decode === "function") {
+          img.decode().then(done, done);
+        } else {
+          done();
         }
       };
-      img.onload = onDone;
-      img.onerror = onDone;
-      img.src = url;
+      img.onerror = () => {
+        if (settled) return;
+        img.onload = null;
+        img.onerror = null;
+        if (attempt < 1 && deadline - Date.now() > 400) {
+          const rt = setTimeout(() => loadOne(url, attempt + 1), 250);
+          retryTimers.push(rt);
+        } else {
+          done();
+        }
+      };
+      img.src = targetSrc;
+    };
+
+    for (const url of unique) {
+      loadOne(url, 0);
     }
   });
+}
+
+function waitForVisiblePrincipalCovers(root, timeoutMs = 4500, onProgress = null) {
+  if (!root || timeoutMs <= 120) {
+    return Promise.resolve();
+  }
+  const startMs = performance.now();
+  promoteVisibleImages(root, { forceAll: false });
+
+  const vc = document.getElementById("view-container");
+  const vcRect = vc ? vc.getBoundingClientRect() : null;
+  const fallbackSectionSel = ".umbra-hero, .umbra-quick-section, .umbra-releases-section, .umbra-rank-section, .home-quick-grid, .home-releases-grid";
+  const allImgs = Array.from(root.querySelectorAll("img[data-remote-img], .umbra-hero-portrait, .umbra-hero-bg-blur"));
+  const candidates = allImgs.filter((img) => {
+    if (!img || !img.isConnected) return false;
+    const rect = img.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      return Boolean(img.closest(fallbackSectionSel));
+    }
+    if (!vcRect) return true;
+    return rect.bottom >= vcRect.top - 120 && rect.top <= vcRect.bottom + 260;
+  });
+
+  const isSettled = (img) =>
+    !img.isConnected ||
+    img.dataset.fallbackApplied === "1" ||
+    img.classList.contains("aether-fallback-mark") ||
+    (Boolean(img.getAttribute("src")) && img.complete && img.naturalWidth > 0);
+
+  const countSettled = () => candidates.reduce((acc, img) => acc + (isSettled(img) ? 1 : 0), 0);
+
+  const initialSettled = countSettled();
+  onProgress?.(initialSettled, candidates.length);
+  if (candidates.length === 0 || initialSettled === candidates.length) {
+    markBootPerf("fullCoversReady", `settled=${candidates.length}/${candidates.length} elapsed=${Math.round(performance.now() - startMs)}ms`);
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    let finished = false;
+    const listeners = [];
+    let checkTimer = null;
+    let retryTimer = null;
+    let capTimer = null;
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (checkTimer) clearInterval(checkTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+      if (capTimer) clearTimeout(capTimer);
+      for (const { img, fn } of listeners) {
+        img.removeEventListener("load", fn);
+        img.removeEventListener("error", fn);
+      }
+      listeners.length = 0;
+      const settledCount = countSettled();
+      onProgress?.(settledCount, candidates.length);
+      markBootPerf("fullCoversReady", `settled=${settledCount}/${candidates.length} elapsed=${Math.round(performance.now() - startMs)}ms`);
+      resolve();
+    };
+
+    const checkAll = () => {
+      const current = countSettled();
+      onProgress?.(current, candidates.length);
+      if (current === candidates.length) {
+        finish();
+      }
+    };
+
+    for (const img of candidates) {
+      if (isSettled(img)) continue;
+      const fn = () => checkAll();
+      img.addEventListener("load", fn);
+      img.addEventListener("error", fn);
+      listeners.push({ img, fn });
+    }
+
+    checkTimer = setInterval(checkAll, 120);
+    retryTimer = setTimeout(() => {
+      if (!finished) {
+        promoteVisibleImages(root, { forceAll: false });
+        retryFailedRemoteImages();
+      }
+    }, Math.min(1800, Math.floor(timeoutMs / 2)));
+    capTimer = setTimeout(finish, timeoutMs);
+  });
+}
+
+const BG_MAX_CONCURRENCY = 2;
+const _bgQueue = [];
+const _bgPendingKeys = new Set();
+let _bgRunning = 0;
+
+function scheduleIdle(cb, timeoutMs = 1500) {
+  if (typeof window.requestIdleCallback === "function") {
+    return window.requestIdleCallback(cb, { timeout: timeoutMs });
+  }
+  return setTimeout(cb, Math.min(timeoutMs, 180));
+}
+
+function _pumpBackgroundQueue() {
+  while (_bgRunning < BG_MAX_CONCURRENCY && _bgQueue.length > 0) {
+    if (state.isBuffering) {
+      setTimeout(_pumpBackgroundQueue, 350);
+      return;
+    }
+    const task = _bgQueue.shift();
+    if (!task) continue;
+    _bgRunning += 1;
+    Promise.resolve()
+      .then(() => task.fn())
+      .catch(() => {})
+      .finally(() => {
+        _bgPendingKeys.delete(task.key);
+        _bgRunning = Math.max(0, _bgRunning - 1);
+        _pumpBackgroundQueue();
+      });
+  }
+}
+
+function enqueueBackgroundTask(key, fn, { delayMs = 0, idleTimeoutMs = 1500 } = {}) {
+  if (!key || typeof fn !== "function" || _bgPendingKeys.has(key)) return;
+  _bgPendingKeys.add(key);
+  const dispatch = () => {
+    scheduleIdle(() => {
+      _bgQueue.push({ key, fn });
+      _pumpBackgroundQueue();
+    }, idleTimeoutMs);
+  };
+  if (delayMs > 0) {
+    setTimeout(dispatch, delayMs);
+  } else {
+    dispatch();
+  }
 }
 
 async function startInitialPreloadAndDismiss(forceUpdater = false) {
@@ -266,56 +547,172 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
   if (forceUpdater) {
     lilyUpdaterReady = true;
   }
-  if (lilyDismissScheduled || lilyPreloadStarted) return;
+  if (lilyPreloadStarted) return;
   if (!lilyEngineReady) return;
 
   lilyPreloadStarted = true;
-  lilySplash.setStatus("Abriendo Aether...");
+  notifyUmbraEngineReady();
+  const isUmbra = isUmbraTheme();
+  const isFullBoot = state.startupMode !== "fast";
+  markBootPerf("bgRefreshStart", `mode=${isFullBoot ? "full" : "fast"}`);
+
+  if (!isFullBoot) {
+    lilySplash.setTask?.("sync", { tag: "SYNC", label: "Arranque rápido listo", percent: 100, status: "done" });
+    if (!lilyDismissScheduled) {
+      lilySplash.setStatus("Abriendo Aether...");
+      dismissSplashOnce(false, { immediate: true });
+    }
+    if (isUmbra) {
+      enqueueBackgroundTask("umbra-preload", () => preloadUmbraHome({ maxWaitMs: 12000 }), { delayMs: 60 });
+    }
+    enqueueBackgroundTask("home-artists", () => actions.loadHomeArtists(), { delayMs: 60 });
+    enqueueBackgroundTask("home-recs", () => actions.loadHomeRecommendations(), { delayMs: 320 });
+    enqueueBackgroundTask("followed-releases", () => actions.loadFollowedReleases(), { delayMs: 320 });
+    enqueueBackgroundTask("explore-discovery", () => actions.loadExploreDiscovery(), { delayMs: 950 });
+    return;
+  }
+
+  const fullBudgetMs = isUmbra ? UMBRA_FULL_BOOT_PRELOAD_MAX_MS : STANDARD_FULL_BOOT_PRELOAD_MAX_MS;
+  const preloadDeadline = Date.now() + fullBudgetMs;
+  lilySplash.setStatus(isUmbra ? "Preparando novedades y portadas..." : "Cargando portadas visibles...");
 
   try {
-    const preloadData = Promise.allSettled([
+    const rawTasks = [
       actions.loadHomeArtists(),
       actions.loadHomeRecommendations(),
+      actions.loadFollowedReleases(),
       actions.loadExploreDiscovery(),
-    ]);
+    ];
+    if (isUmbra) {
+      rawTasks.push(preloadUmbraHome({ maxWaitMs: 14000 }));
+    }
+    let syncDone = 0;
+    const totalSync = rawTasks.length;
+    lilySplash.setTask?.("sync", {
+      tag: "SYNC",
+      label: "Cargando perfil y recomendaciones",
+      done: 0,
+      total: totalSync,
+      status: "running",
+    });
+    const trackSync = (p) => {
+      const onStep = () => {
+        syncDone += 1;
+        lilySplash.setTask?.("sync", {
+          tag: "SYNC",
+          label: "Cargando perfil y recomendaciones",
+          done: Math.min(syncDone, totalSync),
+          total: totalSync,
+          status: syncDone >= totalSync ? "done" : "running",
+        });
+      };
+      Promise.resolve(p).then(onStep, onStep);
+      return p;
+    };
+    const tasks = rawTasks.map(trackSync);
+    const preloadData = Promise.allSettled(tasks);
     await Promise.race([
       preloadData,
-      new Promise((resolve) => setTimeout(resolve, 2200)),
+      new Promise((resolve) => setTimeout(resolve, isUmbra ? 14500 : 6500)),
     ]);
 
-    const thumbUrls = [
-      ...getRecommendedArtists(20).map((a) => (a.thumbnailUrl ? buildThumbUrl(a.thumbnailUrl) : "")),
-      ...(state.recommendations || []).map((r) => (r.thumbnailUrl ? buildThumbUrl(r.thumbnailUrl) : "")),
-      ...(state.followedArtists || []).slice(0, 8).map((a) => (a.thumbnailUrl ? buildThumbUrl(a.thumbnailUrl) : "")),
-      ...([...(state.exploreMoods || []), ...(state.exploreGenres || [])]
-        .slice(0, 10)
-        .map((c) => (c.thumbnailUrl ? buildThumbUrl(c.thumbnailUrl) : ""))),
-      ...(state.explorePlaylists || []).slice(0, 8).map((p) => (p.thumbnailUrl ? buildThumbUrl(p.thumbnailUrl) : "")),
+    // Single bounded retry pass if any critical initial section returned incomplete
+    if (!state.offlineMode && preloadDeadline - Date.now() > 2500) {
+      const retryTasks = [];
+      const missingArtists = getRecommendedArtists(16).some((a) => {
+        const cached = state.artistSpotlights.get(a.query.toLowerCase());
+        return !cached || !cached.thumbnailUrl;
+      });
+      if (missingArtists) retryTasks.push(actions.loadHomeArtists());
+      if ((state.recommendations || []).some((r) => !r.thumbnailUrl)) {
+        retryTasks.push(actions.loadHomeRecommendations());
+      }
+      if (!state.exploreLoaded && !state.exploreLoading) {
+        retryTasks.push(actions.loadExploreDiscovery());
+      }
+      if (isUmbra && isUmbraHomeIncomplete()) {
+        retryTasks.push(preloadUmbraHome({ maxWaitMs: Math.min(4500, preloadDeadline - Date.now() - 1500) }));
+      }
+      if (retryTasks.length > 0) {
+        await Promise.race([
+          Promise.allSettled(retryTasks),
+          new Promise((resolve) => setTimeout(resolve, Math.min(4500, preloadDeadline - Date.now() - 1500))),
+        ]);
+      }
+    }
+
+    const visibleThumbUrls = [
+      ...(isUmbra ? collectUmbraVisibleCoverUrls() : []),
+      ...getRecommendedArtists(16).map((a) => (a.thumbnailUrl ? buildThumbUrl(a.thumbnailUrl) : "")),
+      ...(state.recommendations || []).slice(0, 12).map((r) => (r.thumbnailUrl ? buildThumbUrl(r.thumbnailUrl) : "")),
+      ...(state.followedArtists || []).slice(0, 10).map((a) => (a.thumbnailUrl ? buildThumbUrl(a.thumbnailUrl) : "")),
+      ...(state.followedReleases || []).slice(0, 8).map((r) => (r.thumbnailUrl ? buildThumbUrl(r.thumbnailUrl) : "")),
     ];
-    await preloadImageUrls(thumbUrls, 1400);
+    const remainingMs = Math.max(0, preloadDeadline - Date.now());
+    if (remainingMs > 300) {
+      await preloadImageUrls(visibleThumbUrls, Math.min(remainingMs, isUmbra ? 5000 : 4000), (done, total) => {
+        lilySplash.setTask?.("img", {
+          tag: "IMG",
+          label: "Cargando carátulas...",
+          done,
+          total,
+          status: done >= total ? "done" : "running",
+        });
+      });
+    }
+
+    if (state.activeView === "home") {
+      renderActiveView();
+      const vc = document.getElementById("view-container");
+      const domWaitMs = Math.min(Math.max(0, preloadDeadline - Date.now()), isUmbra ? 4500 : 3500);
+      if (vc && domWaitMs > 200) {
+        await waitForVisiblePrincipalCovers(vc, domWaitMs, (done, total) => {
+          if (total > 0) {
+            lilySplash.setTask?.("img", {
+              tag: "IMG",
+              label: "Cargando carátulas...",
+              done,
+              total,
+              status: done >= total ? "done" : "running",
+            });
+          }
+        });
+      }
+    }
   } catch {
     // Non-fatal; dismiss cleanly into Principal
   } finally {
+    lilySplash.setTask?.("sync", { tag: "SYNC", label: "Cargando perfil y recomendaciones", percent: 100, status: "done" });
+    lilySplash.setTask?.("img", { tag: "IMG", label: "Carátulas listas", percent: 100, status: "done" });
     dismissSplashOnce();
+    requestAnimationFrame(() => promoteVisibleImages(document.getElementById("view-container"), { forceAll: false }));
+    setTimeout(() => {
+      promoteVisibleImages(document.getElementById("view-container"), { forceAll: false });
+      retryFailedRemoteImages();
+    }, 450);
     if (!state.offlineMode) {
-      actions.loadFollowedReleases();
+      enqueueBackgroundTask("explore-discovery", () => actions.loadExploreDiscovery(), { delayMs: 900 });
     }
   }
 }
 
 function scheduleOnlineSafetyTimers() {
   clearOnlineBootTimers();
+  const isFullBoot = state.startupMode !== "fast";
   updaterFallbackBootTimer = setTimeout(() => {
     if (internetState === "online" && !lilyDismissScheduled) {
       startInitialPreloadAndDismiss(true);
     }
-  }, 1800);
+  }, isFullBoot ? 1600 : 900);
 
   maxSplashBootTimer = setTimeout(() => {
     if (internetState === "online") {
+      if (isFullBoot) {
+        promoteVisibleImages(document.getElementById("view-container"), { forceAll: false });
+      }
       dismissSplashOnce();
     }
-  }, 3500);
+  }, !isFullBoot ? 2400 : (isUmbraTheme() ? UMBRA_FULL_BOOT_PRELOAD_MAX_MS : STANDARD_FULL_BOOT_PRELOAD_MAX_MS) + 2500);
 }
 
 async function verifyStartupReadiness(isRetry = false) {
@@ -328,11 +725,26 @@ async function verifyStartupReadiness(isRetry = false) {
   const RETRY_DELAYS_MS = [800, 1600];
   let lastRes = null;
 
+  lilySplash.setTask?.("deps", {
+    tag: "DEPS",
+    label: "Comprobando conexión y yt-dlp",
+    done: 0,
+    total: MAX_ATTEMPTS,
+    status: "running",
+  });
+
   try {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       if (probeSeq !== startupProbeSeq) return false;
 
       const label = `Comprobando conexión y yt-dlp (intento ${attempt}/${MAX_ATTEMPTS})...`;
+      lilySplash.setTask?.("deps", {
+        tag: "DEPS",
+        label: `Comprobando yt-dlp / Python (${attempt}/${MAX_ATTEMPTS})`,
+        done: attempt - 1,
+        total: MAX_ATTEMPTS,
+        status: "running",
+      });
       if (isRetry) {
         lilySplash.setRetrying(label);
       } else {
@@ -382,6 +794,7 @@ async function verifyStartupReadiness(isRetry = false) {
         state.offlineReason = "";
         if (lastRes?.engineReady || lastRes?.engineState === "ready") {
           lilyEngineReady = true;
+          notifyUmbraEngineReady();
         }
         break;
       }
@@ -411,6 +824,11 @@ async function verifyStartupReadiness(isRetry = false) {
 
   if (!finalOnline || !finalYtDlpOk) {
     internetState = "offline";
+    lilySplash.setTask?.("deps", {
+      tag: "DEPS",
+      label: finalOnline ? "yt-dlp no disponible" : "Sin conexión a internet",
+      status: "error",
+    });
     const title = !finalOnline
       ? "No hay conexión a internet"
       : "No se detectó yt-dlp";
@@ -422,6 +840,13 @@ async function verifyStartupReadiness(isRetry = false) {
     return false;
   }
 
+  lilySplash.setTask?.("deps", {
+    tag: "DEPS",
+    label: "Python y yt-dlp verificados",
+    done: MAX_ATTEMPTS,
+    total: MAX_ATTEMPTS,
+    status: "done",
+  });
   logBoot("readiness:done", `online=true engineReady=${lilyEngineReady}`);
 
   if (isRetry) {
@@ -433,6 +858,9 @@ async function verifyStartupReadiness(isRetry = false) {
       const eng = await bridge.request("engine.status");
       if (eng?.ready || eng?.state === "ready" || eng?.state === "error" || eng?.state === "unavailable") {
         lilyEngineReady = true;
+        if (eng?.ready || eng?.state === "ready") {
+          notifyUmbraEngineReady();
+        }
       }
       if (eng?.updater) {
         const st = eng.updater.status;
@@ -499,21 +927,53 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function syncUmbraBrandVersion() {
+  const version = String(state.appInfo?.version || getAppVersion() || "").trim();
+  const verEl = document.getElementById("brand-umbra-version");
+  if (verEl && version) {
+    verEl.textContent = version;
+  }
+}
+
 function applyTheme(themeId) {
-  const match = THEME_PRESETS.find((t) => t.id === themeId);
+  let requested = themeId;
+  if (!UMBRA_THEME_ENABLED && requested === "umbra") {
+    let fallback = "aether-violet";
+    try {
+      const savedBase = localStorage.getItem("aether.lastBaseTheme");
+      if (savedBase && savedBase !== "umbra" && THEME_PRESETS.some((t) => t.id === savedBase)) {
+        fallback = savedBase;
+      }
+    } catch {
+      // Ignore localStorage read failures
+    }
+    requested = fallback;
+  }
+  const match = THEME_PRESETS.find((t) => t.id === requested);
   const valid = match ? match.id : "aether-violet";
   state.theme = valid;
   const isClassic = valid === "classic-shelf";
+  const isUmbra = UMBRA_THEME_ENABLED && valid === "umbra";
   if (valid === "aether-violet") {
     delete document.documentElement.dataset.theme;
   } else {
     document.documentElement.dataset.theme = valid;
   }
   document.body?.classList.toggle("theme-classic-shelf", isClassic);
+  document.body?.classList.toggle("theme-umbra", isUmbra);
+  const faviconEl = document.querySelector('link[rel="icon"]');
+  if (faviconEl) {
+    faviconEl.setAttribute("href", isUmbra ? "/assets/umbra-icon.png" : "/assets/aether-icon.svg");
+  }
+  const brandBtn = document.getElementById("btn-brand-home");
+  if (brandBtn) {
+    brandBtn.setAttribute("aria-label", isUmbra ? "Umbra — Volver a Principal" : "Volver a Principal");
+  }
+  syncUmbraBrandVersion();
   syncPomodoroBackdrop(state.activeView === "pomodoro" && !state.miniMode);
   try {
     localStorage.setItem("aether.theme", valid);
-    if (valid !== "classic-shelf") {
+    if (valid !== "classic-shelf" && valid !== "umbra") {
       localStorage.setItem("aether.lastBaseTheme", valid);
     }
   } catch {
@@ -593,11 +1053,15 @@ let searchHistoryTimer = null;
 let albumFetchAbort = null;
 let albumFetchSeq = 0;
 let artistFetchInFlight = "";
+let homeArtistsPromise = null;
 let artistBackfillAttempts = 0;
 let artistBackfillTimer = null;
 let recsFetchInFlight = false;
+let homeRecsPromise = null;
 let recsBackfillAttempts = 0;
 let recsBackfillTimer = null;
+let followedReleasesPromise = null;
+let exploreDiscoveryPromise = null;
 let miniHoverCollapseTimer = null;
 let miniHoverDragging = false;
 let mainWindowForeground = !document.hidden;
@@ -646,6 +1110,7 @@ function handleAppUpdateState(upd) {
   if (!upd || typeof upd !== "object") return;
   const prevStatus = state.appUpdate?.status || "idle";
   state.appUpdate = { ...state.appUpdate, ...upd };
+  syncWhatsNewBellIndicator();
 
   if (
     (upd.status === "available" || upd.status === "downloading") &&
@@ -704,6 +1169,7 @@ function handleUpdaterState(upd) {
   const st = upd.status;
   const isTerminal = st && st !== "pending" && st !== "running";
   if (isTerminal) {
+    lilySplash.setTask?.("upd", { tag: "UPD", label: "Actualizaciones comprobadas", status: "done" });
     lilyUpdaterReady = true;
     stopUpdaterFallbackPoll();
     if (!lilyDismissScheduled && lilyEngineReady && !lilyPreloadStarted) {
@@ -715,8 +1181,11 @@ function handleUpdaterState(upd) {
       manualUpdatePending = false;
       showToast(upd.message || "Comprobación de yt-dlp finalizada");
     }
-  } else if (!lilyDismissScheduled && !lilyPreloadStarted && !connectivityCheckInFlight && !lilyEngineReady) {
-    lilySplash.setStatus("Preparando motor de audio...");
+  } else {
+    lilySplash.setTask?.("upd", { tag: "UPD", label: "Comprobando actualizaciones", status: "running" });
+    if (!lilyDismissScheduled && !lilyPreloadStarted && !connectivityCheckInFlight && !lilyEngineReady) {
+      lilySplash.setStatus("Preparando motor de audio...");
+    }
   }
   renderControlsAndStatus();
   if (state.activeView === "remote" || state.activeView === "settings") {
@@ -1152,23 +1621,29 @@ function getPlaylistItemsPayload(nextTracks) {
 
 const actions = {
   navigate(view, playlistId = null, pushHistory = true, extra = null) {
+    void flushSessionPulse({ force: false, timeoutMs: 0 }).catch(() => {});
     const curHistoryEntry = state.navHistory[state.navHistoryIndex];
     const entrySame =
       state.activeView === view &&
       state.activePlaylistId === playlistId &&
+      (view !== "remote" || (curHistoryEntry?.exploreSubView || "") === (extra?.exploreSubView || "")) &&
       (view !== "artist" || (curHistoryEntry?.artistKey || "") === (extra?.artistKey || "")) &&
       (view !== "album" || (curHistoryEntry?.albumKey || "") === (extra?.albumKey || ""));
     if (pushHistory && !entrySame) {
+      pendingScrollReset = true;
       state.navHistory = state.navHistory.slice(0, state.navHistoryIndex + 1);
       state.navHistory.push({
         view,
         playlistId,
+        exploreSubView: extra?.exploreSubView || "",
         artistKey: extra?.artistKey || "",
         artistInfo: extra?.artistInfo || null,
         albumKey: extra?.albumKey || "",
         albumInfo: extra?.albumInfo || null,
       });
       state.navHistoryIndex = state.navHistory.length - 1;
+    } else if (!entrySame) {
+      pendingScrollReset = true;
     }
     if (view !== "now-playing" && view !== "pomodoro" && state.immersiveMode) {
       state.immersiveMode = false;
@@ -1176,17 +1651,38 @@ const actions = {
     const prevView = state.activeView;
     state.activeView = view;
     state.activePlaylistId = playlistId;
+    if (view === "remote") {
+      if (extra?.exploreSubView) {
+        setUmbraExploreSubView(extra.exploreSubView);
+      } else if (prevView !== "remote") {
+        setUmbraExploreSubView(null);
+      }
+    }
     if (
       view === "remote" &&
       prevView !== "remote" &&
       state.exploreLoaded &&
       !state.remoteQuery.trim() &&
-      !state.exploreActiveParams
+      !state.exploreActiveParams &&
+      !extra?.exploreSubView
     ) {
       rotateExploreCategoryCovers();
     }
     notify("nav");
     if (view === "remote" && !state.exploreLoaded && !state.exploreLoading) {
+      actions.loadExploreDiscovery();
+    }
+  },
+  openExploreSubView(subView = "featured-releases") {
+    state.remoteQuery = "";
+    state.filterQuery = "";
+    state.exploreActiveParams = "";
+    state.exploreActiveTitle = "";
+    const globalSearch = document.getElementById("global-search-input");
+    if (globalSearch) globalSearch.value = "";
+    document.getElementById("btn-search-clear")?.classList.add("hidden");
+    actions.navigate("remote", null, true, { exploreSubView: subView });
+    if (!state.exploreLoaded && !state.exploreLoading) {
       actions.loadExploreDiscovery();
     }
   },
@@ -1205,6 +1701,9 @@ const actions = {
     renderControlsAndStatus();
     renderActiveView();
   },
+  togglePlayPause() {
+    player.togglePlayPause();
+  },
   async setTheme(themeId) {
     clearDynamicSongTheme();
     applyTheme(themeId);
@@ -1213,6 +1712,21 @@ const actions = {
       await bridge.request("config.update", { theme: state.theme });
     } catch {
       // Theme still active visually for session
+    }
+  },
+  async setStartupMode(mode) {
+    const valid = mode === "fast" ? "fast" : "full";
+    state.startupMode = valid;
+    saveStartupMode(valid);
+    if (state.appInfo?.config) {
+      state.appInfo.config.startupMode = valid;
+    }
+    notify("config");
+    showToast(`Modo de arranque: ${valid === "full" ? "Arranque completo" : "Arranque rápido"}`);
+    try {
+      await bridge.request("config.update", { startupMode: valid });
+    } catch {
+      // Still persisted in localStorage for current origin
     }
   },
   async setDownloadPauseSec(sec) {
@@ -1565,7 +2079,7 @@ const actions = {
   async loadHomeArtists() {
     if (state.offlineMode) return;
     clearTimeout(artistBackfillTimer);
-    const recommended = getRecommendedArtists(20);
+    const recommended = getRecommendedArtists(36);
     const missing = recommended
       .filter((item) => {
         const cached = state.artistSpotlights.get(item.query.toLowerCase());
@@ -1578,60 +2092,84 @@ const actions = {
       return;
     }
     const signature = missing.join("|").toLowerCase();
-    if (artistFetchInFlight === signature) return;
+    if (artistFetchInFlight === signature && homeArtistsPromise) return homeArtistsPromise;
     artistFetchInFlight = signature;
+    const wasLoading = state.homeArtistsLoading;
+    const wasFetched = state.homeArtistsFetched;
     state.homeArtistsLoading = true;
+    let updated = false;
 
-    try {
-      const res = await bridge.request("remote.artists", { names: missing });
-      const items = Array.isArray(res?.artists) ? res.artists : [];
-      let updated = false;
-      for (const item of items) {
-        if (!item?.name) continue;
-        const entry = {
-          name: item.name,
-          query: item.query || item.name,
-          browseId: item.browseId || "",
-          thumbnailUrl: item.thumbnailUrl || "",
-        };
-        if (entry.query) {
-          state.artistSpotlights.set(entry.query.toLowerCase(), entry);
+    const run = (async () => {
+      try {
+        const CHUNK_SIZE = 18;
+        for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
+          const chunk = missing.slice(i, i + CHUNK_SIZE);
+          const res = await bridge.request("remote.artists", { names: chunk });
+          const items = Array.isArray(res?.artists) ? res.artists : [];
+          for (const item of items) {
+            if (!item?.name) continue;
+            const entry = {
+              name: item.name,
+              query: item.query || item.name,
+              browseId: item.browseId || "",
+              thumbnailUrl: item.thumbnailUrl || "",
+            };
+            if (entry.query) {
+              state.artistSpotlights.set(entry.query.toLowerCase(), entry);
+            }
+            state.artistSpotlights.set(entry.name.toLowerCase(), entry);
+            if (entry.thumbnailUrl && Array.isArray(state.followedArtists)) {
+              const targetKey = entry.name.toLowerCase();
+              const queryKey = String(entry.query || "").toLowerCase();
+              for (const fa of state.followedArtists) {
+                const faKey = String(fa?.name || "").trim().toLowerCase();
+                if (!fa?.thumbnailUrl && (faKey === targetKey || (queryKey && faKey === queryKey))) {
+                  fa.thumbnailUrl = entry.thumbnailUrl;
+                  if (!fa.browseId && entry.browseId) fa.browseId = entry.browseId;
+                }
+              }
+            }
+            updated = true;
+          }
         }
-        state.artistSpotlights.set(entry.name.toLowerCase(), entry);
-        updated = true;
-      }
-      if (updated) {
+        if (updated) {
+          state.homeArtistsFetched = true;
+          saveHomeCache();
+          notify("home-artists");
+        }
+        const stillMissing = getRecommendedArtists(36).some((item) => {
+          const cached = state.artistSpotlights.get(item.query.toLowerCase());
+          return !cached || !cached.thumbnailUrl;
+        });
+        if (!stillMissing) {
+          artistBackfillAttempts = 0;
+        } else if (artistBackfillAttempts < 2) {
+          artistBackfillAttempts += 1;
+          artistBackfillTimer = setTimeout(() => {
+            actions.loadHomeArtists();
+          }, 1500);
+        }
+      } catch {
+        if (artistBackfillAttempts < 2) {
+          artistBackfillAttempts += 1;
+          artistBackfillTimer = setTimeout(() => {
+            actions.loadHomeArtists();
+          }, 1800);
+        }
+      } finally {
+        if (artistFetchInFlight === signature) {
+          artistFetchInFlight = "";
+          homeArtistsPromise = null;
+        }
+        state.homeArtistsLoading = false;
         state.homeArtistsFetched = true;
-        saveHomeCache();
-        notify("home-artists");
+        if (!updated && (wasLoading !== state.homeArtistsLoading || wasFetched !== state.homeArtistsFetched)) {
+          notify("home-artists");
+        }
       }
-      const stillMissing = getRecommendedArtists(20).some((item) => {
-        const cached = state.artistSpotlights.get(item.query.toLowerCase());
-        return !cached || !cached.thumbnailUrl;
-      });
-      if (!stillMissing) {
-        artistBackfillAttempts = 0;
-      } else if (artistBackfillAttempts < 2) {
-        artistBackfillAttempts += 1;
-        artistBackfillTimer = setTimeout(() => {
-          actions.loadHomeArtists();
-        }, 1500);
-      }
-    } catch {
-      if (artistBackfillAttempts < 2) {
-        artistBackfillAttempts += 1;
-        artistBackfillTimer = setTimeout(() => {
-          actions.loadHomeArtists();
-        }, 1800);
-      }
-    } finally {
-      if (artistFetchInFlight === signature) {
-        artistFetchInFlight = "";
-      }
-      state.homeArtistsLoading = false;
-      state.homeArtistsFetched = true;
-      notify("home-artists");
-    }
+    })();
+    homeArtistsPromise = run;
+    return run;
   },
   async loadHomeRecommendations() {
     if (state.offlineMode) return;
@@ -1645,51 +2183,56 @@ const actions = {
       state.homeRecsFetched = true;
       return;
     }
-    if (recsFetchInFlight) return;
+    if (recsFetchInFlight && homeRecsPromise) return homeRecsPromise;
     recsFetchInFlight = true;
-    try {
-      const res = await bridge.request("remote.recommendations", {
-        items: missingItems,
-      });
-      const resolved = Array.isArray(res?.recommendations) ? res.recommendations : [];
-      if (resolved.length > 0) {
-        const hitMap = new Map(resolved.filter((item) => item?.id).map((item) => [item.id, item]));
-        state.recommendations = current.map((base) => {
-          const hit = hitMap.get(base.id);
-          if (!hit) return base;
-          return {
-            ...base,
-            playlistId: hit.playlistId || base.playlistId || "",
-            thumbnailUrl: hit.thumbnailUrl || base.thumbnailUrl || "",
-          };
+    const run = (async () => {
+      try {
+        const res = await bridge.request("remote.recommendations", {
+          items: missingItems,
         });
+        const resolved = Array.isArray(res?.recommendations) ? res.recommendations : [];
+        if (resolved.length > 0) {
+          const hitMap = new Map(resolved.filter((item) => item?.id).map((item) => [item.id, item]));
+          state.recommendations = current.map((base) => {
+            const hit = hitMap.get(base.id);
+            if (!hit) return base;
+            return {
+              ...base,
+              playlistId: hit.playlistId || base.playlistId || "",
+              thumbnailUrl: hit.thumbnailUrl || base.thumbnailUrl || "",
+            };
+          });
+        }
+        const stillMissing = state.recommendations.some((r) => !r.thumbnailUrl);
+        saveHomeCache();
+        if (!stillMissing) {
+          recsBackfillAttempts = 0;
+          state.homeRecsFetched = true;
+        } else if (recsBackfillAttempts < 3) {
+          recsBackfillAttempts += 1;
+          recsBackfillTimer = setTimeout(() => {
+            actions.loadHomeRecommendations();
+          }, 1600);
+        } else {
+          state.homeRecsFetched = true;
+        }
+      } catch {
+        if (recsBackfillAttempts < 3) {
+          recsBackfillAttempts += 1;
+          recsBackfillTimer = setTimeout(() => {
+            actions.loadHomeRecommendations();
+          }, 1800);
+        } else {
+          state.homeRecsFetched = true;
+        }
+      } finally {
+        recsFetchInFlight = false;
+        homeRecsPromise = null;
+        notify("home-artists");
       }
-      const stillMissing = state.recommendations.some((r) => !r.thumbnailUrl);
-      saveHomeCache();
-      if (!stillMissing) {
-        recsBackfillAttempts = 0;
-        state.homeRecsFetched = true;
-      } else if (recsBackfillAttempts < 3) {
-        recsBackfillAttempts += 1;
-        recsBackfillTimer = setTimeout(() => {
-          actions.loadHomeRecommendations();
-        }, 1600);
-      } else {
-        state.homeRecsFetched = true;
-      }
-    } catch {
-      if (recsBackfillAttempts < 3) {
-        recsBackfillAttempts += 1;
-        recsBackfillTimer = setTimeout(() => {
-          actions.loadHomeRecommendations();
-        }, 1800);
-      } else {
-        state.homeRecsFetched = true;
-      }
-    } finally {
-      recsFetchInFlight = false;
-      notify("home-artists");
-    }
+    })();
+    homeRecsPromise = run;
+    return run;
   },
   async playRecommendation(rec) {
     if (!rec) return;
@@ -1814,29 +2357,35 @@ const actions = {
   },
   async loadExploreDiscovery(force = false) {
     if (state.offlineMode) return;
-    if (state.exploreLoading || (state.exploreLoaded && !force)) return;
+    if (state.exploreLoading && exploreDiscoveryPromise) return exploreDiscoveryPromise;
+    if (state.exploreLoaded && !force) return;
     state.exploreLoading = true;
     startExploreSlowTimer();
     if (state.activeView === "remote") notify("remote");
-    try {
-      const res = await bridge.request("remote.explore");
-      state.exploreMoods = Array.isArray(res?.moods) ? res.moods : [];
-      state.exploreGenres = Array.isArray(res?.genres) ? res.genres : [];
-      state.exploreActiveParams = res?.activeParams || "";
-      state.exploreActiveTitle = res?.activeTitle || "";
-      state.explorePlaylists = Array.isArray(res?.playlists) ? res.playlists : [];
-      state.exploreLoaded = state.exploreMoods.length > 0 || state.exploreGenres.length > 0;
-      if (state.exploreLoaded) {
-        rotateExploreCategoryCovers();
-        state.exploreJustLoaded = true;
+    const run = (async () => {
+      try {
+        const res = await bridge.request("remote.explore");
+        state.exploreMoods = Array.isArray(res?.moods) ? res.moods : [];
+        state.exploreGenres = Array.isArray(res?.genres) ? res.genres : [];
+        state.exploreActiveParams = res?.activeParams || "";
+        state.exploreActiveTitle = res?.activeTitle || "";
+        state.explorePlaylists = Array.isArray(res?.playlists) ? res.playlists : [];
+        state.exploreLoaded = state.exploreMoods.length > 0 || state.exploreGenres.length > 0;
+        if (state.exploreLoaded) {
+          rotateExploreCategoryCovers();
+          state.exploreJustLoaded = true;
+        }
+      } catch {
+        // Quiet fallback; Explorar view offers retry button
+      } finally {
+        stopExploreSlowTimer();
+        state.exploreLoading = false;
+        exploreDiscoveryPromise = null;
+        if (state.activeView === "remote") notify("remote");
       }
-    } catch {
-      // Quiet fallback; Explorar view offers retry button
-    } finally {
-      stopExploreSlowTimer();
-      state.exploreLoading = false;
-      if (state.activeView === "remote") notify("remote");
-    }
+    })();
+    exploreDiscoveryPromise = run;
+    return run;
   },
   async reconnectOnline() {
     if (state.reconnecting) return false;
@@ -1879,63 +2428,69 @@ const actions = {
   },
   async loadFollowedReleases(force = false) {
     if (state.offlineMode) return;
-    if (state.homeRevalidating) return;
+    if (state.homeRevalidating && followedReleasesPromise) return followedReleasesPromise;
     const followed = Array.isArray(state.followedArtists) ? state.followedArtists : [];
     if (followed.length === 0) return;
-    if (!force && Array.isArray(state.followedReleases) && state.followedReleases.length >= 4) {
+    if (!force && Array.isArray(state.followedReleases) && state.followedReleases.length >= 6) {
       return;
     }
 
     state.homeRevalidating = true;
-    try {
-      const start = state.homeSessionSeed % followed.length;
-      const picked = [];
-      for (let i = 0; i < Math.min(3, followed.length); i += 1) {
-        picked.push(followed[(start + i) % followed.length]);
-      }
+    const run = (async () => {
+      try {
+        const start = state.homeSessionSeed % followed.length;
+        const picked = [];
+        for (let i = 0; i < Math.min(5, followed.length); i += 1) {
+          picked.push(followed[(start + i) % followed.length]);
+        }
 
-      const collected = [];
-      const seen = new Set();
-      for (const art of picked) {
-        try {
-          const res = await bridge.request("remote.artist", {
-            browseId: art.browseId || "",
-            name: art.name || "",
-          });
-          const albums = Array.isArray(res?.albums) ? res.albums : [];
-          for (const alb of albums.slice(0, 2)) {
-            if (!alb?.browseId || !alb?.title || seen.has(alb.browseId)) continue;
-            seen.add(alb.browseId);
-            collected.push({
-              browseId: alb.browseId,
-              title: alb.title,
-              year: alb.year || "",
-              type: alb.type || "Lanzamiento",
-              thumbnailUrl: alb.thumbnailUrl || "",
-              artistName: res?.artist?.name || art.name || "",
-              artistBrowseId: res?.artist?.browseId || art.browseId || "",
+        const collected = [];
+        const seen = new Set();
+        for (const art of picked) {
+          try {
+            const res = await bridge.request("remote.artist", {
+              browseId: art.browseId || "",
+              name: art.name || "",
             });
+            const albums = Array.isArray(res?.albums) ? res.albums : [];
+            for (const alb of albums.slice(0, 4)) {
+              if (!alb?.browseId || !alb?.title || seen.has(alb.browseId)) continue;
+              seen.add(alb.browseId);
+              collected.push({
+                browseId: alb.browseId,
+                title: alb.title,
+                year: alb.year || "",
+                type: alb.type || "Lanzamiento",
+                trackCount: Number(alb.trackCount) || 0,
+                thumbnailUrl: alb.thumbnailUrl || "",
+                artistName: extractReleaseArtistName(alb, res?.artist?.name || art.name || ""),
+                artistBrowseId: res?.artist?.browseId || art.browseId || "",
+              });
+            }
+          } catch {
+            // Skip individual artist failures quietly
           }
-        } catch {
-          // Skip individual artist failures quietly
         }
-      }
 
-      if (collected.length > 0) {
-        const merged = [...collected];
-        for (const oldRel of state.followedReleases || []) {
-          if (oldRel?.browseId && !seen.has(oldRel.browseId)) {
-            seen.add(oldRel.browseId);
-            merged.push(oldRel);
+        if (collected.length > 0) {
+          const merged = [...collected];
+          for (const oldRel of state.followedReleases || []) {
+            if (oldRel?.browseId && !seen.has(oldRel.browseId)) {
+              seen.add(oldRel.browseId);
+              merged.push(oldRel);
+            }
           }
+          state.followedReleases = merged.slice(0, 18);
+          saveHomeCache();
+          notify("home-artists");
         }
-        state.followedReleases = merged.slice(0, 12);
-        saveHomeCache();
-        notify("home-artists");
+      } finally {
+        state.homeRevalidating = false;
+        followedReleasesPromise = null;
       }
-    } finally {
-      state.homeRevalidating = false;
-    }
+    })();
+    followedReleasesPromise = run;
+    return run;
   },
   refreshHomeMix() {
     state.homeSessionSeed = (state.homeSessionSeed + 7919) % 100000;
@@ -2054,7 +2609,7 @@ const actions = {
     const preview = {
       browseId,
       title: album.title || "Álbum",
-      artist: album.artist || artistInfo?.name || "",
+      artist: extractReleaseArtistName(album, artistInfo?.name || state.activeArtistProfile?.artist?.name || ""),
       artistBrowseId: album.artistBrowseId || artistInfo?.browseId || "",
       year: album.year || "",
       thumbnailUrl: album.thumbnailUrl || "",
@@ -2091,7 +2646,7 @@ const actions = {
         const merged = {
           browseId,
           title: res.title || preview.title,
-          artist: res.artist || preview.artist || "Artista",
+          artist: extractReleaseArtistName(res, preview.artist || "Artista"),
           artistBrowseId: res.artistBrowseId || preview.artistBrowseId || "",
           year: res.year || preview.year || "",
           trackCount: res.trackCount ?? res.tracks.length,
@@ -2314,6 +2869,11 @@ const actions = {
             if (res?.config) {
               if (state.appInfo) state.appInfo.config = res.config;
               applyTheme(res.config.theme || "aether-violet");
+              const impStartupMode = String(res.config.startupMode || "").trim().toLowerCase();
+              if (impStartupMode === "fast" || impStartupMode === "full") {
+                state.startupMode = impStartupMode;
+                saveStartupMode(impStartupMode);
+              }
               state.downloadPauseSec = Number.isFinite(res.config.downloadPauseSec) ? res.config.downloadPauseSec : 5;
               state.autoplay = res.config.autoplay !== undefined ? Boolean(res.config.autoplay) : true;
               state.shuffle = Boolean(res.config.shuffle);
@@ -2953,6 +3513,26 @@ function mountCurrentView(container) {
   }
 }
 
+let pendingScrollReset = false;
+
+function resetMainScroll(container) {
+  if (container) {
+    container.scrollTop = 0;
+    container.scrollLeft = 0;
+  }
+  const mainEl = document.querySelector(".main-content");
+  if (mainEl) {
+    mainEl.scrollTop = 0;
+  }
+  if (document.documentElement) document.documentElement.scrollTop = 0;
+  if (document.body) document.body.scrollTop = 0;
+  try {
+    window.scrollTo(0, 0);
+  } catch {
+    // Ignore unsupported scrollTo environments
+  }
+}
+
 function renderActiveView() {
   const container = document.getElementById("view-container");
   if (!container) return;
@@ -2960,12 +3540,20 @@ function renderActiveView() {
   const prevViewKey = lastAnimatedViewKey;
   const isViewChange = nextViewKey !== prevViewKey;
   lastAnimatedViewKey = nextViewKey;
+  if (isViewChange) {
+    pendingScrollReset = true;
+  }
 
   if (!isViewChange) {
     clearTimeout(viewExitTimer);
     viewExitTimer = null;
     container.classList.remove("view-exit");
     mountCurrentView(container);
+    if (pendingScrollReset) {
+      pendingScrollReset = false;
+      resetMainScroll(container);
+      requestAnimationFrame(() => resetMainScroll(container));
+    }
     return;
   }
 
@@ -2984,7 +3572,12 @@ function renderActiveView() {
       viewExitTimer = null;
       container.classList.remove("view-exit");
       mountCurrentView(container);
-      container.scrollTop = 0;
+      pendingScrollReset = false;
+      resetMainScroll(container);
+      requestAnimationFrame(() => {
+        resetMainScroll(container);
+        promoteVisibleImages(container, { forceAll: false });
+      });
       void container.offsetWidth;
       container.classList.add("view-enter");
       viewEnterTimer = setTimeout(() => {
@@ -2996,7 +3589,12 @@ function renderActiveView() {
   } else {
     container.classList.remove("view-exit", "view-enter");
     mountCurrentView(container);
-    container.scrollTop = 0;
+    pendingScrollReset = false;
+    resetMainScroll(container);
+    requestAnimationFrame(() => {
+      resetMainScroll(container);
+      promoteVisibleImages(container, { forceAll: false });
+    });
     if (!reduced) {
       void container.offsetWidth;
       container.classList.add("view-enter");
@@ -3012,6 +3610,21 @@ function renderActiveView() {
 function renderAll(reason) {
   if (reason === "volume") {
     renderControlsAndStatus();
+    return;
+  }
+
+  if (reason === "lyrics" || reason === "related" || reason === "queue") {
+    if (state.activeView === "now-playing") {
+      renderActiveView();
+    }
+    return;
+  }
+
+  if (reason === "controls") {
+    renderControlsAndStatus();
+    if (state.activeView === "now-playing") {
+      renderActiveView();
+    }
     return;
   }
 
@@ -3256,6 +3869,16 @@ function wireEvents() {
 
   document.getElementById("btn-sidebar-new-playlist").addEventListener("click", () => actions.openCreatePlaylistModal());
 
+  document.getElementById("btn-whats-new-indicator")?.addEventListener("click", () => {
+    const currentVersion = state.appInfo?.version || state.appUpdate?.currentVersion || getAppVersion();
+    markWhatsNewAsRead(currentVersion);
+    openWhatsNewModal({
+      currentVersion,
+      releaseNotes: state.appUpdate?.releaseNotes || "",
+      onDismiss: (dismissedVer) => markWhatsNewAsRead(dismissedVer),
+    });
+  });
+
   document.getElementById("btn-win-min")?.addEventListener("click", () => {
     bridge.request("window.minimize").catch(() => {});
   });
@@ -3267,13 +3890,15 @@ function wireEvents() {
       // Ignore outside native window
     }
   });
-  document.getElementById("btn-win-close")?.addEventListener("click", () => {
+  document.getElementById("btn-win-close")?.addEventListener("click", async () => {
+    await flushSessionPulse({ force: false, timeoutMs: 350 }).catch(() => {});
     bridge.request("window.close").catch(() => {});
   });
   document.getElementById("btn-offline-pill")?.addEventListener("click", () => {
     actions.reconnectOnline();
   });
-  document.getElementById("lily-boot-close")?.addEventListener("click", () => {
+  document.getElementById("lily-boot-close")?.addEventListener("click", async () => {
+    await flushSessionPulse({ force: false, timeoutMs: 350 }).catch(() => {});
     bridge.request("window.close").catch(() => {});
   });
 
@@ -3510,6 +4135,24 @@ async function bootstrap() {
     }
   });
 
+  window.addEventListener("aether:artist-thumb-failed", (ev) => {
+    const rawName = String(ev?.detail?.name || "").trim();
+    if (!rawName || state.offlineMode) return;
+    const key = rawName.toLowerCase();
+    const existing = state.artistSpotlights.get(key);
+    if (existing) {
+      existing.thumbnailUrl = "";
+    }
+    if (Array.isArray(state.followedArtists)) {
+      for (const fa of state.followedArtists) {
+        if (String(fa?.name || "").trim().toLowerCase() === key) {
+          fa.thumbnailUrl = "";
+        }
+      }
+    }
+    actions.loadHomeArtists();
+  });
+
   startSplashWatchdog();
   logBoot("bootstrap:start", `theme=${state.theme || "aether-violet"}`);
   wireEvents();
@@ -3525,7 +4168,9 @@ async function bootstrap() {
     }
   });
   pomodoro.subscribe((snap) => syncPomodoroUi(snap));
-  subscribe((_, reason) => renderAll(reason));
+  subscribe((_, reason) => {
+    if (!isBootstrappingState) renderAll(reason);
+  });
 
   bridge.on("updater.status", (payload) => {
     if (payload) {
@@ -3546,8 +4191,10 @@ async function bootstrap() {
     }
     if (payload?.ready || payload?.state === "ready") {
       lilyEngineReady = true;
+      markBootPerf("engineReady");
+      notifyUmbraEngineReady();
       retryFailedRemoteImages();
-      if (internetState === "online" && !lilyDismissScheduled) {
+      if (internetState === "online" && !lilyPreloadStarted) {
         startInitialPreloadAndDismiss(false);
       }
     } else if (payload?.state === "error" || payload?.state === "unavailable") {
@@ -3606,15 +4253,39 @@ async function bootstrap() {
   });
 
   try {
+    lilySplash.setTask?.("init", { tag: "INIT", label: "Entorno listo", status: "done" });
+    let dataDone = 0;
+    lilySplash.setTask?.("data", {
+      tag: "DATA",
+      label: "Verificando datos locales",
+      done: 0,
+      total: 4,
+      status: "running",
+    });
+    const trackDataStep = (p) => {
+      const onStep = () => {
+        dataDone += 1;
+        lilySplash.setTask?.("data", {
+          tag: "DATA",
+          label: "Verificando datos locales",
+          done: Math.min(dataDone, 4),
+          total: 4,
+          status: dataDone >= 4 ? "done" : "running",
+        });
+      };
+      Promise.resolve(p).then(onStep, onStep);
+      return p;
+    };
     const [info, lib, pls, favs] = await Promise.all([
-      bridge.request("app.info"),
-      bridge.request("library.list"),
-      bridge.request("playlists.list"),
-      bridge.request("favorites.list"),
+      trackDataStep(bridge.request("app.info")),
+      trackDataStep(bridge.request("library.list")),
+      trackDataStep(bridge.request("playlists.list")),
+      trackDataStep(bridge.request("favorites.list")),
     ]);
 
     state.appInfo = info;
     syncBrandFromAppInfo(info);
+    syncUmbraBrandVersion();
     state.launchAtStartup = Boolean(info?.launchAtStartup);
     if (info?.window) {
       syncWindowMaximizeIcon(Boolean(info.window.maximized));
@@ -3633,10 +4304,9 @@ async function bootstrap() {
         state.miniPosition = normalizeMiniPosition(info.config.miniPosition);
       }
       const cfgSeenVer = String(info.config.lastSeenChangelogVersion || "").trim();
-      if (cfgSeenVer) {
-        state.lastSeenChangelogVersion = cfgSeenVer;
-        saveLastSeenChangelogVersion(cfgSeenVer);
-      }
+      state.lastSeenChangelogVersion = cfgSeenVer;
+      saveLastSeenChangelogVersion(cfgSeenVer);
+      whatsNewConfigLoaded = true;
       const cfgOnboardVer = String(info.config.onboardingCompletedVersion || "").trim();
       if (cfgOnboardVer) {
         state.onboardingCompletedVersion = cfgOnboardVer;
@@ -3646,7 +4316,33 @@ async function bootstrap() {
         state.skipIntro = info.config.skipIntro;
         saveSkipIntro(info.config.skipIntro);
       }
-      applyTheme(info.config.theme || "aether-violet");
+      const umbra16Applied = Boolean(info.config.umbra16DefaultApplied);
+      saveUmbra16DefaultApplied(umbra16Applied);
+      let initialTheme = info.config.theme || "aether-violet";
+      if (UMBRA_THEME_ENABLED && !umbra16Applied) {
+        if (initialTheme && initialTheme !== "classic-shelf" && initialTheme !== "umbra") {
+          try {
+            localStorage.setItem("aether.lastBaseTheme", initialTheme);
+          } catch {
+            // Ignore localStorage failures
+          }
+        }
+        initialTheme = "umbra";
+        saveUmbra16DefaultApplied(true);
+        bridge.request("config.update", { theme: "umbra", umbra16DefaultApplied: true }).catch(() => {});
+      }
+      applyTheme(initialTheme);
+      const cfgStartupMode = String(info.config.startupMode || "").trim().toLowerCase();
+      if (cfgStartupMode === "fast" || cfgStartupMode === "full") {
+        state.startupMode = cfgStartupMode;
+        saveStartupMode(cfgStartupMode);
+      } else {
+        state.startupMode = loadStartupMode();
+      }
+      if (window.__aetherBootPerf) {
+        window.__aetherBootPerf.mode = state.startupMode;
+      }
+      lilyMinDoneAt = bootT0 + (state.startupMode === "fast" ? 240 : 750);
       state.recentArtists = (Array.isArray(info.config.recentArtists) ? info.config.recentArtists : []).filter((a) =>
         isRealArtistName(a)
       );
@@ -3657,6 +4353,7 @@ async function bootstrap() {
     if (info?.appUpdate) {
       state.appUpdate = { ...state.appUpdate, ...info.appUpdate };
     }
+    syncWhatsNewBellIndicator();
     if (info?.engine?.updater) {
       handleUpdaterState(info.engine.updater);
       if (info.engine.updater.status === "running" || info.engine.updater.status === "pending") {
@@ -3664,19 +4361,32 @@ async function bootstrap() {
       }
     }
 
-    setTracks(lib?.tracks || [], lib?.folder);
-    setPlaylists(pls?.playlists || []);
-    setFavorites(favs?.favorites || []);
-    hydrateHomeCache();
+    isBootstrappingState = true;
+    try {
+      setTracks(lib?.tracks || [], lib?.folder);
+      setPlaylists(pls?.playlists || []);
+      setFavorites(favs?.favorites || []);
+      hydrateHomeCache();
+    } finally {
+      isBootstrappingState = false;
+    }
     player._syncNowPlaying();
     renderAll("init");
+    markBootPerf("firstPaint", `mode=${state.startupMode}`);
 
     if (info?.engine?.ready || info?.engine?.state === "ready") {
       lilyEngineReady = true;
+      markBootPerf("engineReady", "fromAppInfo");
+      notifyUmbraEngineReady();
     }
     logBoot("bootstrap:info", `version=${info?.version || "?"} engineState=${info?.engine?.state || "?"} src=${info?.engine?.pythonSource || ""}`);
 
-    await verifyStartupReadiness(false);
+    if (state.startupMode === "fast") {
+      dismissSplashOnce(false, { immediate: true });
+      verifyStartupReadiness(false).catch(() => {});
+    } else {
+      await verifyStartupReadiness(false);
+    }
     if (internetState === "online" && !lilyEngineReady) {
       // Safety fallback if engine event takes too long after connectivity succeeds
       setTimeout(() => {

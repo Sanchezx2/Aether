@@ -99,6 +99,14 @@
   filter: drop-shadow(0 4px 12px var(--accent-glow));
 }
 
+.brand-umbra-lockup {
+  display: none;
+}
+
+.umbra-player-sleep-slot {
+  display: none;
+}
+
 .nav-group {
   position: relative;
   display: flex;

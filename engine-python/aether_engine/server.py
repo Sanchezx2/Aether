@@ -165,8 +165,15 @@ class EngineHTTPServer(ThreadingHTTPServer):
         self.updater = updater
         self.remote_provider = HybridRemoteProvider()
         self.thumb_cache = _ThumbnailCache()
-        self.thumb_session = _build_thumb_session()
+        self._thumb_thread_local = threading.local()
         super().__init__(server_address, EngineRequestHandler)
+
+    def get_thumb_session(self) -> Any:
+        session = getattr(self._thumb_thread_local, "session", None)
+        if session is None:
+            session = _build_thumb_session()
+            self._thumb_thread_local.session = session
+        return session
 
 
 class EngineRequestHandler(BaseHTTPRequestHandler):
@@ -307,19 +314,19 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
             self._send_bytes(HTTPStatus.OK, cached[0], cached[1], cache_control="public, max-age=3600")
             return
 
-        thumb_session = getattr(self.server, "thumb_session", None)
+        thumb_session = self.server.get_thumb_session()  # type: ignore[attr-defined]
         try:
             if thumb_session is not None:
-                resp = thumb_session.get(target_url, timeout=6.0)
-                resp.raise_for_status()
-                data = resp.content
-                if len(data) > 5 * 1024 * 1024:
-                    self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "thumbnail_too_large"})
+                with thumb_session.get(target_url, timeout=(3.0, 6.0)) as resp:
+                    resp.raise_for_status()
+                    data = resp.content
+                    if len(data) > 5 * 1024 * 1024:
+                        self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "thumbnail_too_large"})
+                        return
+                    ctype = resp.headers.get("Content-Type") or "image/jpeg"
+                    cache.put(target_url, ctype, data)
+                    self._send_bytes(HTTPStatus.OK, ctype, data, cache_control="public, max-age=3600")
                     return
-                ctype = resp.headers.get("Content-Type") or "image/jpeg"
-                cache.put(target_url, ctype, data)
-                self._send_bytes(HTTPStatus.OK, ctype, data, cache_control="public, max-age=3600")
-                return
 
             req = urllib.request.Request(
                 target_url,
@@ -463,7 +470,11 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/remote/explore":
             try:
-                data = provider.get_explore_discovery()
+                qs = parse_qs(parsed.query)
+                force_flag = (qs.get("force") or [""])[0].strip().lower() in ("1", "true", "yes") or (
+                    (qs.get("nocache") or [""])[0].strip().lower() in ("1", "true", "yes")
+                )
+                data = provider.get_explore_discovery(force=force_flag)
                 self._send_json(HTTPStatus.OK, {"ok": True, **data})
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "explore_failed", "message": str(exc)})

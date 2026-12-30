@@ -1,4 +1,4 @@
-import { bindRemoteImages, buildThumbUrl, getTrackKey, isTrackFavorite } from "./state.js";
+import { bindRemoteImages, buildThumbUrl, formatSongCountLabel, getTrackKey, isTrackFavorite } from "./state.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -109,7 +109,7 @@ export function renderClassicPlaylistsPrototype(container, config) {
             <span class="cs-pl-led${isActive ? " is-on" : ""}" aria-hidden="true"></span>
             <span class="cs-pl-sleeve-meta">
               <span class="cs-pl-sleeve-name">${escapeHtml(pl.name)}</span>
-              <span class="cs-pl-sleeve-count">${count} ${count === 1 ? "pista" : "pistas"}</span>
+              <span class="cs-pl-sleeve-count">${formatSongCountLabel(count)}</span>
             </span>
           </span>
         </button>
@@ -125,7 +125,7 @@ export function renderClassicPlaylistsPrototype(container, config) {
       ? `
         <div class="cs-pl-tracks-empty">
           <p class="cs-pl-empty-title">Playlist vacía</p>
-          <p class="cs-pl-empty-desc">Añade pistas locales o remotas usando <strong>+ Playlist</strong>.</p>
+          <p class="cs-pl-empty-desc">Añade canciones locales o remotas usando <strong>+ Playlist</strong>.</p>
           <button id="cs-pl-go-lib" class="btn btn-primary btn-sm" type="button">Ir a Biblioteca</button>
         </div>
       `
@@ -181,7 +181,7 @@ export function renderClassicPlaylistsPrototype(container, config) {
       <div class="cs-pl-topbar">
         <div class="cs-pl-heading-group">
           <span class="cs-pl-plaque">TUS PLAYLISTS</span>
-          <span class="cs-pl-summary">${list.length} ${list.length === 1 ? "playlist" : "playlists"} · ${totalSavedTracks} ${totalSavedTracks === 1 ? "pista" : "pistas"}</span>
+          <span class="cs-pl-summary">${list.length} ${list.length === 1 ? "playlist" : "playlists"} · ${formatSongCountLabel(totalSavedTracks)}</span>
         </div>
         <div class="cs-pl-toolbar-actions">
           <button id="cs-pl-new-btn" class="btn btn-secondary btn-sm" type="button">+ Nueva playlist</button>
@@ -212,7 +212,7 @@ export function renderClassicPlaylistsPrototype(container, config) {
           </span>
           <div class="cs-pl-panel-meta">
             <h2 class="cs-pl-panel-title">${escapeHtml(activePl.name)}</h2>
-            <p class="cs-pl-panel-sub">${escapeHtml(activePl.description || "Playlist personal")} · ${resolvedTracks.length} ${resolvedTracks.length === 1 ? "pista" : "pistas"}</p>
+            <p class="cs-pl-panel-sub">${escapeHtml(activePl.description || "Playlist personal")} · ${formatSongCountLabel(resolvedTracks.length)}</p>
           </div>
           <span class="cs-pl-panel-status">
             <span class="cs-pl-led is-on" aria-hidden="true"></span>

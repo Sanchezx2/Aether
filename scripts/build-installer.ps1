@@ -46,6 +46,10 @@ Copy-Item -Path $IconSrc -Destination (Join-Path $StageDir "aether.ico") -Force
 
 # 2. UI assets
 Copy-Item -Path (Join-Path $RootDir "ui") -Destination (Join-Path $StageDir "ui") -Recurse -Force
+$IncludeUmbraAssets = $true
+if (-not $IncludeUmbraAssets) {
+    Get-ChildItem -Path (Join-Path $StageDir "ui\assets") -Filter "umbreon-splash*" -ErrorAction SilentlyContinue | Remove-Item -Force
+}
 
 # 3. Python engine source (strictly no .venv / __pycache__ / pip during packaging)
 $EngineSrc = Join-Path $RootDir "engine-python"

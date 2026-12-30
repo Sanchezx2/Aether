@@ -12,6 +12,7 @@ struct AppPaths {
     std::filesystem::path config_file;
     std::filesystem::path playlists_file;
     std::filesystem::path favorites_file;
+    std::filesystem::path pulse_file;
     std::filesystem::path webview_user_data_dir;
     std::filesystem::path logs_dir;
     std::filesystem::path updates_dir;       // %LOCALAPPDATA%\<AppDataFolder>\updates

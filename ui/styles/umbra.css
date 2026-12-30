@@ -1,0 +1,4868 @@
+/* =====================================================================
+   UMBRA (Experimental v2.0.0)
+   100% isolated under :root[data-theme="umbra"].
+   Strict minimalist editorial palette:
+     - Main background:     #0D0E10
+     - Sidebar / Player:    #09090B + 1px rgba(255,255,255,0.05) dividers
+     - Surfaces / Cards:    #141518 (hover #1B1D21)
+     - Single Accent:       #E5A93B
+     - Text Primary / Sec:  #F4F4F5 / #A1A1AA
+   ===================================================================== */
+
+:root[data-theme="umbra"] {
+  --bg-base: #0D0E10;
+  --bg-main: #0D0E10;
+  --bg: #0D0E10;
+  --ambient-base: #0D0E10;
+  --ambient-halo: transparent;
+  --ambient-c1: transparent;
+  --ambient-c2: transparent;
+  --ambient-opacity: 0;
+
+  --umbra-chrome: #09090B;
+  --umbra-surface: #141518;
+  --umbra-surface-hover: #1B1D21;
+  --umbra-divider: rgba(255, 255, 255, 0.05);
+  --umbra-border-hover: rgba(255, 255, 255, 0.10);
+
+  --bg-elevated: #141518;
+  --bg-surface: #141518;
+  --bg-hover: #1B1D21;
+  --bg-active: #1B1D21;
+
+  --surface: #141518;
+  --surface-1: #141518;
+  --surface-2: #141518;
+  --surface-3: #1B1D21;
+
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(255, 255, 255, 0.10);
+
+  --glass-bg: #141518;
+  --glass-bg-top: #141518;
+  --glass-border: rgba(255, 255, 255, 0.05);
+  --glass-highlight: rgba(255, 255, 255, 0.04);
+
+  --capsule-bg: #09090B;
+  --player-glass-top: #09090B;
+  --player-glass-bg: #09090B;
+
+  --accent: #E5A93B;
+  --accent-hover: #F0BC59;
+  --accent-soft: rgba(229, 169, 59, 0.14);
+  --accent-glow: rgba(229, 169, 59, 0.22);
+
+  --cover-accent: #E5A93B;
+  --cover-accent-fg: #09090B;
+  --cover-surface: #141518;
+  --cover-border: rgba(229, 169, 59, 0.32);
+  --cover-soft: rgba(229, 169, 59, 0.14);
+  --cover-glow: rgba(229, 169, 59, 0.22);
+
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+
+  --font-display: "Playfair Display", "Cinzel", "Bodoni MT", "Palatino Linotype", Georgia, serif;
+  --player-style: umbra-dock;
+  --player-height: 76px;
+  --sidebar-bottom-clearance: 84px;
+  --view-bottom-clearance: 104px;
+
+  --skeleton-base: #141518;
+  --skeleton-highlight: rgba(255, 255, 255, 0.04);
+}
+
+/* ---------------------------------------------------------------------
+   Backdrop & Main Shell
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .ambient-backdrop {
+  background: #0D0E10;
+}
+
+:root[data-theme="umbra"] .ambient-cover,
+:root[data-theme="umbra"] .ambient-glow {
+  display: none;
+  opacity: 0;
+}
+
+:root[data-theme="umbra"] .app-shell {
+  background: #0D0E10;
+}
+
+:root[data-theme="umbra"] .main-area {
+  background: #0D0E10;
+}
+
+:root[data-theme="umbra"] .view-container {
+  background: #0D0E10;
+  padding: 20px 32px 28px;
+  box-sizing: border-box;
+}
+
+:root[data-theme="umbra"] .app-shell:not(.no-track) .view-container {
+  padding-bottom: var(--view-bottom-clearance);
+}
+
+/* ---------------------------------------------------------------------
+   Keyboard Focus Ring (single accent #E5A93B)
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] :is(button, input, [tabindex="0"]):focus-visible {
+  outline: 2px solid #E5A93B;
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------
+   Left Sidebar (#09090B + crisp 1px dividers)
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .sidebar {
+  background: #09090B;
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .brand {
+  padding: 0 6px 14px;
+}
+
+:root[data-theme="umbra"] .brand-logo {
+  display: none;
+  filter: none;
+}
+
+:root[data-theme="umbra"] .brand-umbra-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  height: 42px;
+}
+
+:root[data-theme="umbra"] .brand-umbra-icon {
+  width: 42px;
+  height: 42px;
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter:
+    drop-shadow(0 0 1px rgba(244, 244, 245, 0.28))
+    drop-shadow(0 2px 8px rgba(229, 169, 59, 0.18));
+}
+
+:root[data-theme="umbra"] .brand-umbra-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #F4F4F5;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .brand-umbra-name {
+  font: inherit;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .brand-umbra-version {
+  font: inherit;
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .nav-active-pill {
+  border-radius: 8px;
+  background: #141518;
+  box-shadow:
+    inset 2px 0 0 #E5A93B,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .nav-item {
+  border-radius: 8px;
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .nav-item:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .nav-group .nav-item.active:hover {
+  background: transparent;
+}
+
+:root[data-theme="umbra"] .nav-item.active {
+  background: #141518;
+  box-shadow:
+    inset 2px 0 0 #E5A93B,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .nav-group .nav-item.active {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .nav-item.active svg {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .sidebar-folder-toggle {
+  color: #71717A;
+}
+
+:root[data-theme="umbra"] .sidebar-folder-toggle:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .sidebar-artist-item,
+:root[data-theme="umbra"] .playlist-nav-item {
+  border-radius: 8px;
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .sidebar-artist-item:hover,
+:root[data-theme="umbra"] .playlist-nav-item:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .sidebar-artist-item.active,
+:root[data-theme="umbra"] .playlist-nav-item.active {
+  background: #141518;
+  box-shadow:
+    inset 2px 0 0 #E5A93B,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .sidebar-artist-avatar {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .sidebar-footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* ---------------------------------------------------------------------
+   Topbar & Search
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .topbar {
+  background: #0D0E10;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .search-box {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .search-box:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+:root[data-theme="umbra"] .search-box:focus-within {
+  background: #141518;
+  border-color: #D4A359;
+  box-shadow: 0 0 0 2px rgba(212, 163, 89, 0.22);
+}
+
+:root[data-theme="umbra"] .search-box input,
+:root[data-theme="umbra"] .search-box input:focus,
+:root[data-theme="umbra"] .search-box input:focus-visible,
+:root[data-theme="umbra"] #global-search-input:focus,
+:root[data-theme="umbra"] #global-search-input:focus-visible {
+  color: #F4F4F5;
+  background: transparent;
+  border: 0;
+  outline: none;
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .search-box input::placeholder {
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .search-progress-beam::after {
+  background: linear-gradient(90deg, transparent 0%, #E5A93B 50%, transparent 100%);
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .suggestions-dropdown {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="umbra"] .sug-text-item:hover,
+:root[data-theme="umbra"] .sug-song-item:hover,
+:root[data-theme="umbra"] .sug-text-item.is-active,
+:root[data-theme="umbra"] .sug-song-item.is-active {
+  background: #1B1D21;
+}
+
+:root[data-theme="umbra"] .offline-pill-btn {
+  background: #141518;
+  border-color: rgba(229, 169, 59, 0.36);
+  color: #E5A93B;
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .win-ctrl-btn {
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .win-ctrl-btn:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+/* ---------------------------------------------------------------------
+   Principal View — Editorial Full-Width Hero
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .umbra-home-stream {
+  gap: 28px;
+  padding: 8px 4px 32px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+:root[data-theme="umbra"] .umbra-home-stream .home-section {
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-hero-slot {
+  width: 100%;
+  height: 324px;
+  flex-shrink: 0;
+}
+
+:root[data-theme="umbra"] .umbra-hero {
+  position: relative;
+  width: 100%;
+  height: 324px;
+  min-height: 324px;
+  max-height: 324px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: #0b0b0c;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  contain: layout paint;
+}
+
+:root[data-theme="umbra"] .umbra-hero.is-minimal {
+  height: 324px;
+  min-height: 324px;
+  max-height: 324px;
+}
+
+:root[data-theme="umbra"] .umbra-hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  background: #0b0b0c;
+  contain: strict;
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center center;
+  backface-visibility: hidden;
+}
+
+:root[data-theme="umbra"] .umbra-hero-media-prev {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  background: #0b0b0c;
+  contain: strict;
+  transform-origin: center center;
+  backface-visibility: hidden;
+  will-change: opacity, transform;
+  animation: umbraMediaOut 500ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+:root[data-theme="umbra"] .umbra-hero-media.is-entering {
+  z-index: 2;
+  will-change: opacity, transform;
+  animation: umbraMediaIn 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-theme="umbra"] .umbra-hero-bg-blur {
+  position: absolute;
+  inset: -18px;
+  width: calc(100% + 36px);
+  height: calc(100% + 36px);
+  object-fit: cover;
+  object-position: center 24%;
+  filter: blur(20px) saturate(0.92) contrast(1.04) brightness(0.34);
+  transform: translate3d(0, 0, 0) scale(1.06);
+  backface-visibility: hidden;
+  opacity: 0.9;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-hero-fg-wrap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 52%;
+  overflow: hidden;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.18) 14%,
+    rgba(0, 0, 0, 0.68) 34%,
+    #000 60%,
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.18) 14%,
+    rgba(0, 0, 0, 0.68) 34%,
+    #000 60%,
+    #000 100%
+  );
+}
+
+:root[data-theme="umbra"] .umbra-hero-fg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  filter: contrast(1.04) saturate(0.90) brightness(0.92);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      #0b0b0c 0%,
+      rgba(11, 11, 12, 0.96) 30%,
+      rgba(11, 11, 12, 0.76) 52%,
+      rgba(11, 11, 12, 0.28) 76%,
+      rgba(11, 11, 12, 0.36) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(11, 11, 12, 0.24) 0%,
+      rgba(11, 11, 12, 0.10) 45%,
+      rgba(11, 11, 12, 0.90) 100%
+    );
+}
+
+:root[data-theme="umbra"] .umbra-hero-refresh-pill {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #A1A1AA;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-hero-refresh-pill:hover:not(:disabled) {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-hero-refresh-pill:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+:root[data-theme="umbra"] .umbra-hero-refresh-pill.is-loading svg {
+  animation: umbraSpin 0.9s linear infinite;
+}
+
+@keyframes umbraSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes umbraCharcoalShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+:root[data-theme="umbra"] .umbra-hero.is-loading-state {
+  background: #111317;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="umbra"] .umbra-hero-skel-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(110deg, #111317 25%, #181B21 48%, #111317 72%);
+  background-size: 220% 100%;
+  animation: umbraCharcoalShimmer 2.4s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-hero-skel-pill {
+  display: inline-block;
+  width: 132px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: linear-gradient(110deg, #181B21 25%, #222630 50%, #181B21 75%);
+  background-size: 220% 100%;
+  animation: umbraCharcoalShimmer 2.2s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-hero-skel-pill.is-sec {
+  width: 102px;
+}
+
+:root[data-theme="umbra"] .umbra-hero-title-btn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+:root[data-theme="umbra"] .umbra-hero-title-btn:hover {
+  opacity: 0.9;
+  text-decoration: underline;
+  text-decoration-color: rgba(229, 169, 59, 0.55);
+  text-underline-offset: 5px;
+}
+
+:root[data-theme="umbra"] .umbra-hero-content {
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  max-width: min(60%, 640px);
+  padding: 34px 36px 30px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 6px;
+  transition: opacity 160ms cubic-bezier(0.4, 0, 1, 1), transform 160ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-exiting {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-entering > * {
+  animation: umbraTextIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-entering .umbra-hero-eyebrow {
+  animation-delay: 0ms;
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-entering .umbra-hero-greeting {
+  animation-delay: 45ms;
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-entering .umbra-hero-title {
+  animation-delay: 90ms;
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-entering .umbra-hero-sub {
+  animation-delay: 135ms;
+}
+
+:root[data-theme="umbra"] .umbra-hero-content.is-entering .umbra-hero-actions {
+  animation-delay: 180ms;
+}
+
+:root[data-theme="umbra"] .umbra-hero-eyebrow {
+  color: #E5A93B;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  height: 16px;
+  line-height: 16px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-hero-greeting {
+  font-family: var(--font-display);
+  color: rgba(244, 244, 245, 0.78);
+  font-size: 13.5px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-top: 2px;
+  height: 19px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-hero-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 3.8vw, 48px);
+  font-weight: 500;
+  line-height: 1.08;
+  min-height: 2.16em;
+  max-height: 2.16em;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #F4F4F5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+:root[data-theme="umbra"] .umbra-hero-sub {
+  margin: 2px 0 0;
+  color: #A1A1AA;
+  font-size: 13.5px;
+  height: 20px;
+  line-height: 20px;
+  letter-spacing: 0.02em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-hero-actions {
+  margin-top: 10px;
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+@keyframes umbraMediaOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.02);
+  }
+}
+
+@keyframes umbraMediaIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes umbraTextIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+:root[data-theme="umbra"] .umbra-hero-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-hero-btn-primary {
+  background: #E5A93B;
+  border: 1px solid #E5A93B;
+  color: #09090B;
+}
+
+:root[data-theme="umbra"] .umbra-hero-btn-primary:hover {
+  background: #F0BC59;
+  border-color: #F0BC59;
+}
+
+:root[data-theme="umbra"] .umbra-hero-btn-secondary {
+  background: rgba(20, 21, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-hero-btn-secondary:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="umbra"] .umbra-hero-btn-secondary.is-saved {
+  border-color: rgba(229, 169, 59, 0.45);
+  color: #E5A93B;
+}
+
+/* ---------------------------------------------------------------------
+   Home Rows & Cards (clean flat surfaces, no extra decorative badges)
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .home-row-head {
+  margin-bottom: 14px;
+  padding-left: 2px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+:root[data-theme="umbra"] .home-section-label {
+  color: #A1A1AA;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="umbra"] .umbra-row-action {
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  color: #A1A1AA;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-row-action:hover {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-indexed-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-section-index {
+  font-family: var(--font-mono);
+  color: #E5A93B;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+:root[data-theme="umbra"] .pager-btn {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .pager-btn:hover:not(:disabled) {
+  background: #1B1D21;
+  color: #F4F4F5;
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+:root[data-theme="umbra"] .umbra-quick-section,
+:root[data-theme="umbra"] .umbra-releases-section,
+:root[data-theme="umbra"] .umbra-rank-section,
+:root[data-theme="umbra"] .umbra-discover-section {
+  contain: layout style;
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+:root[data-theme="umbra"] .umbra-releases-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+:root[data-theme="umbra"] .umbra-releases-section .home-releases-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--umbra-releases-cols, 6), minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+:root[data-theme="umbra"] .umbra-releases-section .release-card {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-theme="umbra"] .umbra-releases-section .release-card .discover-cover {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  height: auto;
+}
+
+:root[data-theme="umbra"] .umbra-releases-section .release-card .discover-meta {
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-releases-section .pager-btn.is-loading svg {
+  animation: umbraSpin 0.85s linear infinite;
+}
+
+:root[data-theme="umbra"] .remote-load-sentinel .remote-load-dots span {
+  background: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-release-skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .umbra-release-skel-cover {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  background: linear-gradient(110deg, #181B21 25%, #232732 50%, #181B21 75%);
+  background-size: 220% 100%;
+  animation: umbraCharcoalShimmer 2s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-release-skel-line {
+  height: 11px;
+  border-radius: 6px;
+  background: linear-gradient(110deg, #181B21 25%, #232732 50%, #181B21 75%);
+  background-size: 220% 100%;
+  animation: umbraCharcoalShimmer 2s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-release-skel-line.is-title {
+  width: 78%;
+}
+
+:root[data-theme="umbra"] .umbra-release-skel-line.is-sub {
+  width: 54%;
+  height: 9px;
+}
+
+:root[data-theme="umbra"] .umbra-rank-skel-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.95fr) minmax(0, 1.45fr);
+  gap: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-rank-skel-spot {
+  min-height: 280px;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #14161B 25%, #1E222B 50%, #14161B 75%);
+  background-size: 220% 100%;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  animation: umbraCharcoalShimmer 2s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-rank-skel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-rank-skel-row {
+  height: 48px;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #14161B 25%, #1E222B 50%, #14161B 75%);
+  background-size: 220% 100%;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  animation: umbraCharcoalShimmer 2s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-section-retry-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #A1A1AA;
+  font-size: 13px;
+}
+
+:root[data-theme="umbra"] .umbra-section-retry-btn {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 169, 59, 0.35);
+  background: rgba(229, 169, 59, 0.12);
+  color: #E5A93B;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-section-retry-btn:hover {
+  background: rgba(229, 169, 59, 0.22);
+  border-color: rgba(229, 169, 59, 0.58);
+}
+
+:root[data-theme="umbra"] .home-quick-card {
+  position: relative;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 10px;
+  min-width: 0;
+  width: 100%;
+  height: 64px;
+  min-height: 64px;
+  box-sizing: border-box;
+  align-items: center;
+  overflow: hidden;
+  padding: 10px 12px;
+  gap: 11px;
+  contain: layout paint;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-cover {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #22252E 0%, #151820 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-cover.is-skeleton {
+  background: linear-gradient(110deg, #181B21 25%, #232732 50%, #181B21 75%);
+  background-size: 220% 100%;
+  animation: umbraCharcoalShimmer 2s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-cover.is-monogram {
+  background: radial-gradient(circle at 30% 25%, rgba(212, 163, 89, 0.24) 0%, #1B1E26 74%);
+  border-color: rgba(212, 163, 89, 0.36);
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  filter: contrast(1.04) brightness(1.06);
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-quick-monogram {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #F4D28E;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  line-height: 1;
+}
+
+:root[data-theme="umbra"] .umbra-quick-section .home-quick-meta {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="umbra"] .home-quick-card:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.10);
+  transform: none;
+}
+
+:root[data-theme="umbra"] .home-quick-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #F4F4F5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .home-quick-sub {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: #71717A;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------
+   02 // Local Trends Asymmetric Section (Spain)
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .umbra-rank-slot {
+  width: 100%;
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-rank-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+:root[data-theme="umbra"] .umbra-local-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.10em;
+  color: #E5A93B;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-local-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #E5A93B;
+  flex-shrink: 0;
+}
+
+:root[data-theme="umbra"] .umbra-rank-empty {
+  padding: 20px 16px;
+  border-radius: 12px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: #A1A1AA;
+  font-size: 13px;
+}
+
+:root[data-theme="umbra"] .umbra-rank-grid {
+  display: grid;
+  grid-template-columns: minmax(270px, 1.15fr) minmax(0, 1.85fr);
+  gap: 22px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight {
+  position: relative;
+  min-height: 360px;
+  border-radius: 12px;
+  background: #0D0E10;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  contain: layout paint;
+  transition: border-color 0.18s ease;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight:hover {
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: #0D0E10;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  filter: contrast(1.03) saturate(0.86) brightness(0.84);
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-mono {
+  font-family: var(--font-display);
+  font-size: 72px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(229, 169, 59, 0.36);
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 88% 78% at 50% 34%, transparent 28%, rgba(13, 14, 16, 0.62) 76%, #0D0E10 100%),
+    linear-gradient(
+      180deg,
+      rgba(13, 14, 16, 0.24) 0%,
+      rgba(13, 14, 16, 0.08) 28%,
+      rgba(13, 14, 16, 0.56) 62%,
+      #0D0E10 100%
+    );
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-body {
+  position: relative;
+  z-index: 2;
+  padding: 20px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: rgba(229, 169, 59, 0.88);
+  text-transform: uppercase;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.1vw, 30px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: 0.02em;
+  color: #F4F4F5;
+  text-transform: uppercase;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-title-btn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-title-btn:hover {
+  text-decoration: underline;
+  text-decoration-color: rgba(229, 169, 59, 0.55);
+  text-underline-offset: 4px;
+}
+
+:root[data-theme="umbra"] .umbra-rank-spotlight-meta {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #A1A1AA;
+  letter-spacing: 0.03em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-rank-play-btn {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 169, 59, 0.34);
+  background: rgba(229, 169, 59, 0.14);
+  color: #E5A93B;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-rank-play-btn:hover {
+  background: #E5A93B;
+  border-color: #E5A93B;
+  color: #09090B;
+}
+
+:root[data-theme="umbra"] .umbra-rank-list {
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .rank-row {
+  display: grid;
+  grid-template-columns: 24px 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 6px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+  contain: layout paint;
+  transition: background 0.14s ease;
+}
+
+:root[data-theme="umbra"] .rank-row:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+:root[data-theme="umbra"] .rank-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: #71717A;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme="umbra"] .rank-row:hover .rank-num {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .rank-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #24262d, #141518);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  contain: strict;
+}
+
+:root[data-theme="umbra"] .rank-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="umbra"] .rank-monogram {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: rgba(229, 169, 59, 0.85);
+  letter-spacing: 0.05em;
+}
+
+:root[data-theme="umbra"] .rank-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+:root[data-theme="umbra"] .rank-name-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-theme="umbra"] .rank-artist {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #F4F4F5;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .rank-artist:hover {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .rank-release-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(229, 169, 59, 0.28);
+  background: rgba(229, 169, 59, 0.06);
+  color: rgba(229, 169, 59, 0.88);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:root[data-theme="umbra"] .rank-sub {
+  color: #71717A;
+  font-size: 11px;
+  line-height: 1.25;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .rank-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #52525B;
+  min-width: 36px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .rank-badge.is-up {
+  color: rgba(110, 231, 183, 0.72);
+}
+
+:root[data-theme="umbra"] .rank-badge.is-down {
+  color: rgba(248, 113, 113, 0.66);
+}
+
+:root[data-theme="umbra"] .rank-badge.is-trending {
+  color: rgba(229, 169, 59, 0.72);
+}
+
+:root[data-theme="umbra"] .rank-badge.is-stable {
+  color: #52525B;
+}
+
+:root[data-theme="umbra"] .rank-metric {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #71717A;
+  text-align: right;
+  min-width: 48px;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .home-quick-play,
+:root[data-theme="umbra"] .rec-play-pill,
+:root[data-theme="umbra"] .artist-play-badge {
+  display: none;
+}
+
+:root[data-theme="umbra"] .discover-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: none;
+  contain: layout paint;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .discover-card:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.10);
+  transform: none;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .discover-cover {
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+:root[data-theme="umbra"] .discover-title {
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .discover-sub {
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .artist-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 12px 10px;
+  contain: layout paint;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .artist-card:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.10);
+  transform: none;
+}
+
+:root[data-theme="umbra"] .artist-avatar {
+  aspect-ratio: 1 / 1;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="umbra"] .artist-name {
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .card-dismiss-btn {
+  background: #09090B;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .card-dismiss-btn:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+/* ---------------------------------------------------------------------
+   Lower Asymmetric Zone (70% compact discovery / 30% sticky session pulse)
+   NOTE: No overflow:hidden or contain:paint on .umbra-lower-grid / aside
+   so position: sticky works cleanly in WebView2.
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .umbra-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(276px, 3fr);
+  gap: 26px;
+  align-items: start;
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-lower-main {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-lower-aside {
+  position: sticky;
+  top: 20px;
+  align-self: start;
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-carousel-grid {
+  gap: 12px;
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-card {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 8px 6px;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-card:hover {
+  background: #141518;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-avatar-wrap {
+  width: 78px;
+  height: 78px;
+  max-width: 78px;
+  margin: 0 auto;
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-avatar {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+:root[data-theme="umbra"] .umbra-lower-main .artist-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: #F4F4F5;
+  text-align: center;
+  width: 100%;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-discover-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  overflow: visible;
+}
+
+:root[data-theme="umbra"] .umbra-discover-strip .discover-card {
+  min-width: 0;
+  padding: 8px;
+  border-radius: 10px;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-discover-strip .discover-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+:root[data-theme="umbra"] .umbra-discover-strip .discover-sub {
+  font-size: 11px;
+  color: #71717A;
+}
+
+/* Sticky Session Pulse Card */
+:root[data-theme="umbra"] .umbra-pulse-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  padding: 18px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .umbra-pulse-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-metric-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #71717A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-metric-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #F4F4F5;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-group-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artists,
+:root[data-theme="umbra"] .umbra-pulse-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artist-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #F4F4F5;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artist-row:hover {
+  background: #1B1D21;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artist-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #09090B;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artist-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artist-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-artist-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: #71717A;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 6px;
+  border-radius: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-row:last-child {
+  border-bottom: 0;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-row.is-playable {
+  cursor: pointer;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-row.is-playable:hover {
+  background: #1B1D21;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-num {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #71717A;
+  text-align: center;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-row.is-playable:hover .umbra-pulse-track-num {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #F4F4F5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-sub {
+  font-size: 10.5px;
+  color: #71717A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-bar {
+  display: block;
+  width: 100%;
+  height: 2px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(229, 169, 59, 0.78);
+}
+
+:root[data-theme="umbra"] .umbra-pulse-track-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: #A1A1AA;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-empty {
+  font-size: 11.5px;
+  color: #71717A;
+  padding: 6px 2px;
+}
+
+/* ---------------------------------------------------------------------
+   Unified Bottom Player Bar (#09090B, docked full width)
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .app-shell:not(.mini-mode) .player-bar {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  padding: 10px 24px;
+  border-radius: 0;
+  background: #09090B;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+:root[data-theme="umbra"] .player-bar .track-title,
+:root[data-theme="umbra"] .player-bar .track-artist,
+:root[data-theme="umbra"] .player-bar .time-label {
+  text-shadow: none;
+}
+
+:root[data-theme="umbra"] .player-bar .track-title {
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .player-bar .track-artist,
+:root[data-theme="umbra"] .player-bar .time-label {
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .track-art {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .play-btn {
+  background: #E5A93B;
+  color: #09090B;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .play-btn:hover {
+  background: #F0BC59;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .ctrl-btn {
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .ctrl-btn:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .ctrl-btn.active,
+:root[data-theme="umbra"] .like-btn.liked {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .progress-bar-input {
+  background: linear-gradient(
+    90deg,
+    #E5A93B 0%,
+    #E5A93B var(--progress-pct),
+    rgba(255, 255, 255, 0.10) var(--progress-pct),
+    rgba(255, 255, 255, 0.10) 100%
+  );
+}
+
+:root[data-theme="umbra"] .progress-bar-input::-webkit-slider-thumb {
+  background: #E5A93B;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .range-slider {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="umbra"] .range-slider::-webkit-slider-thumb {
+  background: #E5A93B;
+}
+
+/* ---------------------------------------------------------------------
+   Secondary Views, Controls & Modals (consistent neutral Umbra palette)
+   --------------------------------------------------------------------- */
+:root[data-theme="umbra"] .btn-primary {
+  background: #E5A93B;
+  color: #09090B;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .btn-primary:hover:not(:disabled) {
+  background: #F0BC59;
+  color: #09090B;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .btn-secondary {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .btn-secondary:hover:not(:disabled) {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="umbra"] .btn-ghost {
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .btn-ghost:hover:not(:disabled) {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .settings-card,
+:root[data-theme="umbra"] .playlist-card,
+:root[data-theme="umbra"] .explore-card,
+:root[data-theme="umbra"] .np-glass-panel,
+:root[data-theme="umbra"] .now-playing-side-panel,
+:root[data-theme="umbra"] .modal-sheet,
+:root[data-theme="umbra"] .whats-new-sheet {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .np-lyrics-container {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+}
+
+:root[data-theme="umbra"] .lyric-line {
+  pointer-events: auto;
+  color: rgba(244, 244, 245, 0.50);
+}
+
+:root[data-theme="umbra"] .lyric-line.clickable {
+  cursor: pointer;
+}
+
+:root[data-theme="umbra"] .lyric-line.active {
+  color: #F4F4F5;
+  text-shadow: 0 0 18px rgba(229, 169, 59, 0.22);
+}
+
+:root[data-theme="umbra"] .settings-path {
+  background: #09090B;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .startup-mode-option {
+  background: #09090B;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+}
+
+:root[data-theme="umbra"] .startup-mode-option:hover,
+:root[data-theme="umbra"] .startup-mode-option:focus-visible {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="umbra"] .startup-mode-option.active {
+  background: rgba(229, 169, 59, 0.10);
+  border-color: #D4A359;
+}
+
+:root[data-theme="umbra"] .startup-mode-radio-dot {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+:root[data-theme="umbra"] .startup-mode-option.active .startup-mode-radio-dot {
+  border-color: #E5A93B;
+  background: #E5A93B;
+  box-shadow: inset 0 0 0 3px #09090B;
+}
+
+:root[data-theme="umbra"] .startup-mode-badge {
+  background: rgba(229, 169, 59, 0.14);
+  color: #E5A93B;
+  font-family: var(--font-mono);
+}
+
+:root[data-theme="umbra"] .settings-margin-lilies,
+:root[data-theme="umbra"] .pom-page-canvas {
+  display: none;
+}
+
+:root[data-theme="umbra"] .pill-choice {
+  background: #09090B;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .pill-choice:hover {
+  background: #1B1D21;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .pill-choice.active {
+  background: #E5A93B;
+  border-color: #E5A93B;
+  color: #09090B;
+}
+
+:root[data-theme="umbra"] .switch-btn {
+  background: #1B1D21;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="umbra"] .switch-btn[aria-checked="true"] {
+  background: #E5A93B;
+  border-color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .app-update-progress {
+  background: #09090B;
+  border-color: rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="umbra"] .app-update-progress-fill {
+  background: #E5A93B;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .track-row:hover,
+:root[data-theme="umbra"] .remote-row:hover,
+:root[data-theme="umbra"] .album-track-row:hover {
+  background: #1B1D21;
+}
+
+:root[data-theme="umbra"] .track-row.active,
+:root[data-theme="umbra"] .remote-row.active,
+:root[data-theme="umbra"] .album-track-row.active {
+  background: #141518;
+  box-shadow: inset 2px 0 0 #E5A93B;
+}
+
+:root[data-theme="umbra"] .remote-tab-btn.active {
+  color: #09090B;
+  background: #E5A93B;
+  border-color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .toast {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #F4F4F5;
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .lily-boot-overlay {
+  background: #000000;
+  transition: opacity 0.34s ease-out;
+}
+
+:root[data-theme="umbra"] .lily-boot-overlay.is-exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+:root[data-theme="umbra"] .lily-boot-overlay .lily-canvas,
+:root[data-theme="umbra"] .lily-boot-overlay .lily-boot-logo,
+:root[data-theme="umbra"] .lily-boot-overlay .lily-boot-status {
+  display: none !important;
+}
+
+:root[data-theme="umbra"] .umbra-boot-terminal {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 24px 28px;
+  background: #000000;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #d4d4d4;
+  text-align: left;
+  overflow: hidden;
+  z-index: 2;
+}
+
+:root[data-theme="umbra"] .umbra-boot-terminal.hidden {
+  display: none;
+}
+
+:root[data-theme="umbra"] .umbra-boot-cmd-header {
+  margin-bottom: 18px;
+  color: #d4d4d4;
+  white-space: pre-wrap;
+}
+
+:root[data-theme="umbra"] .umbra-boot-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: calc(100vw - 56px);
+}
+
+:root[data-theme="umbra"] .umbra-boot-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="umbra"] .umbra-boot-sublines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 16px;
+}
+
+:root[data-theme="umbra"] .umbra-boot-subline {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #7a7a7a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-boot-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 8px;
+  color: #d4d4d4;
+  white-space: pre;
+}
+
+:root[data-theme="umbra"] .umbra-cmd-prompt {
+  color: #a3a3a3;
+}
+
+:root[data-theme="umbra"] .umbra-cmd-cmd {
+  color: #d4d4d4;
+}
+
+:root[data-theme="umbra"] .umbra-boot-meter {
+  font-variant-numeric: tabular-nums;
+  color: #a3a3a3;
+}
+
+:root[data-theme="umbra"] .umbra-boot-meter .ub-bar-fill {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-boot-meter .ub-bar-empty {
+  color: #525252;
+}
+
+:root[data-theme="umbra"] .umbra-boot-meter .ub-pct {
+  color: #d4d4d4;
+}
+
+:root[data-theme="umbra"] .umbra-boot-meter .ub-status-ok {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-boot-meter .ub-status-err {
+  color: #F87171;
+}
+
+:root[data-theme="umbra"] .umbra-boot-line.is-active::after {
+  content: "_";
+  display: inline-block;
+  margin-left: 2px;
+  color: #d4d4d4;
+  animation: umbraBootBlink 0.9s steps(2, start) infinite;
+}
+
+:root[data-theme="umbra"] .umbra-boot-mascot {
+  --umbra-mascot-w: 620px;
+  --umbra-mascot-h: 348px;
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  width: min(var(--umbra-mascot-w), calc(100vw - 44px));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  max-height: min(var(--umbra-mascot-h), calc(100vh - 36px));
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+  background: transparent;
+  mix-blend-mode: lighten;
+}
+
+:root[data-theme="umbra"] .umbra-boot-mascot.hidden {
+  display: none;
+}
+
+:root[data-theme="umbra"] .umbra-boot-mascot-video,
+:root[data-theme="umbra"] .umbra-boot-mascot-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  mix-blend-mode: lighten;
+  filter: contrast(1.06) brightness(0.98);
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  mask-composite: intersect;
+  transform-origin: 50% 50%;
+  transition: none;
+}
+
+:root[data-theme="umbra"] .umbra-boot-mascot-video.is-intro {
+  z-index: 2;
+  transform: translate(0%, 0%) scale(1);
+}
+
+:root[data-theme="umbra"] .umbra-boot-mascot-video.is-loop {
+  z-index: 1;
+  transform: translate(-3.8%, 10.6%) scale(0.565);
+}
+
+@keyframes umbraBootBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+:root[data-theme="umbra"] .lily-offline-box {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .view-container::-webkit-scrollbar,
+:root[data-theme="umbra"] .sidebar-collections::-webkit-scrollbar,
+:root[data-theme="umbra"] .suggestions-dropdown::-webkit-scrollbar {
+  width: 8px;
+}
+
+:root[data-theme="umbra"] .view-container::-webkit-scrollbar-thumb,
+:root[data-theme="umbra"] .sidebar-collections::-webkit-scrollbar-thumb,
+:root[data-theme="umbra"] .suggestions-dropdown::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+}
+
+:root[data-theme="umbra"] .view-container::-webkit-scrollbar-thumb:hover,
+:root[data-theme="umbra"] .sidebar-collections::-webkit-scrollbar-thumb:hover,
+:root[data-theme="umbra"] .suggestions-dropdown::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+@media (max-width: 1080px) {
+  :root[data-theme="umbra"] .umbra-quick-section .home-quick-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :root[data-theme="umbra"] .umbra-rank-skel-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-theme="umbra"] .umbra-lower-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-theme="umbra"] .umbra-lower-aside {
+    position: static;
+  }
+}
+
+/* Artist View (Panoramic Full-Bleed Umbra Style) */
+:root[data-theme="umbra"] .umbra-artist-view {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  padding-bottom: 128px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-hero {
+  position: relative;
+  margin: -20px -32px 6px;
+  min-height: 368px;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: #0D0E10;
+  display: flex;
+  align-items: flex-end;
+}
+
+:root[data-theme="umbra"] .umbra-artist-banner-wrap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 20%;
+  z-index: 0;
+  overflow: hidden;
+  background: #0D0E10;
+}
+
+:root[data-theme="umbra"] .umbra-artist-banner-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 15%;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-artist-banner-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 68% 92% at 74% 34%,
+      rgba(13, 14, 16, 0) 0%,
+      rgba(13, 14, 16, 0.24) 56%,
+      rgba(13, 14, 16, 0.88) 100%
+    ),
+    linear-gradient(
+      90deg,
+      #0D0E10 0%,
+      #0D0E10 18%,
+      rgba(13, 14, 16, 0.88) 38%,
+      rgba(13, 14, 16, 0.34) 68%,
+      rgba(13, 14, 16, 0.16) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(13, 14, 16, 0.30) 0%,
+      rgba(13, 14, 16, 0.04) 38%,
+      rgba(13, 14, 16, 0.78) 84%,
+      #0D0E10 100%
+    );
+}
+
+:root[data-theme="umbra"] .umbra-artist-hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 62%;
+  padding: 48px 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  color: #E5A93B;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="umbra"] .umbra-artist-badge-dot {
+  color: #E5A93B;
+  font-size: 8px;
+  line-height: 1;
+}
+
+:root[data-theme="umbra"] .umbra-artist-badge svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #E5A93B;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-artist-badge .artist-hero-badge-label {
+  color: #E5A93B;
+  line-height: 1;
+}
+
+:root[data-theme="umbra"] .umbra-artist-title {
+  margin: 0;
+  font-size: clamp(36px, 4.8vw, 58px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  color: #F4F4F5;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="umbra"] .umbra-artist-stats {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #D4D4D8;
+  letter-spacing: 0.01em;
+}
+
+:root[data-theme="umbra"] .umbra-artist-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-play {
+  background: #E5A93B;
+  color: #09090B;
+  border: 1px solid #E5A93B;
+  border-radius: 999px;
+  box-shadow: none;
+  font-weight: 700;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-play:hover:not(:disabled) {
+  background: #EEB952;
+  border-color: #EEB952;
+  transform: translateY(-1px);
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-follow,
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-more {
+  background: #141518;
+  color: #F4F4F5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-follow:hover,
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-more:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-follow.following {
+  background: rgba(229, 169, 59, 0.14);
+  border-color: rgba(229, 169, 59, 0.45);
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-more-menu {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.65);
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-more-item {
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-more-item:hover:not(:disabled) {
+  background: #1B1D21;
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-bio-inline {
+  margin-top: 6px;
+  max-width: 62ch;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-bio-excerpt {
+  color: #A1A1AA;
+  font-size: 13px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-bio-read-btn {
+  color: #E5A93B;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-bio-read-btn:hover {
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .artist-bio-drawer-backdrop {
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .artist-bio-drawer {
+  background: #141518;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  color: #F4F4F5;
+  box-shadow: -18px 0 42px rgba(0, 0, 0, 0.62);
+}
+
+:root[data-theme="umbra"] .artist-bio-drawer .artist-hero-badge-label {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .artist-bio-drawer-body p {
+  color: #D4D4D8;
+}
+
+:root[data-theme="umbra"] .artist-bio-drawer-close {
+  background: #1B1D21;
+  color: #F4F4F5;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="umbra"] .artist-bio-drawer-close:hover {
+  color: #E5A93B;
+  border-color: rgba(229, 169, 59, 0.45);
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-section-heading {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #A1A1AA;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  margin-bottom: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table thead th,
+:root[data-theme="umbra"] .umbra-collection-view .track-table thead th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8A8A94;
+  opacity: 1;
+  vertical-align: middle;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table thead th:first-child,
+:root[data-theme="umbra"] .umbra-collection-view .track-table thead th:first-child {
+  width: 44px;
+  text-align: center;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table thead th.col-views {
+  width: 104px;
+  text-align: right;
+  padding-right: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table thead th.col-duration,
+:root[data-theme="umbra"] .umbra-collection-view .track-table thead th.col-duration {
+  width: 86px;
+  text-align: right;
+  padding-right: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table thead th.col-actions,
+:root[data-theme="umbra"] .umbra-collection-view .track-table thead th.col-actions {
+  width: 112px;
+  text-align: right;
+  padding-right: 12px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table tbody td.track-views-cell {
+  width: 104px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #A1A1AA;
+  white-space: nowrap;
+  padding-right: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-song-row,
+:root[data-theme="umbra"] .umbra-collection-view .track-row {
+  border-radius: 10px;
+  transition: background 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-song-row:hover,
+:root[data-theme="umbra"] .umbra-collection-view .track-row:hover {
+  background: #141518;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-song-row.playing,
+:root[data-theme="umbra"] .umbra-collection-view .track-row.playing {
+  background: rgba(229, 169, 59, 0.08);
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .artist-song-row.playing td:first-child,
+:root[data-theme="umbra"] .umbra-artist-view .artist-song-row.playing .track-name,
+:root[data-theme="umbra"] .umbra-collection-view .track-row.playing td:first-child,
+:root[data-theme="umbra"] .umbra-collection-view .track-row.playing .track-name {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table tbody td.track-duration-cell,
+:root[data-theme="umbra"] .umbra-collection-view .track-table tbody td.track-duration-cell {
+  width: 86px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #A1A1AA;
+  white-space: nowrap;
+  padding-right: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .track-table tbody td:last-child,
+:root[data-theme="umbra"] .umbra-collection-view .track-table tbody td:last-child {
+  width: 112px;
+  text-align: right;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .umbra-row-actions,
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 100%;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn,
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #A1A1AA;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn:focus-visible,
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn:focus-visible {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #F4F4F5;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-like.liked,
+:root[data-theme="umbra"] .umbra-artist-view .dl-btn.done,
+:root[data-theme="umbra"] .umbra-collection-view .btn-track-like.liked,
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.done,
+:root[data-theme="umbra"] .btn-track-like.liked {
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .dl-btn.done:disabled,
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.done:disabled {
+  opacity: 0.92;
+  cursor: default;
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .dl-btn.is-busy,
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.is-busy {
+  width: auto;
+  min-width: 30px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #E5A93B;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .dl-btn.error,
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.error {
+  color: #F87171;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .dl-btn.error:hover:not(:disabled),
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.error:hover:not(:disabled) {
+  color: #FCA5A5;
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+:root[data-theme="umbra"] .umbra-row-add-portal {
+  position: fixed;
+  z-index: 1200;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.68);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="umbra"] .umbra-row-add-item {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #F4F4F5;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-row-add-item:hover,
+:root[data-theme="umbra"] .umbra-row-add-item:focus-visible {
+  background: #1B1D21;
+  color: #E5A93B;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-row-add-item.is-danger:hover,
+:root[data-theme="umbra"] .umbra-row-add-item.is-danger:focus-visible {
+  background: rgba(248, 113, 113, 0.08);
+  color: #F87171;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-enqueue,
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-pl {
+  background: #141518;
+  color: #D4D4D8;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-enqueue:hover,
+:root[data-theme="umbra"] .umbra-artist-view .btn-artist-pl:hover {
+  background: #1B1D21;
+  border-color: rgba(229, 169, 59, 0.42);
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .album-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 10px;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .album-card:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.12);
+  transform: translateY(-2px);
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .album-quick-play {
+  background: #E5A93B;
+  color: #09090B;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .album-title {
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-artist-view .album-sub {
+  color: #A1A1AA;
+}
+
+/* Album & Playlist Views (Umbra Ambient Header + Unified Track Table) */
+:root[data-theme="umbra"] .umbra-collection-view {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding-bottom: 128px;
+}
+
+:root[data-theme="umbra"] .umbra-collection-hero {
+  position: relative;
+  margin: -20px -32px 4px;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: #0D0E10;
+}
+
+:root[data-theme="umbra"] .umbra-collection-ambient {
+  position: absolute;
+  inset: -24px;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 75% 90% at 22% 28%,
+    rgba(229, 169, 59, 0.16) 0%,
+    rgba(13, 14, 16, 0) 68%
+  );
+}
+
+:root[data-theme="umbra"] .umbra-collection-ambient img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.18);
+  filter: blur(44px) saturate(1.15) brightness(0.42);
+  opacity: 0.72;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-collection-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 80% 70% at 18% 36%,
+      rgba(13, 14, 16, 0.12) 0%,
+      rgba(13, 14, 16, 0.62) 72%,
+      rgba(13, 14, 16, 0.92) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(13, 14, 16, 0.28) 0%,
+      rgba(13, 14, 16, 0.58) 54%,
+      rgba(13, 14, 16, 0.94) 88%,
+      #0D0E10 100%
+    );
+}
+
+:root[data-theme="umbra"] .umbra-collection-hero-inner {
+  position: relative;
+  z-index: 2;
+  padding: 20px 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: #A1A1AA;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-back-link:hover,
+:root[data-theme="umbra"] .umbra-back-link:focus-visible {
+  color: #E5A93B;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-collection-hero-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 26px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme="umbra"] .umbra-collection-cover {
+  width: 196px;
+  height: 196px;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.58);
+  background: #141518;
+  display: grid;
+  place-items: center;
+  color: #71717A;
+}
+
+:root[data-theme="umbra"] .umbra-collection-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-collection-cover img.aether-fallback-mark {
+  width: 40%;
+  height: 40%;
+  object-fit: contain;
+}
+
+:root[data-theme="umbra"] .umbra-collection-meta {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+:root[data-theme="umbra"] .umbra-collection-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  color: #E5A93B;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="umbra"] .umbra-collection-badge-dot {
+  color: #E5A93B;
+  font-size: 8px;
+  line-height: 1;
+}
+
+:root[data-theme="umbra"] .umbra-collection-title {
+  margin: 0;
+  font-size: clamp(28px, 3.8vw, 46px);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+  color: #F4F4F5;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="umbra"] .umbra-collection-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: #A1A1AA;
+  line-height: 1.4;
+}
+
+:root[data-theme="umbra"] .umbra-collection-sub .artist-link-btn {
+  color: #F4F4F5;
+  font-weight: 600;
+  transition: color 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-collection-sub .artist-link-btn:hover {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .umbra-collection-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+:root[data-theme="umbra"] .umbra-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 20px;
+  border-radius: 999px;
+  border: 1px solid #E5A93B;
+  background: #E5A93B;
+  color: #09090B;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-cta-primary:hover:not(:disabled) {
+  background: #EEB952;
+  border-color: #EEB952;
+  transform: translateY(-1px);
+}
+
+:root[data-theme="umbra"] .umbra-cta-primary:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .umbra-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 21, 24, 0.85);
+  color: #F4F4F5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-cta-secondary:hover:not(:disabled) {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="umbra"] .umbra-cta-secondary:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .umbra-cta-danger:hover:not(:disabled) {
+  color: #F87171;
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+:root[data-theme="umbra"] .umbra-collection-view .empty-state {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .umbra-collection-view .empty-state .umbra-cta-primary {
+  margin-top: 12px;
+}
+
+:root[data-theme="umbra"] .umbra-playlists-index {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 128px;
+}
+
+:root[data-theme="umbra"] .umbra-playlists-index .view-hero .btn-primary,
+:root[data-theme="umbra"] .umbra-playlists-index .empty-state .btn-primary {
+  background: #E5A93B;
+  color: #09090B;
+  border: 1px solid #E5A93B;
+  border-radius: 999px;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+:root[data-theme="umbra"] .umbra-playlists-index .view-hero .btn-primary:hover,
+:root[data-theme="umbra"] .umbra-playlists-index .empty-state .btn-primary:hover {
+  background: #EEB952;
+  border-color: #EEB952;
+}
+
+:root[data-theme="umbra"] .umbra-playlists-index .playlist-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .umbra-playlists-index .playlist-card:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .umbra-playlists-index .empty-state {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* Pomodoro View (Umbra Ambient Wave) */
+@keyframes umbraPomDotBreath {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.92);
+    box-shadow: 0 0 8px rgba(212, 163, 89, 0.45);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+    box-shadow: 0 0 14px rgba(255, 184, 77, 0.85);
+  }
+}
+
+@keyframes umbraPomGlowPulse {
+  0% {
+    opacity: 0.72;
+  }
+  42% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.72;
+  }
+}
+
+:root[data-theme="umbra"] .app-shell.view-pomodoro .view-container,
+:root[data-theme="umbra"] .app-shell.view-pomodoro.immersive-mode .view-container,
+:root[data-theme="umbra"] .app-shell.view-pomodoro.immersive-mode:not(.no-track) .view-container {
+  background: #08090B;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+
+:root[data-theme="umbra"] .pom-umbra-scene {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #08090B;
+  overflow: hidden;
+  padding: 58px 24px 108px;
+}
+
+:root[data-theme="umbra"] .app-shell.view-pomodoro.immersive-mode.no-track .pom-umbra-scene {
+  padding: 48px 24px 48px;
+}
+
+:root[data-theme="umbra"] .pom-umbra-glow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 48%,
+    rgba(212, 163, 89, 0.16) 0%,
+    rgba(255, 184, 77, 0.05) 36%,
+    rgba(12, 13, 17, 0.32) 58%,
+    rgba(8, 9, 11, 0) 78%
+  );
+  opacity: 0.72;
+  transition: opacity 0.6s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-scene.is-running .pom-umbra-glow {
+  opacity: 0.94;
+}
+
+:root[data-theme="umbra"] .pom-umbra-scene.is-break .pom-umbra-glow {
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 48%,
+    rgba(255, 184, 77, 0.14) 0%,
+    rgba(212, 163, 89, 0.05) 38%,
+    rgba(12, 13, 17, 0.28) 60%,
+    rgba(8, 9, 11, 0) 80%
+  );
+}
+
+:root[data-theme="umbra"] .pom-umbra-glow.is-state-pulse {
+  animation: umbraPomGlowPulse 0.9s ease-out;
+}
+
+:root[data-theme="umbra"] .pom-umbra-topbar {
+  position: absolute;
+  top: 14px;
+  left: 28px;
+  right: 28px;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+:root[data-theme="umbra"] .pom-umbra-topbar-right {
+  display: flex;
+  justify-content: flex-end;
+}
+
+:root[data-theme="umbra"] .pom-umbra-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+}
+
+:root[data-theme="umbra"] .pom-umbra-mode-tab {
+  position: relative;
+  padding: 6px 2px 8px;
+  border: 0;
+  background: transparent;
+  color: rgba(244, 239, 230, 0.46);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-mode-tab:hover,
+:root[data-theme="umbra"] .pom-umbra-mode-tab:focus-visible {
+  color: rgba(244, 239, 230, 0.85);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .pom-umbra-mode-tab.active {
+  color: #F5EFE4;
+}
+
+:root[data-theme="umbra"] .pom-umbra-mode-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background: #D4A359;
+  box-shadow: 0 0 8px rgba(212, 163, 89, 0.55);
+}
+
+:root[data-theme="umbra"] .pom-umbra-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: rgba(244, 239, 230, 0.48);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-fs-btn:hover,
+:root[data-theme="umbra"] .pom-umbra-fs-btn:focus-visible {
+  color: #D4A359;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .pom-umbra-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+:root[data-theme="umbra"] .pom-umbra-heading {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+:root[data-theme="umbra"] .pom-umbra-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: rgba(244, 239, 230, 0.64);
+}
+
+:root[data-theme="umbra"] .pom-umbra-live-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(212, 163, 89, 0.88);
+}
+
+:root[data-theme="umbra"] .pom-umbra-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #D4A359;
+  box-shadow: 0 0 8px rgba(212, 163, 89, 0.6);
+  display: inline-block;
+}
+
+:root[data-theme="umbra"] .pom-umbra-scene.is-running .pom-umbra-live-dot {
+  animation: umbraPomDotBreath 2.6s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .pom-umbra-scene.is-paused .pom-umbra-live-dot {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .pom-umbra-clock-wrap {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 0 28px;
+}
+
+:root[data-theme="umbra"] .pom-umbra-wave-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 1;
+}
+
+:root[data-theme="umbra"] .pom-umbra-time {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(86px, 14vw, 152px);
+  font-weight: 500;
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+  color: #F5EFE4;
+  text-shadow:
+    0 0 42px rgba(212, 163, 89, 0.24),
+    0 12px 34px rgba(0, 0, 0, 0.58);
+  user-select: none;
+}
+
+:root[data-theme="umbra"] .pom-umbra-controls {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-primary {
+  padding: 10px 28px;
+  border-radius: 999px;
+  border: 1px solid #D4A359;
+  background: #D4A359;
+  color: #08090B;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(212, 163, 89, 0.16);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-primary:hover:not(:disabled) {
+  background: #E2B368;
+  border-color: #E2B368;
+  transform: translateY(-1px);
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-primary:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-secondary {
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 163, 89, 0.44);
+  background: rgba(14, 15, 20, 0.62);
+  color: #EFE8DC;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-secondary:hover:not(:disabled) {
+  background: rgba(212, 163, 89, 0.12);
+  border-color: rgba(255, 184, 77, 0.68);
+  color: #FFF9EE;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-secondary:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-icon {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(212, 163, 89, 0.44);
+  background: rgba(14, 15, 20, 0.62);
+  color: rgba(239, 232, 220, 0.88);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-btn-icon:hover,
+:root[data-theme="umbra"] .pom-umbra-btn-icon:focus-visible {
+  background: rgba(212, 163, 89, 0.14);
+  border-color: rgba(255, 184, 77, 0.72);
+  color: #FFB84D;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycles {
+  position: relative;
+  z-index: 3;
+  margin-top: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgba(244, 239, 230, 0.56);
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-node {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(212, 163, 89, 0.42);
+  background: transparent;
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-node.is-current {
+  border-color: #FFB84D;
+  box-shadow: 0 0 10px rgba(255, 184, 77, 0.5);
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-node.is-done {
+  border-color: #D4A359;
+  background: #D4A359;
+  box-shadow: 0 0 8px rgba(212, 163, 89, 0.45);
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-line {
+  width: 24px;
+  height: 1px;
+  background: rgba(212, 163, 89, 0.24);
+  transition: background 0.25s ease;
+}
+
+:root[data-theme="umbra"] .pom-umbra-cycle-line.is-done {
+  background: rgba(212, 163, 89, 0.72);
+}
+
+/* Explore View (Umbra Hybrid Editorial Dashboard) */
+:root[data-theme="umbra"] .umbra-explore-view {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  overflow: visible;
+  gap: 30px;
+  margin: -20px -32px 0;
+  padding: 26px 32px 128px;
+  min-height: calc(100% + 20px);
+  background: #08090B;
+}
+
+:root[data-theme="umbra"] .umbra-explore-view.is-subview {
+  padding-top: 0;
+  gap: 24px;
+}
+
+:root[data-theme="umbra"] .view-container.view-enter > .umbra-explore-view.is-subview {
+  animation: none;
+  transform: none;
+}
+
+:root[data-theme="umbra"] .umbra-explore-header {
+  padding: 6px 0 2px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+:root[data-theme="umbra"] .umbra-explore-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-explore-title {
+  margin: 0;
+  font-size: clamp(30px, 3.4vw, 42px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.06;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-explore-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: #A1A1AA;
+  line-height: 1.45;
+}
+
+:root[data-theme="umbra"] .umbra-explore-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+:root[data-theme="umbra"] .umbra-explore-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+:root[data-theme="umbra"] .umbra-explore-sec-label {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-explore-see-all {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #A1A1AA;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+:root[data-theme="umbra"] .umbra-explore-see-all:hover,
+:root[data-theme="umbra"] .umbra-explore-see-all:focus-visible {
+  color: #D4A359;
+  outline: none;
+}
+
+/* 01 // Featured Editorial Banner */
+:root[data-theme="umbra"] .umbra-exp-featured-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  min-height: 204px;
+  padding: 28px 34px;
+  border-radius: 18px;
+  overflow: hidden;
+  cursor: pointer;
+  border: 1px solid rgba(212, 163, 89, 0.16);
+  background: radial-gradient(
+    ellipse 68% 120% at 86% 50%,
+    rgba(212, 163, 89, 0.15) 0%,
+    rgba(18, 19, 24, 0.94) 58%,
+    #111216 100%
+  );
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-featured-banner:hover,
+:root[data-theme="umbra"] .umbra-exp-featured-banner:focus-visible {
+  border-color: rgba(212, 163, 89, 0.36);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.44);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-featured-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 540px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-featured-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(244, 239, 230, 0.62);
+}
+
+:root[data-theme="umbra"] .umbra-exp-featured-title {
+  margin: 0;
+  font-size: clamp(24px, 2.8vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  color: #F5EFE4;
+}
+
+:root[data-theme="umbra"] .umbra-exp-featured-sub {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: #A1A1AA;
+  max-width: 46ch;
+}
+
+:root[data-theme="umbra"] .umbra-exp-hero-cta {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid #D4A359;
+  background: #D4A359;
+  color: #08090B;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-hero-cta:hover,
+:root[data-theme="umbra"] .umbra-exp-hero-cta:focus-visible {
+  background: #E2B368;
+  border-color: #E2B368;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-hero-collage {
+  position: relative;
+  z-index: 1;
+  width: 280px;
+  height: 156px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-collage-tile {
+  position: absolute;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+  background: #141518;
+  display: grid;
+  place-items: center;
+}
+
+:root[data-theme="umbra"] .umbra-exp-collage-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-exp-collage-tile img.aether-fallback-mark {
+  width: 42%;
+  height: 42%;
+  object-fit: contain;
+}
+
+:root[data-theme="umbra"] .umbra-exp-hero-collage .tile-0 {
+  width: 112px;
+  height: 112px;
+  left: 4px;
+  top: 26px;
+  transform: rotate(-8deg);
+  z-index: 1;
+}
+
+:root[data-theme="umbra"] .umbra-exp-hero-collage .tile-1 {
+  width: 124px;
+  height: 124px;
+  left: 78px;
+  top: 12px;
+  transform: rotate(3deg);
+  z-index: 3;
+}
+
+:root[data-theme="umbra"] .umbra-exp-hero-collage .tile-2 {
+  width: 108px;
+  height: 108px;
+  right: 0;
+  top: 34px;
+  transform: rotate(13deg);
+  z-index: 2;
+}
+
+/* 02 // Recent Search Chips */
+:root[data-theme="umbra"] .umbra-exp-history-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-history-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #121318;
+  color: #E4E4E7;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-history-chip svg {
+  color: #A1A1AA;
+  flex-shrink: 0;
+}
+
+:root[data-theme="umbra"] .umbra-exp-history-chip:hover,
+:root[data-theme="umbra"] .umbra-exp-history-chip:focus-visible {
+  background: #191B22;
+  border-color: rgba(212, 163, 89, 0.42);
+  color: #F5EFE4;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-history-chip:hover svg {
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-exp-history-empty {
+  font-size: 12.5px;
+  color: #71717A;
+}
+
+/* 03 // Quick Access (3 Horizontal Blocks) */
+:root[data-theme="umbra"] .umbra-exp-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-quick-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 152px;
+  padding: 18px 20px;
+  border-radius: 15px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: linear-gradient(145deg, #111317 0%, #14161A 100%);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-quick-card:hover,
+:root[data-theme="umbra"] .umbra-exp-quick-card:focus-visible {
+  background: linear-gradient(145deg, #16191F 0%, #1B1E24 100%);
+  border-color: rgba(212, 163, 89, 0.34);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-quick-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  max-width: 60%;
+}
+
+:root[data-theme="umbra"] .umbra-exp-quick-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.01em;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-exp-quick-desc {
+  font-size: 12px;
+  line-height: 1.42;
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .umbra-exp-quick-link {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-exp-mini-collage {
+  position: absolute;
+  right: 8px;
+  bottom: -6px;
+  width: 116px;
+  height: 120px;
+  pointer-events: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-collage-tile {
+  position: absolute;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.62);
+  background: #141518;
+  display: grid;
+  place-items: center;
+  backface-visibility: hidden;
+}
+
+:root[data-theme="umbra"] .umbra-exp-mini-collage .tile-0 {
+  width: 72px;
+  height: 72px;
+  right: 34px;
+  bottom: 24px;
+  transform: rotate(-7deg);
+  z-index: 1;
+}
+
+:root[data-theme="umbra"] .umbra-exp-mini-collage .tile-1 {
+  width: 78px;
+  height: 78px;
+  right: -2px;
+  bottom: 8px;
+  transform: rotate(8deg);
+  z-index: 2;
+}
+
+/* 04 // Clean Filter Pills */
+:root[data-theme="umbra"] .umbra-exp-filter-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 9px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-filter-pill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #121318;
+  color: #D4D4D8;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-filter-pill:hover,
+:root[data-theme="umbra"] .umbra-exp-filter-pill:focus-visible {
+  background: #1A1C22;
+  border-color: rgba(212, 163, 89, 0.36);
+  color: #F4F4F5;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-filter-pill.is-active {
+  background: #D4A359;
+  border-color: #D4A359;
+  color: #08090B;
+  font-weight: 700;
+}
+
+:root[data-theme="umbra"] .umbra-exp-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+/* Favorites View (Editorial Umbra Style) */
+:root[data-theme="umbra"] .umbra-favorites-view {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: -20px -32px 0;
+  padding: 26px 32px 128px;
+  min-height: calc(100% + 20px);
+  background: #08090B;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0 4px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-title {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.06;
+  color: #F4F4F5;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: #A1A1AA;
+  line-height: 1.45;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-fav-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 20px;
+  border-radius: 999px;
+  border: 1px solid #D4A359;
+  background: #D4A359;
+  color: #08090B;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-fav-btn-primary:hover,
+:root[data-theme="umbra"] .umbra-fav-btn-primary:focus-visible {
+  background: #E2B368;
+  border-color: #E2B368;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-fav-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: #121318;
+  color: #D4D4D8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-fav-btn-secondary:hover,
+:root[data-theme="umbra"] .umbra-fav-btn-secondary:focus-visible {
+  background: #191B22;
+  border-color: rgba(212, 163, 89, 0.42);
+  color: #F4F4F5;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-sec-head {
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-sec-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #A1A1AA;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  margin: 0 0 8px;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table thead th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8A8A94;
+  opacity: 1;
+  vertical-align: middle;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table thead th:first-child {
+  width: 44px;
+  text-align: center;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table thead th.col-duration {
+  width: 86px;
+  text-align: right;
+  padding-right: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table thead th.col-actions {
+  width: 112px;
+  text-align: right;
+  padding-right: 12px;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table tbody tr td {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .fav-track-row {
+  border-radius: 10px;
+  transition: background 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .fav-track-row:hover {
+  background: #141518;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .fav-track-row.playing {
+  background: rgba(212, 163, 89, 0.08);
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .fav-track-row.playing td:first-child,
+:root[data-theme="umbra"] .umbra-favorites-view .fav-track-row.playing .track-name {
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table tbody td.track-duration-cell {
+  width: 86px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #A1A1AA;
+  white-space: nowrap;
+  padding-right: 18px;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .track-table tbody td:last-child {
+  width: 112px;
+  text-align: right;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .umbra-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 100%;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .umbra-row-icon-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #71717A;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="umbra"] .umbra-favorites-view .umbra-row-icon-btn:focus-visible {
+  color: #D4A359;
+  background: rgba(212, 163, 89, 0.10);
+  border-color: rgba(212, 163, 89, 0.28);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .btn-track-like.liked {
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .dl-btn.done {
+  color: #D4A359;
+  opacity: 0.92;
+  cursor: default;
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .dl-btn.is-busy {
+  width: auto;
+  min-width: 30px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #D4A359;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .dl-btn.error {
+  color: #F87171;
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .dl-btn.error:hover:not(:disabled) {
+  color: #FCA5A5;
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+:root[data-theme="umbra"] .umbra-favorites-view .umbra-row-icon-btn.is-local-done {
+  color: #71717A;
+  opacity: 0.72;
+  cursor: default;
+}
+
+:root[data-theme="umbra"] .umbra-fav-empty {
+  background: #121318;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* Subviews, 5-Column Catalog Grid & Skeletons */
+:root[data-theme="umbra"] .umbra-exp-sticky-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  margin: 0 -32px;
+  padding: 13px 32px;
+  background: rgba(8, 9, 11, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #8A8A94;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-link svg {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-link:hover,
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-link:focus-visible {
+  color: #D4A359;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-link:hover svg,
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-link:focus-visible svg {
+  transform: translateX(-2px);
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-sep {
+  color: #52525B;
+  user-select: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-breadcrumb-current {
+  color: #D4A359;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-subtitle {
+  margin: -6px 0 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #A1A1AA;
+}
+
+:root[data-theme="umbra"] .umbra-exp-window-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: rgba(212, 163, 89, 0.88);
+  white-space: nowrap;
+}
+
+@keyframes umbraExpDotPulse {
+  0%, 80%, 100% {
+    opacity: 0.24;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+:root[data-theme="umbra"] .umbra-exp-load-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 8px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-load-sentinel.is-loading {
+  opacity: 1;
+}
+
+:root[data-theme="umbra"] .umbra-exp-load-sentinel.is-done {
+  display: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #D4A359;
+  animation: umbraExpDotPulse 1.1s ease-in-out infinite;
+}
+
+:root[data-theme="umbra"] .umbra-exp-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+:root[data-theme="umbra"] .umbra-exp-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+:root[data-theme="umbra"] .umbra-exp-catalog-grid,
+:root[data-theme="umbra"] .umbra-exp-sub-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 6px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: #121318;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-card:hover,
+:root[data-theme="umbra"] .umbra-exp-sub-card:focus-visible {
+  background: #191B22;
+  border-color: rgba(212, 163, 89, 0.34);
+  transform: translateY(-2px);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #141518;
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-cover img.aether-fallback-mark {
+  width: 42%;
+  height: 42%;
+  object-fit: contain;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #D4A359;
+  color: #08090B;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: translateY(4px) scale(0.94);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-card:hover .umbra-exp-sub-play,
+:root[data-theme="umbra"] .umbra-exp-sub-card:focus-visible .umbra-exp-sub-play {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #F4F4F5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-artist {
+  font-size: 12px;
+  color: #D4D4D8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-exp-sub-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #8A8A94;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="umbra"] .umbra-exp-skel-card {
+  aspect-ratio: 1 / 1.22;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: #121318;
+}
+
+:root[data-theme="umbra"] .umbra-exp-skel-banner {
+  height: 204px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: #121318;
+}
+
+:root[data-theme="umbra"] .umbra-exp-skel-quick {
+  height: 152px;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: #121318;
+}
+
+:root[data-theme="umbra"] .umbra-exp-empty {
+  background: #121318;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="umbra"] .umbra-explore-view .explore-pl-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: none;
+}
+
+:root[data-theme="umbra"] .umbra-explore-view .explore-pl-card:hover {
+  background: #1B1D21;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="umbra"] .umbra-explore-view .explore-pl-card .rec-play-pill {
+  background: #D4A359;
+  color: #08090B;
+  border: 0;
+  box-shadow: none;
+}
+
+@media (max-width: 1180px) {
+  :root[data-theme="umbra"] .umbra-exp-catalog-grid,
+  :root[data-theme="umbra"] .umbra-exp-sub-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1080px) {
+  :root[data-theme="umbra"] .umbra-exp-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-catalog-grid,
+  :root[data-theme="umbra"] .umbra-exp-sub-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-hero-collage {
+    width: 210px;
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-hero-collage .tile-2 {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  :root[data-theme="umbra"] .umbra-artist-hero {
+    min-height: 320px;
+  }
+
+  :root[data-theme="umbra"] .umbra-artist-banner-wrap {
+    left: 0;
+    opacity: 0.46;
+  }
+
+  :root[data-theme="umbra"] .umbra-artist-hero-content {
+    max-width: 100%;
+    padding: 40px 24px 24px;
+  }
+
+  :root[data-theme="umbra"] .umbra-hero-fg-wrap {
+    width: 100%;
+    opacity: 0.42;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  :root[data-theme="umbra"] .umbra-hero-content {
+    max-width: 100%;
+    padding: 52px 24px 26px;
+  }
+
+  :root[data-theme="umbra"] .umbra-hero-refresh-pill {
+    top: 14px;
+    right: 14px;
+  }
+
+  :root[data-theme="umbra"] .umbra-rank-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-theme="umbra"] .umbra-discover-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  :root[data-theme="umbra"] .umbra-favorites-view,
+  :root[data-theme="umbra"] .umbra-explore-view {
+    margin: -20px -20px 0;
+    padding: 22px 20px 128px;
+  }
+
+  :root[data-theme="umbra"] .umbra-explore-view.is-subview {
+    padding-top: 0;
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-sticky-bar {
+    margin: 0 -20px;
+    padding: 12px 20px;
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-featured-banner {
+    padding: 22px 20px;
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-hero-collage {
+    display: none;
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-quick-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-theme="umbra"] .umbra-exp-catalog-grid,
+  :root[data-theme="umbra"] .umbra-exp-sub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-theme="umbra"] .pom-umbra-topbar {
+    left: 16px;
+    right: 16px;
+    grid-template-columns: auto 1fr;
+  }
+
+  :root[data-theme="umbra"] .pom-umbra-topbar-left {
+    display: none;
+  }
+
+  :root[data-theme="umbra"] .pom-umbra-cycles {
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 26px;
+  }
+
+  :root[data-theme="umbra"] .umbra-collection-hero-inner {
+    padding: 18px 20px 24px;
+  }
+
+  :root[data-theme="umbra"] .umbra-collection-cover {
+    width: 148px;
+    height: 148px;
+  }
+}
+
+@media (max-width: 680px) {
+  :root[data-theme="umbra"] .umbra-artist-view .col-views,
+  :root[data-theme="umbra"] .umbra-artist-view .track-views-cell {
+    display: none;
+  }
+
+  :root[data-theme="umbra"] .umbra-quick-section .home-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-theme="umbra"] .umbra-discover-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-theme="umbra"] .rank-row {
+    grid-template-columns: 28px 36px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  :root[data-theme="umbra"] .rank-metric {
+    display: none;
+  }
+}
+
+:root[data-theme="umbra"] .whats-new-indicator-btn.has-unread {
+  color: #E5A93B;
+}
+
+:root[data-theme="umbra"] .whats-new-indicator-btn.has-unread:hover {
+  background: rgba(229, 169, 59, 0.14);
+  color: #F0BC59;
+}
+
+:root[data-theme="umbra"] .whats-new-indicator-btn.has-unread .whats-new-bell-dot {
+  background: #E5A93B;
+  box-shadow: 0 0 7px rgba(229, 169, 59, 0.75);
+}
+
+:root[data-theme="umbra"] .app-shell:not(.mini-mode) .player-right .umbra-player-sleep-slot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 98px;
+  height: 52px;
+  margin-right: 8px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+:root[data-theme="umbra"] .umbra-player-sleep-gif {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  object-position: center bottom;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+@media (max-width: 1040px) {
+  :root[data-theme="umbra"] .app-shell:not(.mini-mode) .player-right .umbra-player-sleep-slot {
+    width: 78px;
+    height: 42px;
+    margin-right: 4px;
+  }
+}
+
+@media (max-width: 880px) {
+  :root[data-theme="umbra"] .app-shell:not(.mini-mode) .player-right .umbra-player-sleep-slot {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="umbra"] .umbra-exp-breadcrumb-link,
+  :root[data-theme="umbra"] .umbra-exp-breadcrumb-link svg,
+  :root[data-theme="umbra"] .startup-mode-option,
+  :root[data-theme="umbra"] .umbra-fav-btn-primary,
+  :root[data-theme="umbra"] .umbra-fav-btn-secondary,
+  :root[data-theme="umbra"] .umbra-favorites-view .fav-track-row,
+  :root[data-theme="umbra"] .umbra-favorites-view .umbra-row-icon-btn,
+  :root[data-theme="umbra"] .umbra-exp-featured-banner,
+  :root[data-theme="umbra"] .umbra-exp-dots span,
+  :root[data-theme="umbra"] .umbra-exp-hero-cta,
+  :root[data-theme="umbra"] .umbra-exp-history-chip,
+  :root[data-theme="umbra"] .umbra-exp-quick-card,
+  :root[data-theme="umbra"] .umbra-exp-filter-pill,
+  :root[data-theme="umbra"] .umbra-exp-sub-card,
+  :root[data-theme="umbra"] .umbra-explore-see-all,
+  :root[data-theme="umbra"] .pom-umbra-glow,
+  :root[data-theme="umbra"] .pom-umbra-live-dot,
+  :root[data-theme="umbra"] .pom-umbra-btn-primary,
+  :root[data-theme="umbra"] .pom-umbra-btn-secondary,
+  :root[data-theme="umbra"] .pom-umbra-btn-icon,
+  :root[data-theme="umbra"] .pom-umbra-mode-tab,
+  :root[data-theme="umbra"] .pom-umbra-fs-btn,
+  :root[data-theme="umbra"] .umbra-artist-view .btn-artist-play,
+  :root[data-theme="umbra"] .umbra-artist-view .artist-song-row,
+  :root[data-theme="umbra"] .umbra-artist-view .album-card,
+  :root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn,
+  :root[data-theme="umbra"] .umbra-collection-view .track-row,
+  :root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn,
+  :root[data-theme="umbra"] .umbra-cta-primary,
+  :root[data-theme="umbra"] .umbra-cta-secondary,
+  :root[data-theme="umbra"] .umbra-back-link,
+  :root[data-theme="umbra"] .umbra-row-add-item,
+  :root[data-theme="umbra"] .umbra-hero-btn,
+  :root[data-theme="umbra"] .umbra-hero-skel-bg,
+  :root[data-theme="umbra"] .umbra-hero-skel-pill,
+  :root[data-theme="umbra"] .umbra-quick-section .home-quick-cover.is-skeleton,
+  :root[data-theme="umbra"] .umbra-release-skel-cover,
+  :root[data-theme="umbra"] .umbra-release-skel-line,
+  :root[data-theme="umbra"] .umbra-rank-skel-spot,
+  :root[data-theme="umbra"] .umbra-rank-skel-row,
+  :root[data-theme="umbra"] .umbra-hero-refresh-pill,
+  :root[data-theme="umbra"] .umbra-hero-content,
+  :root[data-theme="umbra"] .umbra-hero-content > *,
+  :root[data-theme="umbra"] .umbra-hero-media,
+  :root[data-theme="umbra"] .umbra-hero-media-prev,
+  :root[data-theme="umbra"] .umbra-hero-media.is-entering,
+  :root[data-theme="umbra"] .umbra-row-action,
+  :root[data-theme="umbra"] .umbra-rank-spotlight,
+  :root[data-theme="umbra"] .umbra-rank-play-btn,
+  :root[data-theme="umbra"] .umbra-pulse-toggle-btn,
+  :root[data-theme="umbra"] .umbra-pulse-artist-row,
+  :root[data-theme="umbra"] .umbra-pulse-track-row,
+  :root[data-theme="umbra"] .rank-row,
+  :root[data-theme="umbra"] .discover-card,
+  :root[data-theme="umbra"] .artist-card,
+  :root[data-theme="umbra"] .home-quick-card {
+    transition: none;
+    animation: none;
+  }
+}

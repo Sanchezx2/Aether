@@ -10,6 +10,7 @@ import {
   renderArtistLinksHtml,
   state,
 } from "./state.js";
+import { recordPulseTrackPlay, startSessionPulse } from "./sessionPulse.js";
 import { applyTrackBackdrop } from "./theme.js";
 import { notifyTurntableSeek, syncLyricsProgress, syncTurntableProgress } from "./views/nowPlayingView.js";
 
@@ -73,12 +74,22 @@ class AetherPlayer {
     this._attemptFailedHandled = false;
     this._retryTimer = null;
     this._skipTimer = null;
+    this._lastPulsePlaySeq = -1;
   }
 
   init(onToast, onAutoplayNext = null) {
     this._onToast = onToast;
     this._onAutoplayNext = onAutoplayNext;
     this.audio.volume = state.volume;
+
+    startSessionPulse(
+      this.audio,
+      () => getCurrentTrack(),
+      (artistName) => {
+        const key = String(artistName || "").trim().toLowerCase();
+        return state.artistSpotlights?.get?.(key)?.thumbnailUrl || "";
+      }
+    );
 
     this.audio.addEventListener("play", () => {
       state.isPlaying = true;
@@ -93,6 +104,10 @@ class AetherPlayer {
       this._setBuffering(false);
       this._syncNowPlaying();
       this._syncPlayButtons();
+      if (this._lastPulsePlaySeq !== this._loadSeq) {
+        this._lastPulsePlaySeq = this._loadSeq;
+        recordPulseTrackPlay(getCurrentTrack());
+      }
     });
 
     this.audio.addEventListener("pause", () => {
@@ -137,6 +152,7 @@ class AetherPlayer {
       this._setBuffering(false);
       if (state.repeatMode === "one") {
         this.audio.currentTime = 0;
+        recordPulseTrackPlay(getCurrentTrack());
         this.audio.play().catch(() => {});
         return;
       }
@@ -665,17 +681,23 @@ class AetherPlayer {
   }
 
   seekSeconds(seconds) {
-    if (!Number.isFinite(this.audio.duration) || this.audio.duration <= 0) return;
+    console.debug("[Player] seekSeconds:start", { seconds, readyState: this.audio.readyState, duration: this.audio.duration });
+    if (this.audio.readyState < 1 || !Number.isFinite(this.audio.duration) || this.audio.duration <= 0) {
+      console.debug("[Player] seekSeconds:skip");
+      return;
+    }
     const prev = this.audio.currentTime || 0;
-    const next = Math.max(0, Math.min(this.audio.duration, seconds));
+    const next = Math.max(0, Math.min(this.audio.duration, Number(seconds) || 0));
     this.audio.currentTime = next;
     notifyTurntableSeek(prev, next, this.audio.duration);
     this._syncProgress();
+    console.debug("[Player] seekSeconds:end", { prev, next });
   }
 
   async _loadAndPlayCurrent({ forceRefresh = false, retryAttempt = 0, preserveFailureStreak = false } = {}) {
     const track = getCurrentTrack();
     if (!track) return;
+    console.debug("[Player] trackChange:start", { title: track.title, videoId: track.videoId || "", retryAttempt });
     const seq = ++this._loadSeq;
     this._currentTrackRetryCount = retryAttempt;
     this._attemptFailedHandled = false;
@@ -763,6 +785,7 @@ class AetherPlayer {
     if (seq !== this._loadSeq) return;
     const url = resolvedStreamUrl || buildMediaUrl(track, retryAttempt > 0 ? `retry=${retryAttempt}&ts=${Date.now()}` : "");
     this.audio.src = url;
+    console.debug("[Player] trackChange:end", { title: track.title, hasResolvedUrl: Boolean(resolvedStreamUrl), seq });
     this.audio.play().catch((err) => {
       if (seq !== this._loadSeq) return;
       if (err?.name === "AbortError") return;

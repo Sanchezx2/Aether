@@ -441,6 +441,17 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
         return make_ok(JsonValue(std::move(res)));
     }
 
+    if (method == "pulse.get") {
+        return make_ok(config_.get_pulse());
+    }
+
+    if (method == "pulse.save") {
+        const bool ok = config_.save_pulse(JsonValue(params));
+        JsonObject res;
+        res["saved"] = ok;
+        return make_ok(JsonValue(std::move(res)));
+    }
+
     if (method == "engine.status") {
         return make_ok(engine_.get_status());
     }
@@ -747,9 +758,14 @@ JsonValue IpcRouter::handle_rpc(const std::string& method, const JsonObject& par
     }
 
     if (method == "remote.explore") {
+        bool force_refresh = false;
+        if (auto it = params.find("force"); it != params.end() && it->second.is_bool()) {
+            force_refresh = it->second.as_bool(false);
+        }
         int status = 0;
         std::string resp;
-        if (!engine_.proxy_json("GET", "/remote/explore", "", status, resp, 15000)) {
+        std::string path = force_refresh ? "/remote/explore?force=1" : "/remote/explore";
+        if (!engine_.proxy_json("GET", path, "", status, resp, 15000)) {
             return make_error("engine_unavailable", "El motor Python aún no está listo.");
         }
         if (status < 200 || status >= 300) {

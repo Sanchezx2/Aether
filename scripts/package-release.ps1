@@ -55,6 +55,10 @@ function Copy-AppCoreFiles {
         Copy-Item -Path $IconSrc -Destination (Join-Path $TargetDir "aether.ico") -Force
     }
     Copy-Item -Path (Join-Path $RootDir "ui") -Destination (Join-Path $TargetDir "ui") -Recurse -Force
+    $IncludeUmbraAssets = $true
+    if (-not $IncludeUmbraAssets) {
+        Get-ChildItem -Path (Join-Path $TargetDir "ui\assets") -Filter "umbreon-splash*" -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
 
     $EngineSrc = Join-Path $RootDir "engine-python"
     $EngineDst = Join-Path $TargetDir "engine-python"

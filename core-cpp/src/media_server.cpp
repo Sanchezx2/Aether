@@ -59,7 +59,12 @@ std::string mime_for_extension(const std::string& ext_lower) {
     if (ext_lower == ".json") return "application/json; charset=utf-8";
     if (ext_lower == ".svg") return "image/svg+xml";
     if (ext_lower == ".png") return "image/png";
+    if (ext_lower == ".gif") return "image/gif";
+    if (ext_lower == ".webp") return "image/webp";
+    if (ext_lower == ".jpg" || ext_lower == ".jpeg") return "image/jpeg";
     if (ext_lower == ".ico") return "image/x-icon";
+    if (ext_lower == ".mp4") return "video/mp4";
+    if (ext_lower == ".webm") return "video/webm";
     if (ext_lower == ".mp3") return "audio/mpeg";
     if (ext_lower == ".m4a") return "audio/mp4";
     if (ext_lower == ".flac") return "audio/flac";
@@ -748,17 +753,62 @@ void LocalMediaServer::handle_client(uintptr_t client_socket_raw) {
             return;
         }
 
-        std::ifstream file(target, std::ios::binary);
+        std::ifstream file(target, std::ios::binary | std::ios::ate);
         if (!file.is_open()) {
             send_simple_response(client, 500, "Internal Server Error", "text/plain", "Cannot read file", head_only);
             closesocket(client);
             return;
         }
-        std::ostringstream ss;
-        ss << file.rdbuf();
-        std::string content = ss.str();
+        const uint64_t total_size = static_cast<uint64_t>(file.tellg());
+        uint64_t start = 0;
+        uint64_t end = (total_size > 0) ? (total_size - 1) : 0;
+        bool is_range = false;
+
+        if (auto it = headers.find("range"); it != headers.end()) {
+            if (!parse_byte_range(it->second, total_size, start, end)) {
+                std::ostringstream hdr;
+                hdr << "HTTP/1.1 416 Range Not Satisfiable\r\n"
+                    << "Content-Range: bytes */" << total_size << "\r\n"
+                    << "Connection: close\r\n\r\n";
+                std::string s = hdr.str();
+                send_all(client, s.data(), s.size());
+                closesocket(client);
+                return;
+            }
+            is_range = true;
+        }
+
+        const uint64_t content_len = (total_size == 0) ? 0 : (end - start + 1);
         std::string mime = mime_for_extension(ascii_lower(path_to_utf8(target.extension())));
-        send_simple_response(client, 200, "OK", mime, content, head_only);
+
+        std::ostringstream hdr;
+        if (is_range) {
+            hdr << "HTTP/1.1 206 Partial Content\r\n"
+                << "Content-Range: bytes " << start << "-" << end << "/" << total_size << "\r\n";
+        } else {
+            hdr << "HTTP/1.1 200 OK\r\n";
+        }
+        hdr << "Content-Type: " << mime << "\r\n"
+            << "Accept-Ranges: bytes\r\n"
+            << "Content-Length: " << content_len << "\r\n"
+            << "Connection: close\r\n\r\n";
+
+        const std::string header_str = hdr.str();
+        if (send_all(client, header_str.data(), header_str.size()) && !head_only && content_len > 0) {
+            file.seekg(static_cast<std::streamoff>(start), std::ios::beg);
+            std::vector<char> io_buf(64 * 1024);
+            uint64_t remaining = content_len;
+            while (remaining > 0 && file.good()) {
+                size_t to_read = static_cast<size_t>(std::min<uint64_t>(remaining, io_buf.size()));
+                file.read(io_buf.data(), static_cast<std::streamsize>(to_read));
+                std::streamsize got = file.gcount();
+                if (got <= 0) break;
+                if (!send_all(client, io_buf.data(), static_cast<size_t>(got))) {
+                    break;
+                }
+                remaining -= static_cast<uint64_t>(got);
+            }
+        }
         closesocket(client);
         return;
     }

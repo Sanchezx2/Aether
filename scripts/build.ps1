@@ -116,12 +116,45 @@ if ($LASTEXITCODE -ne 0) {
 
 Copy-Item -Path $DepsLoader -Destination (Join-Path $BuildDir "WebView2Loader.dll") -Force
 
+# Reserved for v1.6 release: set to $true to bundle Umbreon splash videos into build\ui\assets
+$IncludeUmbraAssets = $true
+
+# Keep Umbreon splash animations synced into ui\assets before mirroring ui\ -> build\ui\
+if ($IncludeUmbraAssets) {
+    $UmbreonDstDir = Join-Path $RootDir "ui\assets"
+    $UmbreonPairs = @(
+        @{ Src = "Pixel_Umbreon_walking_and_resting_e011ffb7.mp4"; Dst = "umbreon-splash-intro.mp4" },
+        @{ Src = "Pixel_art_resting_Umbreon_loop_5479f1cb.mp4"; Dst = "umbreon-splash-loop.mp4" }
+    )
+    foreach ($pair in $UmbreonPairs) {
+        $srcPath = Join-Path $RootDir $pair.Src
+        if (Test-Path $srcPath) {
+            New-Item -ItemType Directory -Path $UmbreonDstDir -Force | Out-Null
+            $dstPath = Join-Path $UmbreonDstDir $pair.Dst
+            $srcItem = Get-Item $srcPath
+            $needCopy = -not (Test-Path $dstPath)
+            if (-not $needCopy) {
+                $dstItem = Get-Item $dstPath
+                if ($dstItem.Length -ne $srcItem.Length -or $dstItem.LastWriteTimeUtc -lt $srcItem.LastWriteTimeUtc) {
+                    $needCopy = $true
+                }
+            }
+            if ($needCopy) {
+                Copy-Item -Path $srcPath -Destination $dstPath -Force
+            }
+        }
+    }
+}
+
 # Always keep build\ui and build\engine-python strictly synced so build\aether.exe never loads stale assets/code.
 $BuildUiDir = Join-Path $BuildDir "ui"
 if (Test-Path $BuildUiDir) {
     Remove-Item $BuildUiDir -Recurse -Force
 }
 Copy-Item -Path (Join-Path $RootDir "ui") -Destination $BuildUiDir -Recurse -Force
+if (-not $IncludeUmbraAssets) {
+    Get-ChildItem -Path (Join-Path $BuildUiDir "assets") -Filter "umbreon-splash*" -ErrorAction SilentlyContinue | Remove-Item -Force
+}
 
 $EngineSrcDir = Join-Path $RootDir "engine-python"
 $BuildEngineDir = Join-Path $BuildDir "engine-python"

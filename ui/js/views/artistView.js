@@ -1,4 +1,4 @@
-import { bindRemoteImages, buildThumbUrl, formatTrackDuration, getCurrentTrack, getTrackKey, isArtistFollowed, isClassicShelfTheme, isTrackFavorite, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, extractReleaseArtistName, formatReleaseTrackCount, formatReleaseTypeLabel, formatTrackDuration, getCurrentTrack, getTrackKey, isArtistFollowed, isClassicShelfTheme, isTrackFavorite, isUmbraTheme, state } from "../state.js";
 
 const CS_SLEEVES_PER_ROW = 5;
 
@@ -97,7 +97,7 @@ function buildClassicAlbumShelvesHtml(albums, cols) {
       .map((alb, offset) => {
         const idx = start + offset;
         const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
-        const metaSub = [alb.year, alb.type].filter(Boolean).join(" · ");
+        const metaSub = [alb.year, formatReleaseTypeLabel(alb.type, alb.trackCount), formatReleaseTrackCount(alb.trackCount, alb.type)].filter(Boolean).join(" · ");
         const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
 
         return `
@@ -107,7 +107,7 @@ function buildClassicAlbumShelvesHtml(albums, cols) {
                 <span class="artist-v2-album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
                   ${
                     thumb
-                      ? `<img data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" draggable="false" />`
+                      ? `<img loading="lazy" decoding="async" data-lazy-cover="1" data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" draggable="false" />`
                       : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" draggable="false" />`
                   }
                 </span>
@@ -153,6 +153,115 @@ let activeMoreMenuCleanup = null;
 let activeAlbumResizeObserver = null;
 let activeMorePortal = null;
 let activeMorePortalCleanup = null;
+let activeUmbraAddPortal = null;
+let activeUmbraAddPortalCleanup = null;
+let activeUmbraAddTrigger = null;
+
+function closeUmbraAddPortal() {
+  if (activeUmbraAddPortalCleanup) {
+    activeUmbraAddPortalCleanup();
+    activeUmbraAddPortalCleanup = null;
+  }
+  if (activeUmbraAddPortal) {
+    activeUmbraAddPortal.remove();
+    activeUmbraAddPortal = null;
+  }
+  if (activeUmbraAddTrigger) {
+    activeUmbraAddTrigger.setAttribute("aria-expanded", "false");
+    activeUmbraAddTrigger = null;
+  }
+}
+
+function openUmbraAddPortal(triggerBtn, track, actions) {
+  const sameTrigger = Boolean(activeUmbraAddPortal && activeUmbraAddTrigger === triggerBtn);
+  closeUmbraAddPortal();
+  if (sameTrigger) return;
+
+  const portal = document.createElement("div");
+  portal.id = "umbra-row-add-portal";
+  portal.className = "umbra-row-add-portal";
+  portal.setAttribute("role", "menu");
+  portal.innerHTML = `
+    <button class="umbra-row-add-item" type="button" data-row-add-action="enqueue" role="menuitem">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 6h16" />
+        <path d="M4 12h10" />
+        <path d="M4 18h10" />
+        <path d="M19 13v6" />
+        <path d="M16 16h6" />
+      </svg>
+      <span>Añadir a la cola</span>
+    </button>
+    <button class="umbra-row-add-item" type="button" data-row-add-action="playlist" role="menuitem">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 5v14" />
+        <path d="M5 12h14" />
+      </svg>
+      <span>Añadir a playlist</span>
+    </button>
+  `;
+
+  document.body.appendChild(portal);
+  activeUmbraAddPortal = portal;
+  activeUmbraAddTrigger = triggerBtn;
+  triggerBtn.setAttribute("aria-expanded", "true");
+
+  const positionPortal = () => {
+    const rect = triggerBtn.getBoundingClientRect();
+    const menuRect = portal.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= menuRect.height + 16
+      ? rect.bottom + 6
+      : Math.max(12, rect.top - menuRect.height - 6);
+    const left = Math.min(
+      window.innerWidth - menuRect.width - 12,
+      Math.max(12, rect.right - menuRect.width)
+    );
+    portal.style.top = `${Math.round(top)}px`;
+    portal.style.left = `${Math.round(left)}px`;
+  };
+  positionPortal();
+
+  portal.querySelectorAll("[data-row-add-action]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const action = btn.dataset.rowAddAction;
+      closeUmbraAddPortal();
+      if (action === "enqueue") {
+        actions.enqueue(track);
+      } else if (action === "playlist") {
+        actions.openAddToPlaylistModal(track);
+      }
+    });
+  });
+
+  const onDocClick = (ev) => {
+    if (!portal.contains(ev.target) && !triggerBtn.contains(ev.target)) {
+      closeUmbraAddPortal();
+    }
+  };
+  const onDocKey = (ev) => {
+    if (ev.key === "Escape") {
+      closeUmbraAddPortal();
+    }
+  };
+  const onReflowClose = () => {
+    closeUmbraAddPortal();
+  };
+  const viewContainer = document.getElementById("view-container");
+
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onDocKey);
+  window.addEventListener("resize", onReflowClose);
+  viewContainer?.addEventListener("scroll", onReflowClose, { passive: true });
+
+  activeUmbraAddPortalCleanup = () => {
+    document.removeEventListener("click", onDocClick);
+    document.removeEventListener("keydown", onDocKey);
+    window.removeEventListener("resize", onReflowClose);
+    viewContainer?.removeEventListener("scroll", onReflowClose);
+  };
+}
 
 function closeClassicMorePortal() {
   if (activeMorePortalCleanup) {
@@ -259,6 +368,7 @@ function openClassicMorePortal(moreBtn, artist, songs, actions) {
 
 function cleanupMoreMenuListeners() {
   closeClassicMorePortal();
+  closeUmbraAddPortal();
   if (activeMoreMenuCleanup) {
     activeMoreMenuCleanup();
     activeMoreMenuCleanup = null;
@@ -374,6 +484,113 @@ function renderDownloadButton(track) {
     return `<button class="btn btn-secondary btn-sm dl-btn error" data-video-id="${escapeHtml(track.videoId)}">Reintentar</button>`;
   }
   return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Descargar</button>`;
+}
+
+function getUmbraDownloadButtonState(track) {
+  const job = state.downloads.get(track.videoId);
+  const alreadySaved = state.savedVideoIds.has(track.videoId);
+
+  if (alreadySaved || job?.status === "completed") {
+    return {
+      className: "dl-btn umbra-row-icon-btn done",
+      disabled: true,
+      ariaLabel: "Descargado",
+      html: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>`,
+    };
+  }
+  if (job?.status === "downloading") {
+    const pct = Math.round(job.progress || 0);
+    return {
+      className: "dl-btn umbra-row-icon-btn is-busy",
+      disabled: true,
+      ariaLabel: "Descargando",
+      html: `<span class="umbra-dl-pct">${pct}%</span>`,
+    };
+  }
+  if (job?.status === "queued" || job?.status === "waiting" || job?.status === "processing") {
+    return {
+      className: "dl-btn umbra-row-icon-btn is-busy",
+      disabled: true,
+      ariaLabel: "Preparando descarga",
+      html: `<span class="umbra-dl-pct">&hellip;</span>`,
+    };
+  }
+  if (job?.status === "error") {
+    return {
+      className: "dl-btn umbra-row-icon-btn error",
+      disabled: false,
+      ariaLabel: "Reintentar descarga",
+      html: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>`,
+    };
+  }
+  return {
+    className: "dl-btn umbra-row-icon-btn",
+    disabled: false,
+    ariaLabel: "Descargar canción",
+    html: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11" /><path d="M7.5 10.5 12 15l4.5-4.5" /><path d="M4.5 19.5h15" /></svg>`,
+  };
+}
+
+function formatUmbraPlayCount(raw) {
+  let s = String(raw ?? "")
+    .replace(/\u00a0/g, " ")
+    .replace(/\b(plays?|views?|reproducciones?|visualizaciones?|reprod\.?)\b/gi, "")
+    .trim();
+  if (!s) return "";
+
+  let multiplier = 1;
+  if (/\bmil\s*(?:m|millones?)\b/i.test(s)) {
+    multiplier = 1_000_000_000;
+    s = s.replace(/\bmil\s*(?:m|millones?)\b/gi, "").trim();
+  } else if (/(?:\bb\b|bn|billions?)\s*$/i.test(s) || /\d\s*b$/i.test(s)) {
+    multiplier = 1_000_000_000;
+    s = s.replace(/(?:bn|billions?|b)\s*$/i, "").trim();
+  } else if (/(?:\bm\b|millones?|mill\.?)\s*$/i.test(s) || /\d\s*m$/i.test(s)) {
+    multiplier = 1_000_000;
+    s = s.replace(/(?:millones?|mill\.?|m)\s*$/i, "").trim();
+  } else if (/(?:\bk\b|mil)\s*$/i.test(s) || /\d\s*k$/i.test(s)) {
+    multiplier = 1_000;
+    s = s.replace(/(?:mil|k)\s*$/i, "").trim();
+  }
+
+  let numericStr = s.replace(/\s+/g, "");
+  if (multiplier > 1) {
+    // Abbreviated values: handle Spanish decimal comma ("4,7 M") vs dot ("3.5B")
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(numericStr)) {
+      numericStr = numericStr.replace(/\./g, "");
+    } else {
+      numericStr = numericStr.replace(/,/g, ".");
+    }
+  } else {
+    // Full integer counts: strip thousand separators (commas, dots, spaces)
+    numericStr = numericStr.replace(/[,.]/g, "");
+  }
+
+  const base = Number(numericStr);
+  if (!Number.isFinite(base) || base <= 0) return "";
+  const n = base * multiplier;
+
+  if (n >= 1_000_000) {
+    const millions = n / 1_000_000;
+    if (millions >= 1000) {
+      const formatted = Math.round(millions).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return `${formatted} M`;
+    }
+    if (millions >= 10) {
+      return `${Math.round(millions)} M`;
+    }
+    const rounded = Math.round(millions * 10) / 10;
+    return `${String(rounded).replace(".", ",").replace(/,0$/, "")} M`;
+  }
+  if (n >= 1_000) {
+    return `${Math.round(n / 1_000)} mil`;
+  }
+  return String(Math.round(n));
+}
+
+function renderUmbraDownloadButton(track) {
+  const st = getUmbraDownloadButtonState(track);
+  return `<button class="${st.className}" type="button" data-video-id="${escapeHtml(track.videoId)}" aria-label="${st.ariaLabel}"${st.disabled ? " disabled" : ""}>${st.html}</button>`;
 }
 
 function renderArtistTrackSkeletonRows(count = 6) {
@@ -816,7 +1033,7 @@ function renderClassicArtistCollector(container, ctx) {
       const btn = ev.target.closest(".artist-v2-album");
       if (!btn || btn.classList.contains("is-skel")) return;
       const alb = albums[Number(btn.dataset.albIdx)];
-      if (alb) actions.openAlbum(alb, artist);
+      if (alb) actions.openAlbum({ ...alb, artist: extractReleaseArtistName(alb, artist?.name || "") }, artist);
     });
     albumsCase.addEventListener("keydown", (ev) => {
       const btn = ev.target.closest(".artist-v2-album");
@@ -857,6 +1074,22 @@ function renderClassicArtistCollector(container, ctx) {
   }
 }
 
+function trackMatchesArtistName(track, targetName) {
+  const norm = (s) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const targetNorm = norm(targetName);
+  const rawArtist = String(track?.artist || "").trim();
+  if (!targetNorm || !rawArtist) return true;
+  const parts = rawArtist.split(/\s*(?:,|&|;|\bfeat\.?|\bft\.?|\bfeaturing\b|\s+[x×]\s+)\s*/i);
+  return parts.some((p) => norm(p) === targetNorm);
+}
+
 export function renderArtistView(container, actions) {
   cleanupMoreMenuListeners();
 
@@ -869,6 +1102,50 @@ export function renderArtistView(container, actions) {
     }
     const hasPreviewName = Boolean(preview?.name);
     const previewAvatarUrl = preview?.thumbnailUrl ? buildThumbUrl(preview.thumbnailUrl) : "";
+
+    const isUmbraSkel = isUmbraTheme();
+    if (isUmbraSkel) {
+      container.innerHTML = `
+        <div class="artist-view umbra-artist-view skeleton-section-wrap">
+          <div class="aether-slow-badge artist-slow-badge ${state.artistProfileSlow ? "is-visible" : ""}" aria-hidden="true">
+            <img src="/assets/aether-icon.svg" alt="" />
+          </div>
+          <header class="umbra-artist-hero is-skel">
+            <div class="umbra-artist-banner-wrap is-skeleton" aria-hidden="true"></div>
+            <div class="umbra-artist-banner-scrim" aria-hidden="true"></div>
+            <div class="umbra-artist-hero-content">
+              ${
+                hasPreviewName
+                  ? `<span class="umbra-artist-badge"><span class="umbra-artist-badge-dot" aria-hidden="true">&#9679;</span><span class="artist-hero-badge-label">ARTISTA</span></span>
+                     <h1 class="umbra-artist-title">${escapeHtml(preview.name)}</h1>`
+                  : `<span class="skel-bar is-skeleton" style="width:128px;height:14px;"></span>
+                     <span class="skel-bar is-skeleton" style="width:280px;height:44px;margin-top:8px;"></span>`
+              }
+              <span class="skel-bar is-skeleton" style="width:210px;height:12px;margin-top:10px;"></span>
+              <div class="umbra-artist-controls">
+                <span class="skel-pill is-skeleton" style="width:136px;height:38px;border-radius:999px;"></span>
+                <span class="skel-pill is-skeleton" style="width:112px;height:38px;border-radius:999px;"></span>
+                <span class="skel-pill is-skeleton" style="width:38px;height:38px;border-radius:50%;"></span>
+              </div>
+              <span class="skel-bar is-skeleton" style="width:82%;height:11px;margin-top:12px;"></span>
+              <span class="skel-bar is-skeleton" style="width:58%;height:11px;margin-top:6px;"></span>
+            </div>
+          </header>
+          <section class="artist-popular-tracks">
+            <span class="skel-bar skel-label is-skeleton" style="width:168px;margin-bottom:6px;"></span>
+            <table class="track-table">
+              <tbody>${renderArtistTrackSkeletonRows(6)}</tbody>
+            </table>
+          </section>
+          <section class="artist-albums-section">
+            <span class="skel-bar skel-label is-skeleton" style="width:196px;margin-bottom:6px;"></span>
+            <div class="albums-grid">${renderArtistAlbumSkeletons(5)}</div>
+          </section>
+        </div>
+      `;
+      bindRemoteImages(container);
+      return;
+    }
 
     container.innerHTML = `
       <div class="artist-view skeleton-section-wrap">
@@ -954,20 +1231,25 @@ export function renderArtistView(container, actions) {
   }
 
   const artist = profile.artist;
-  const songs = Array.isArray(profile.songs) ? profile.songs : [];
+  const rawSongs = Array.isArray(profile.songs) ? profile.songs : [];
+  const songs = rawSongs.filter((tr) => trackMatchesArtistName(tr, artist.name));
   const albums = Array.isArray(profile.albums) ? profile.albums : [];
   const current = getCurrentTrack();
   const avatarUrl = artist.thumbnailUrl ? buildThumbUrl(artist.thumbnailUrl) : "";
+  const bannerUrl = artist.bannerUrl ? buildThumbUrl(artist.bannerUrl) : avatarUrl;
   const followed = isArtistFollowed(artist);
   const animateArrival = Boolean(state.artistProfileJustLoaded);
   state.artistProfileJustLoaded = false;
 
+  const isUmbra = isUmbraTheme();
   const isVerified = Boolean(artist.browseId || artist.subscribers);
   const badgeLabel = isVerified ? "ARTISTA VERIFICADO" : "ARTISTA";
 
   const metaParts = [];
   if (artist.subscribers) metaParts.push(`${artist.subscribers} suscriptores`);
-  if (artist.monthlyListeners) metaParts.push(`${artist.monthlyListeners} oyentes`);
+  if (artist.monthlyListeners) {
+    metaParts.push(`${artist.monthlyListeners} oyentes mensuales`);
+  }
   const statsLabel = metaParts.join(" · ");
 
   if (isClassicShelfTheme()) {
@@ -982,6 +1264,52 @@ export function renderArtistView(container, actions) {
       statsLabel,
       animateArrival,
       actions,
+    });
+    return;
+  }
+
+  const mountKey = `${isUmbra ? "umbra" : "base"}:${String(artist.browseId || artist.name || "").trim().toLowerCase()}`;
+  const existingView = container.querySelector('.artist-view[data-artist-mounted-key]');
+  if (existingView && existingView.dataset.artistMountedKey === mountKey && !animateArrival) {
+    const followBtn = existingView.querySelector("#artist-follow-btn");
+    if (followBtn) {
+      followBtn.classList.toggle("following", followed);
+      followBtn.setAttribute("aria-pressed", followed ? "true" : "false");
+      followBtn.innerHTML = followed ? "Siguiendo &#10003;" : "Seguir";
+    }
+    existingView.querySelectorAll(".artist-song-row").forEach((row) => {
+      const idx = Number(row.dataset.idx);
+      const tr = songs[idx];
+      if (!tr) return;
+      const isPlaying = Boolean(current && current.isRemote && current.videoId === tr.videoId);
+      row.classList.toggle("playing", isPlaying);
+      const numCell = row.querySelector("td");
+      if (numCell) numCell.innerHTML = isPlaying ? "&#9654;" : String(idx + 1);
+      const likeBtn = row.querySelector(".btn-artist-like");
+      if (likeBtn) {
+        const liked = isTrackFavorite(tr);
+        likeBtn.classList.toggle("liked", liked);
+        likeBtn.setAttribute("aria-pressed", liked ? "true" : "false");
+        const svg = likeBtn.querySelector("svg");
+        if (svg) svg.setAttribute("fill", liked ? "currentColor" : "none");
+      }
+      if (isUmbra) {
+        const dlBtn = row.querySelector(".dl-btn");
+        if (dlBtn) {
+          const st = getUmbraDownloadButtonState(tr);
+          dlBtn.className = st.className;
+          dlBtn.disabled = st.disabled;
+          dlBtn.setAttribute("aria-label", st.ariaLabel);
+          if (dlBtn.innerHTML !== st.html) {
+            dlBtn.innerHTML = st.html;
+          }
+        }
+      }
+    });
+    existingView.querySelectorAll(".album-card").forEach((card) => {
+      const alb = albums[Number(card.dataset.albIdx)];
+      const isAlbLoading = Boolean(state.loadingAlbumId && alb?.browseId && state.loadingAlbumId === alb.browseId);
+      card.classList.toggle("is-loading", isAlbLoading);
     });
     return;
   }
@@ -1001,7 +1329,59 @@ export function renderArtistView(container, actions) {
     `
     : "";
 
-  const heroHtml = `
+  const verifiedSvg = isVerified
+    ? `<svg class="artist-verified-svg" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 1.75l2.14 1.62 2.68-.18 1.24 2.38 2.48 1.03.18 2.68L22.25 12l-1.53 2.22-.18 2.68-2.48 1.03-1.24 2.38-2.68-.18L12 22.25l-2.14-1.62-2.68.18-1.24-2.38-2.48-1.03-.18-2.68L1.75 12l1.53-2.22.18-2.68 2.48-1.03 1.24-2.38 2.68.18L12 1.75zm-1.18 13.78l5.65-5.65-1.42-1.41-4.23 4.23-1.92-1.92-1.41 1.41 3.33 3.34z"/></svg>`
+    : "";
+
+  const heroHtml = isUmbra
+    ? `
+    <header class="umbra-artist-hero">
+      <div class="umbra-artist-banner-wrap ${bannerUrl ? "remote-img-box is-skeleton" : "is-fallback is-loaded"}" aria-hidden="true">
+        ${
+          bannerUrl
+            ? `<img decoding="async" data-remote-img="1" data-src="${escapeHtml(bannerUrl)}" alt="${escapeHtml(artist.name)}" />`
+            : ""
+        }
+      </div>
+      <div class="umbra-artist-banner-scrim" aria-hidden="true"></div>
+      <div class="umbra-artist-hero-content">
+        <div class="umbra-artist-badge">
+          ${isVerified ? verifiedSvg : `<span class="umbra-artist-badge-dot" aria-hidden="true">&#9679;</span>`}
+          <span class="artist-hero-badge-label">${badgeLabel}</span>
+        </div>
+        <h1 class="umbra-artist-title">${escapeHtml(artist.name)}</h1>
+        ${statsLabel ? `<p class="umbra-artist-stats ${animateArrival ? "content-crossfade" : ""}">${escapeHtml(statsLabel)}</p>` : ""}
+        <div class="umbra-artist-controls ${animateArrival ? "content-crossfade" : ""}">
+          <button id="artist-play-all" class="btn-artist-play" type="button" ${songs.length === 0 ? "disabled" : ""}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+            <span>Reproducir</span>
+          </button>
+          <button id="artist-follow-btn" class="btn-artist-follow${followed ? " following" : ""}" type="button" aria-pressed="${followed ? "true" : "false"}">
+            ${followed ? "Siguiendo &#10003;" : "Seguir"}
+          </button>
+          <div class="artist-more-wrap">
+            <button id="artist-more-btn" class="btn-artist-more" type="button" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <circle cx="5.5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="18.5" cy="12" r="1.8" />
+              </svg>
+            </button>
+            <div id="artist-more-menu" class="artist-more-menu hidden" role="menu">
+              <button class="artist-more-item" type="button" data-artist-action="shuffle" role="menuitem" ${songs.length === 0 ? "disabled" : ""}>Reproducir aleatorio</button>
+              <button class="artist-more-item" type="button" data-artist-action="enqueue-top" role="menuitem" ${songs.length === 0 ? "disabled" : ""}>Añadir populares a la cola</button>
+              ${artist.description ? `<button class="artist-more-item" type="button" data-artist-action="bio" role="menuitem">Leer biografía completa</button>` : ""}
+              <button class="artist-more-item" type="button" data-artist-action="refresh" role="menuitem">Actualizar perfil</button>
+            </div>
+          </div>
+        </div>
+        ${bioInlineHtml}
+      </div>
+    </header>
+  `
+    : `
     <header class="artist-header">
       <div class="artist-hero-avatar-box remote-img-box ${avatarUrl ? "is-skeleton" : "is-fallback is-loaded"}">
         ${
@@ -1012,11 +1392,7 @@ export function renderArtistView(container, actions) {
       </div>
       <div class="artist-hero-meta">
         <div class="artist-hero-badge">
-          ${
-            isVerified
-              ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 2l2.39 2.41 3.39-.28.9 3.28 3.06 1.54-.84 3.3L22 15.2l-2.66 2.13.18 3.4-3.32.78-1.64 3-3.26-.98L8 24l-2.06-2.73-3.4.07-.67-3.34L-1 16.29l1.09-3.23-.84-3.3 3.06-1.54.9-3.28 3.39.28L12 2zm-1.15 13.78 5.2-5.2-1.41-1.42-3.79 3.8-1.7-1.7-1.41 1.42 3.11 3.1z" transform="translate(1,0) scale(0.92)"/></svg>`
-              : ""
-          }
+          ${verifiedSvg}
           <span class="artist-hero-badge-label">${badgeLabel}</span>
         </div>
         <h1 class="artist-hero-title">${escapeHtml(artist.name)}</h1>
@@ -1052,6 +1428,7 @@ export function renderArtistView(container, actions) {
     </header>
   `;
 
+  const hasSongViews = isUmbra && songs.some((t) => formatUmbraPlayCount(t?.views).length > 0);
   let songsHtml = "";
   if (songs.length > 0) {
     const rows = songs
@@ -1060,6 +1437,33 @@ export function renderArtistView(container, actions) {
         const thumbUrl = track.thumbnailUrl ? buildThumbUrl(track.thumbnailUrl) : "";
         const staggerClass = animateArrival && idx < 10 ? " stagger-row" : "";
         const staggerStyle = animateArrival && idx < 10 ? ` style="--stagger-idx:${idx};"` : "";
+        const formattedViews = hasSongViews ? formatUmbraPlayCount(track.views) : "";
+        const viewsCell = hasSongViews
+          ? `<td class="track-views-cell">${formattedViews ? escapeHtml(formattedViews) : ""}</td>`
+          : "";
+        const liked = isTrackFavorite(track);
+        const actionsCellHtml = isUmbra
+          ? `
+              <div class="row-actions umbra-row-actions">
+                <button class="btn-track-like btn-artist-like umbra-row-icon-btn${liked ? " liked" : ""}" type="button" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${liked ? "true" : "false"}">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${liked ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
+                <button class="btn-artist-add-menu umbra-row-icon-btn" type="button" data-idx="${idx}" aria-label="Añadir a cola o playlist" aria-haspopup="menu" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                </button>
+                ${renderUmbraDownloadButton(track)}
+              </div>
+          `
+          : `
+              <div class="row-actions">
+                <button class="btn-track-like btn-artist-like${liked ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${liked ? "true" : "false"}">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${liked ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
+                <button class="btn btn-ghost btn-sm btn-artist-enqueue" data-idx="${idx}">+ Cola</button>
+                <button class="btn btn-ghost btn-sm btn-artist-pl" data-idx="${idx}">+ Playlist</button>
+                ${renderDownloadButton(track)}
+              </div>
+          `;
         return `
           <tr class="track-row artist-song-row ${isPlaying ? "playing" : ""}${staggerClass}" data-idx="${idx}"${staggerStyle}>
             <td>${isPlaying ? "&#9654;" : idx + 1}</td>
@@ -1075,34 +1479,44 @@ export function renderArtistView(container, actions) {
               </div>
             </td>
             <td>${escapeHtml(track.album || "YouTube Music")}</td>
-            <td>${formatTrackDuration(track)}</td>
+            ${viewsCell}
+            <td${isUmbra ? ' class="track-duration-cell"' : ""}>${formatTrackDuration(track)}</td>
             <td>
-              <div class="row-actions">
-                <button class="btn-track-like btn-artist-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                </button>
-                <button class="btn btn-ghost btn-sm btn-artist-enqueue" data-idx="${idx}">+ Cola</button>
-                <button class="btn btn-ghost btn-sm btn-artist-pl" data-idx="${idx}">+ Playlist</button>
-                ${renderDownloadButton(track)}
-              </div>
+              ${actionsCellHtml}
             </td>
           </tr>
         `;
       })
       .join("");
 
+    const theadHtml = isUmbra
+      ? `
+            <tr>
+              <th>#</th>
+              <th>Título</th>
+              <th>Álbum</th>
+              ${hasSongViews ? `<th class="col-views">Reprod.</th>` : ""}
+              <th class="col-duration">Duración</th>
+              <th class="col-actions">Acciones</th>
+            </tr>
+      `
+      : `
+            <tr>
+              <th>#</th>
+              <th>Título</th>
+              <th>Álbum</th>
+              ${hasSongViews ? `<th class="col-views">Reprod.</th>` : ""}
+              <th>Duración</th>
+              <th></th>
+            </tr>
+      `;
+
     songsHtml = `
       <section class="artist-popular-tracks ${animateArrival ? "content-crossfade" : ""}">
         <div class="artist-section-heading">CANCIONES POPULARES</div>
         <table class="track-table">
           <thead>
-            <tr>
-              <th>#</th>
-              <th>Título</th>
-              <th>Álbum</th>
-              <th>Duración</th>
-              <th></th>
-            </tr>
+            ${theadHtml}
           </thead>
           <tbody>${rows}</tbody>
         </table>
@@ -1115,7 +1529,7 @@ export function renderArtistView(container, actions) {
     const cards = albums
       .map((alb, idx) => {
         const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
-        const sub = [alb.year, alb.type].filter(Boolean).join(" · ");
+        const sub = [alb.year, formatReleaseTypeLabel(alb.type, alb.trackCount), formatReleaseTrackCount(alb.trackCount, alb.type)].filter(Boolean).join(" · ");
         const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
         return `
           <div class="album-card ${isAlbLoading ? "is-loading" : ""}" role="button" tabindex="0" data-alb-idx="${idx}">
@@ -1123,7 +1537,7 @@ export function renderArtistView(container, actions) {
               <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
                 ${
                   thumb
-                    ? `<img data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />`
+                    ? `<img loading="lazy" decoding="async" data-lazy-cover="1" data-remote-img="1" data-src="${escapeHtml(thumb)}" alt="${escapeHtml(alb.title)}" />`
                     : `<img class="aether-fallback-mark" src="/assets/aether-icon.svg" alt="" />`
                 }
               </div>
@@ -1148,10 +1562,10 @@ export function renderArtistView(container, actions) {
     `;
   }
 
-  container.innerHTML = `<div class="artist-view">${heroHtml}${songsHtml}${albumsHtml}</div>`;
+  container.innerHTML = `<div class="artist-view${isUmbra ? " umbra-artist-view" : ""}" data-artist-mounted-key="${escapeHtml(mountKey)}">${heroHtml}${songsHtml}${albumsHtml}</div>`;
   bindRemoteImages(container);
 
-  wireArtistHeaderInteractions(container, artist, songs, avatarUrl, statsLabel, actions);
+  wireArtistHeaderInteractions(container, artist, songs, isUmbra ? (avatarUrl || bannerUrl) : avatarUrl, statsLabel, actions);
 
   container.querySelectorAll(".artist-song-row").forEach((row) => {
     row.addEventListener("click", (ev) => {
@@ -1185,6 +1599,14 @@ export function renderArtistView(container, actions) {
     });
   });
 
+  container.querySelectorAll(".btn-artist-add-menu").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const t = songs[Number(btn.dataset.idx)];
+      if (t) openUmbraAddPortal(btn, t, actions);
+    });
+  });
+
   container.querySelectorAll(".dl-btn").forEach((btn) => {
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -1197,14 +1619,14 @@ export function renderArtistView(container, actions) {
     card.addEventListener("click", (ev) => {
       if (ev.target.closest(".album-quick-play")) return;
       const alb = albums[Number(card.dataset.albIdx)];
-      if (alb) actions.openAlbum(alb, artist);
+      if (alb) actions.openAlbum({ ...alb, artist: extractReleaseArtistName(alb, artist?.name || "") }, artist);
     });
     card.addEventListener("keydown", (ev) => {
       if (ev.target !== card) return;
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
         const alb = albums[Number(card.dataset.albIdx)];
-        if (alb) actions.openAlbum(alb, artist);
+        if (alb) actions.openAlbum({ ...alb, artist: extractReleaseArtistName(alb, artist?.name || "") }, artist);
       }
     });
   });
