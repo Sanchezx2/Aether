@@ -2137,93 +2137,142 @@
   stroke-opacity: 1;
 }
 
-/* Wide-screen atmospheric horology/eclipse decoration (Umbra only, zero text/cards) */
-:root[data-theme="umbra"] .umbra-settings-eclipse {
+/* Concept 2 celestial Umbreon & Eclipse artwork (Umbra only, wide screens) */
+:root[data-theme="umbra"] .umbra-settings-artwork {
   display: none;
 }
 
-@media (min-width: 1180px) {
-  :root[data-theme="umbra"] .umbra-settings-eclipse {
+@media (min-width: 1200px) {
+  :root[data-theme="umbra"] .umbra-settings-artwork {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    position: fixed;
-    top: var(--topbar-height, 56px);
-    bottom: 88px;
-    left: calc(var(--sidebar-width, 236px) + 796px);
-    right: 0;
-    z-index: 0;
+    position: absolute;
+    right: 5%;
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(440px, calc(100% - 840px));
+    min-width: 280px;
     pointer-events: none;
-    overflow: hidden;
-    -webkit-mask-image: radial-gradient(
-      ellipse 74% 74% at 50% 50%,
-      #000 0%,
-      #000 44%,
-      rgba(0, 0, 0, 0.62) 66%,
-      rgba(0, 0, 0, 0.16) 84%,
-      transparent 98%
-    );
-    mask-image: radial-gradient(
-      ellipse 74% 74% at 50% 50%,
-      #000 0%,
-      #000 44%,
-      rgba(0, 0, 0, 0.62) 66%,
-      rgba(0, 0, 0, 0.16) 84%,
-      transparent 98%
-    );
+    z-index: 1;
+    user-select: none;
   }
 
-  :root[data-theme="umbra"] .umbra-eclipse-svg {
-    width: clamp(320px, 34vw, 560px);
-    height: auto;
+  :root[data-theme="umbra"] .umbra-artwork-stage {
+    position: relative;
+    width: 100%;
     aspect-ratio: 1 / 1;
-    max-height: 82vh;
-    flex-shrink: 0;
+  }
+
+  :root[data-theme="umbra"] .umbra-artwork-svg-back,
+  :root[data-theme="umbra"] .umbra-artwork-svg-front {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     overflow: visible;
   }
 
-  :root[data-theme="umbra"] .umbra-eclipse-ring {
+  :root[data-theme="umbra"] .umbra-artwork-svg-back {
+    z-index: 0;
+  }
+
+  :root[data-theme="umbra"] .umbra-artwork-umbreon {
+    position: absolute;
+    left: 50%;
+    top: 5.5%;
+    transform: translateX(-50%);
+    width: 38%;
+    height: auto;
+    image-rendering: pixelated;
+    z-index: 1;
+    filter: drop-shadow(0 0 14px rgba(228, 184, 109, 0.36));
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 86%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 86%);
+  }
+
+  :root[data-theme="umbra"] .umbra-artwork-svg-front {
+    z-index: 2;
+  }
+
+  :root[data-theme="umbra"] .umbra-art-spin-cw,
+  :root[data-theme="umbra"] .umbra-art-spin-ccw,
+  :root[data-theme="umbra"] .umbra-art-gear-cw,
+  :root[data-theme="umbra"] .umbra-art-gear-ccw {
     transform-box: fill-box;
     transform-origin: center;
     will-change: transform;
   }
 
-  :root[data-theme="umbra"] .umbra-eclipse-ring.is-outer {
-    animation: umbraEclipseSpinCW 135s linear infinite;
+  :root[data-theme="umbra"] .umbra-art-spin-cw {
+    animation: spin-clockwise 120s linear infinite;
   }
 
-  :root[data-theme="umbra"] .umbra-eclipse-ring.is-mid {
-    animation: umbraEclipseSpinCCW 92s linear infinite;
+  :root[data-theme="umbra"] .umbra-art-spin-ccw {
+    animation: spin-counter 180s linear infinite;
   }
 
-  :root[data-theme="umbra"] .umbra-eclipse-ring.is-inner {
-    animation: umbraEclipseSpinCW 62s linear infinite;
+  :root[data-theme="umbra"] .umbra-art-gear-cw {
+    animation: spin-clockwise 95s linear infinite;
   }
 
-  :root[data-theme="umbra"] .umbra-eclipse-mote {
-    opacity: 0.12;
-    animation: umbraEclipseMotePulse 6.2s ease-in-out infinite;
+  :root[data-theme="umbra"] .umbra-art-gear-ccw {
+    animation: spin-counter 130s linear infinite;
+  }
+
+  :root[data-theme="umbra"] .umbra-art-star {
+    opacity: 0.42;
+    animation: umbraArtTwinkle 5.5s ease-in-out infinite;
+  }
+
+  :root[data-theme="umbra"] .umbra-artwork-caption {
+    margin-top: 8px;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  :root[data-theme="umbra"] .umbra-artwork-title {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 18px;
+    font-weight: 500;
+    letter-spacing: 0.22em;
+    color: #E4B86D;
+    text-shadow: 0 0 18px rgba(228, 184, 109, 0.28);
+    white-space: nowrap;
+  }
+
+  :root[data-theme="umbra"] .umbra-artwork-sub {
+    margin-top: 6px;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10.5px;
+    letter-spacing: 0.24em;
+    color: rgba(228, 184, 109, 0.62);
+    white-space: nowrap;
   }
 }
 
-@keyframes umbraEclipseSpinCW {
+@keyframes spin-clockwise {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 
-@keyframes umbraEclipseSpinCCW {
+@keyframes spin-counter {
   from { transform: rotate(360deg); }
   to { transform: rotate(0deg); }
 }
 
-@keyframes umbraEclipseMotePulse {
-  0%, 100% { opacity: 0.08; }
-  50% { opacity: 0.30; }
+@keyframes umbraArtTwinkle {
+  0%, 100% { opacity: 0.22; }
+  50% { opacity: 0.85; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-theme="umbra"] .umbra-eclipse-ring,
-  :root[data-theme="umbra"] .umbra-eclipse-mote {
+  :root[data-theme="umbra"] .umbra-art-spin-cw,
+  :root[data-theme="umbra"] .umbra-art-spin-ccw,
+  :root[data-theme="umbra"] .umbra-art-gear-cw,
+  :root[data-theme="umbra"] .umbra-art-gear-ccw,
+  :root[data-theme="umbra"] .umbra-art-star {
     animation: none !important;
   }
 }

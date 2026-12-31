@@ -718,7 +718,7 @@ export function createLilySplash(initialTheme = "") {
 
   function ensureUmbraTerminalBoot() {
     if (!umbraTerminalEl) {
-      const appVer = getAppVersion() || "1.6";
+      const appVer = getAppVersion() || "1.7";
       const term = document.createElement("div");
       term.id = "umbra-boot-terminal";
       term.className = "umbra-boot-terminal hidden";
@@ -804,7 +804,7 @@ export function createLilySplash(initialTheme = "") {
     if (!umbraLinesEl) return;
     const titleEl = umbraTerminalEl?.querySelector("#umbra-boot-cmd-title");
     if (titleEl) {
-      const expected = `Aether Umbra [Version ${getAppVersion() || "1.6"}]`;
+      const expected = `Aether Umbra [Version ${getAppVersion() || "1.7"}]`;
       if (titleEl.textContent !== expected) {
         titleEl.textContent = expected;
       }

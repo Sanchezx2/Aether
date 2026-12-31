@@ -680,6 +680,8 @@ bool perform_install(const InstallConfig& cfg, HWND hwnd, std::wstring& outError
 
     post_progress(hwnd, 94, L"Registrando aplicación en Windows...");
     register_windows_uninstall_entry(cfg.install_dir);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    log_installer("Notificación SHChangeNotify(SHCNE_ASSOCCHANGED) enviada para refrescar caché de iconos.");
     visual_pause(cfg.silent, 160);
 
     post_progress(hwnd, 100, L"¡Instalación completada! Todo está listo.");

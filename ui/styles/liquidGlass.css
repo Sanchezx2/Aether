@@ -587,7 +587,7 @@
   pointer-events: none;
 }
 
-:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-enter > *:not(.umbra-explore-view.is-subview):not(.settings-margin-lilies):not(.umbra-settings-eclipse),
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-enter > *:not(.umbra-explore-view.is-subview):not(.settings-margin-lilies):not(.umbra-settings-artwork),
 :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-enter > .umbra-explore-view.is-subview > :not(.umbra-exp-sticky-bar) {
   animation: lgViewEnter var(--lg-dur-view-enter) var(--lg-ease-spring) both;
 }

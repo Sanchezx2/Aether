@@ -39,112 +39,208 @@ function buildRingGearPath(teeth, innerR, outerR, tipRatio = 0.42) {
   return `M ${pts.join(" L ")} Z`;
 }
 
-function buildUmbraSettingsEclipseHtml() {
+function buildUmbraSettingsArtworkHtml() {
   const dialTicks = Array.from({ length: 60 }, (_, idx) => {
     const ang = (idx / 60) * Math.PI * 2;
     const isMajor = idx % 5 === 0;
-    const r0 = isMajor ? 214 : 223;
-    const r1 = 232;
+    const r0 = isMajor ? 222 : 230;
+    const r1 = 238;
     const x1 = (Math.cos(ang) * r0).toFixed(2);
     const y1 = (Math.sin(ang) * r0).toFixed(2);
     const x2 = (Math.cos(ang) * r1).toFixed(2);
     const y2 = (Math.sin(ang) * r1).toFixed(2);
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(243,207,134,${isMajor ? "0.24" : "0.10"})" stroke-width="${isMajor ? "1.35" : "0.8"}" />`;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(228,184,109,${isMajor ? "0.48" : "0.20"})" stroke-width="${isMajor ? "1.0" : "0.6"}" />`;
   }).join("");
 
-  const midGearPath = buildRingGearPath(40, 172, 182, 0.44);
-  const innerGearPath = buildRingGearPath(28, 112, 119, 0.46);
+  const outerGearPath = buildRingGearPath(48, 198, 206, 0.44);
+  const gearTL = buildRingGearPath(18, 30, 35, 0.44);
+  const gearTR = buildRingGearPath(14, 22, 26, 0.44);
+  const gearBL = buildRingGearPath(20, 34, 40, 0.44);
+  const gearBR = buildRingGearPath(16, 26, 31, 0.44);
 
-  const midSpokes = Array.from({ length: 8 }, (_, idx) => {
-    const ang = (idx / 8) * Math.PI * 2;
-    const x1 = (Math.cos(ang) * 138).toFixed(2);
-    const y1 = (Math.sin(ang) * 138).toFixed(2);
-    const x2 = (Math.cos(ang) * 154).toFixed(2);
-    const y2 = (Math.sin(ang) * 154).toFixed(2);
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(229,169,59,0.16)" stroke-width="1.2" />`;
-  }).join("");
-
-  const motes = [
-    { x: -214, y: -118, r: 2.2, d: "0s" },
-    { x: 196, y: -144, r: 1.6, d: "1.1s" },
-    { x: 248, y: 36, r: 2.4, d: "2.3s" },
-    { x: 162, y: 204, r: 1.5, d: "3.2s" },
-    { x: -134, y: 222, r: 2.1, d: "0.7s" },
-    { x: -252, y: 64, r: 1.4, d: "1.9s" },
-    { x: -92, y: -218, r: 1.8, d: "2.8s" },
-    { x: 108, y: -212, r: 1.3, d: "4.0s" },
-    { x: 212, y: 128, r: 1.9, d: "1.5s" },
-    { x: -186, y: 152, r: 1.5, d: "3.6s" },
-    { x: -146, y: -38, r: 1.1, d: "0.4s" },
-    { x: 148, y: -62, r: 1.4, d: "2.1s" },
-    { x: 34, y: 162, r: 1.2, d: "1.3s" },
-    { x: -48, y: -134, r: 1.5, d: "3.9s" },
-    { x: 236, y: -42, r: 1.3, d: "0.9s" },
-    { x: -232, y: -16, r: 1.7, d: "2.6s" },
-    { x: 64, y: 246, r: 1.6, d: "4.4s" },
-    { x: -18, y: -252, r: 2.0, d: "1.7s" },
+  const stars = [
+    { x: -196, y: -158, s: 5.5, d: "0s" },
+    { x: 204, y: -134, s: 4.5, d: "1.3s" },
+    { x: 218, y: 122, s: 5.2, d: "2.4s" },
+    { x: -206, y: 144, s: 4.2, d: "3.1s" },
+    { x: -72, y: -212, s: 3.6, d: "0.8s" },
+    { x: 96, y: -204, s: 4.0, d: "2.0s" },
+    { x: 42, y: 206, s: 3.8, d: "1.6s" },
+    { x: -148, y: -18, s: 3.2, d: "3.8s" },
   ]
     .map(
-      (m) =>
-        `<circle class="umbra-eclipse-mote" cx="${m.x}" cy="${m.y}" r="${m.r}" fill="#FFE4AD" style="animation-delay:${m.d};" />`
+      (st) =>
+        `<path class="umbra-art-star" style="animation-delay:${st.d};" d="M ${st.x} ${(st.y - st.s).toFixed(1)} Q ${st.x} ${st.y} ${(st.x + st.s).toFixed(1)} ${st.y} Q ${st.x} ${st.y} ${st.x} ${(st.y + st.s).toFixed(1)} Q ${st.x} ${st.y} ${(st.x - st.s).toFixed(1)} ${st.y} Q ${st.x} ${st.y} ${st.x} ${(st.y - st.s).toFixed(1)} Z" fill="#FFE4AD" />`
     )
     .join("");
 
+  const motes = [
+    { x: -162, y: -192, r: 1.4, d: "0.2s" },
+    { x: 164, y: -178, r: 1.2, d: "1.5s" },
+    { x: 238, y: -22, r: 1.6, d: "2.7s" },
+    { x: -242, y: 28, r: 1.3, d: "0.9s" },
+    { x: -116, y: 196, r: 1.5, d: "3.4s" },
+    { x: 138, y: 186, r: 1.3, d: "1.8s" },
+    { x: 184, y: 42, r: 1.1, d: "4.1s" },
+    { x: -178, y: -88, r: 1.2, d: "2.2s" },
+    { x: -36, y: 224, r: 1.5, d: "0.5s" },
+    { x: 12, y: -228, r: 1.3, d: "3.0s" },
+  ]
+    .map(
+      (m) =>
+        `<circle class="umbra-art-star" cx="${m.x}" cy="${m.y}" r="${m.r}" fill="#F3CF86" style="animation-delay:${m.d};" />`
+    )
+    .join("");
+
+  const buildBotanicalSprig = (tx, ty, rotDeg, scale = 1) => `
+    <g transform="translate(${tx} ${ty}) rotate(${rotDeg}) scale(${scale})" stroke="rgba(228,184,109,0.52)" stroke-width="0.9" fill="rgba(228,184,109,0.08)">
+      <path d="M 0 0 C -14 -26 -24 -56 -8 -84 C 8 -58 14 -26 0 0 Z" />
+      <path d="M 0 -6 L -4 -66" stroke-width="0.6" stroke="rgba(255,228,173,0.40)" />
+      <path d="M -2 -18 C -26 -28 -44 -50 -42 -74 C -20 -66 -6 -42 -2 -18 Z" />
+      <path d="M 2 -20 C 26 -30 42 -52 38 -76 C 16 -64 6 -40 2 -20 Z" />
+      <path d="M -4 -44 C -22 -52 -34 -68 -36 -84 C -18 -78 -8 -60 -4 -44 Z" opacity="0.72" />
+    </g>
+  `;
+
+  const buildGearNode = (cx, cy, pathD, spinClass) => `
+    <g transform="translate(${cx} ${cy})">
+      <g class="${spinClass}">
+        <path d="${pathD}" fill="rgba(212,175,55,0.06)" stroke="rgba(228,184,109,0.34)" stroke-width="0.85" />
+        <circle cx="0" cy="0" r="14" stroke="rgba(243,207,134,0.28)" stroke-width="0.7" />
+        <circle cx="0" cy="0" r="5" fill="rgba(228,184,109,0.20)" />
+      </g>
+    </g>
+  `;
+
   return `
-    <div class="umbra-settings-eclipse" aria-hidden="true">
-      <svg class="umbra-eclipse-svg" viewBox="0 0 560 560" fill="none" aria-hidden="true">
-        <defs>
-          <radialGradient id="umbra-eclipse-corona" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="#FFB84D" stop-opacity="0.34" />
-            <stop offset="32%" stop-color="#E5A93B" stop-opacity="0.18" />
-            <stop offset="62%" stop-color="#8C5A1B" stop-opacity="0.06" />
-            <stop offset="100%" stop-color="#08090B" stop-opacity="0" />
-          </radialGradient>
-          <radialGradient id="umbra-eclipse-inner-aura" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="#FFE4AD" stop-opacity="0.42" />
-            <stop offset="52%" stop-color="#E5A93B" stop-opacity="0.18" />
-            <stop offset="100%" stop-color="#08090B" stop-opacity="0" />
-          </radialGradient>
-          <linearGradient id="umbra-eclipse-rim" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#FFE4AD" stop-opacity="0.58" />
-            <stop offset="48%" stop-color="#E5A93B" stop-opacity="0.28" />
-            <stop offset="100%" stop-color="#E5A93B" stop-opacity="0.04" />
-          </linearGradient>
-          <filter id="umbra-eclipse-bloom" x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="4.5" />
-          </filter>
-        </defs>
-        <g transform="translate(280 280)">
-          <circle cx="0" cy="0" r="248" fill="url(#umbra-eclipse-corona)" />
-          <circle cx="0" cy="0" r="128" fill="url(#umbra-eclipse-inner-aura)" />
-          <g class="umbra-eclipse-ring is-outer">
-            <circle cx="0" cy="0" r="232" stroke="rgba(229,169,59,0.16)" stroke-width="1.0" />
-            <circle cx="0" cy="0" r="206" stroke="rgba(244,220,175,0.09)" stroke-width="0.8" stroke-dasharray="4 10" />
-            ${dialTicks}
-            <polygon points="0,-244 4.2,-236 0,-228 -4.2,-236" fill="rgba(255,228,173,0.28)" />
-            <polygon points="244,0 236,4.2 228,0 236,-4.2" fill="rgba(255,228,173,0.28)" />
-            <polygon points="0,244 4.2,236 0,228 -4.2,236" fill="rgba(255,228,173,0.28)" />
-            <polygon points="-244,0 -236,4.2 -228,0 -236,-4.2" fill="rgba(255,228,173,0.28)" />
+    <aside class="umbra-settings-artwork" aria-hidden="true">
+      <div class="umbra-artwork-stage">
+        <!-- Back celestial SVG: aura, horology dial, gears, tilted orbits, botanical gold leaves, constellations -->
+        <svg class="umbra-artwork-svg-back" viewBox="0 0 560 560" fill="none" aria-hidden="true">
+          <defs>
+            <radialGradient id="umbra-art-corona-wide" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#FFE4AD" stop-opacity="0.34" />
+              <stop offset="28%" stop-color="#E4B86D" stop-opacity="0.18" />
+              <stop offset="56%" stop-color="#D4AF37" stop-opacity="0.06" />
+              <stop offset="100%" stop-color="#08090B" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="umbra-art-fade-mask-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+              <stop offset="68%" stop-color="#ffffff" stop-opacity="0.96" />
+              <stop offset="88%" stop-color="#ffffff" stop-opacity="0.40" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+            <mask id="umbra-art-radial-mask">
+              <rect x="0" y="0" width="560" height="560" fill="url(#umbra-art-fade-mask-grad)" />
+            </mask>
+          </defs>
+
+          <g mask="url(#umbra-art-radial-mask)">
+            <g transform="translate(280 288)">
+              <circle cx="0" cy="0" r="262" fill="url(#umbra-art-corona-wide)" />
+
+              <!-- Subtle constellation lines -->
+              <g stroke="rgba(228,184,109,0.16)" stroke-width="0.6">
+                <path d="M -196 -158 L -72 -212 L 96 -204 L 204 -134" />
+                <path d="M 204 -134 L 218 122 L 42 206 L -206 144 L -196 -158" />
+              </g>
+
+              <!-- Outer slow horology dial (CW 120s) -->
+              <g class="umbra-art-spin-cw">
+                <circle cx="0" cy="0" r="238" stroke="rgba(228,184,109,0.22)" stroke-width="0.75" />
+                <circle cx="0" cy="0" r="218" stroke="rgba(212,175,55,0.14)" stroke-width="0.55" stroke-dasharray="3 9" />
+                ${dialTicks}
+                <polygon points="0,-249 3.6,-242 0,-235 -3.6,-242" fill="rgba(255,228,173,0.44)" />
+                <polygon points="249,0 242,3.6 235,0 242,-3.6" fill="rgba(255,228,173,0.44)" />
+                <polygon points="0,249 3.6,242 0,235 -3.6,242" fill="rgba(255,228,173,0.44)" />
+                <polygon points="-249,0 -242,3.6 -235,0 -242,-3.6" fill="rgba(255,228,173,0.44)" />
+              </g>
+
+              <!-- Concentric fine gear ring (CCW 180s) -->
+              <g class="umbra-art-spin-ccw">
+                <path d="${outerGearPath}" fill="rgba(212,175,55,0.03)" stroke="rgba(228,184,109,0.20)" stroke-width="0.7" />
+                <circle cx="0" cy="0" r="176" stroke="rgba(243,207,134,0.14)" stroke-width="0.6" stroke-dasharray="2 8" />
+              </g>
+
+              <!-- Crosshair celestial axes -->
+              <line x1="-256" y1="0" x2="256" y2="0" stroke="rgba(228,184,109,0.10)" stroke-width="0.55" />
+              <line x1="0" y1="-256" x2="0" y2="256" stroke="rgba(228,184,109,0.10)" stroke-width="0.55" />
+
+              <!-- Tilted elliptical orbits -->
+              <g transform="rotate(-34)">
+                <ellipse cx="0" cy="0" rx="224" ry="86" stroke="rgba(228,184,109,0.34)" stroke-width="0.85" />
+                <circle cx="176" cy="-53" r="4.2" fill="#FFE4AD" opacity="0.82" />
+                <circle cx="-192" cy="44" r="2.6" fill="#E4B86D" opacity="0.65" />
+              </g>
+              <g transform="rotate(28)">
+                <ellipse cx="0" cy="0" rx="212" ry="74" stroke="rgba(212,175,55,0.24)" stroke-width="0.7" stroke-dasharray="6 8" />
+                <circle cx="-164" cy="-47" r="3.2" fill="#F3CF86" opacity="0.72" />
+              </g>
+
+              <!-- 4 fine interlocking horological gears -->
+              ${buildGearNode(-142, -124, gearTL, "umbra-art-gear-ccw")}
+              ${buildGearNode(136, -86, gearTR, "umbra-art-gear-cw")}
+              ${buildGearNode(-104, 114, gearBL, "umbra-art-gear-cw")}
+              ${buildGearNode(114, 98, gearBR, "umbra-art-gear-ccw")}
+
+              <!-- Botanical golden sprigs behind eclipse -->
+              ${buildBotanicalSprig(-54, -22, -52, 0.96)}
+              ${buildBotanicalSprig(54, -24, 54, 0.92)}
+              ${buildBotanicalSprig(42, 68, 128, 0.84)}
+              ${buildBotanicalSprig(-46, 72, -126, 0.80)}
+
+              <!-- Constellations & stars -->
+              ${stars}
+              ${motes}
+            </g>
           </g>
-          <g class="umbra-eclipse-ring is-mid">
-            <path d="${midGearPath}" fill="rgba(229,169,59,0.055)" stroke="rgba(229,169,59,0.22)" stroke-width="1.35" />
-            <circle cx="0" cy="0" r="154" stroke="rgba(244,220,175,0.13)" stroke-width="0.95" />
-            <circle cx="0" cy="0" r="138" stroke="rgba(229,169,59,0.11)" stroke-width="0.8" />
-            ${midSpokes}
+        </svg>
+
+        <!-- Middle layer: crisp transparent pixel-art Umbreon perched atop eclipse -->
+        <img
+          class="umbra-artwork-umbreon"
+          src="/assets/umbra-settings-umbreon.png"
+          alt=""
+          draggable="false"
+        />
+
+        <!-- Front SVG: obsidian eclipse disc + glowing amber corona with feGaussianBlur -->
+        <svg class="umbra-artwork-svg-front" viewBox="0 0 560 560" fill="none" aria-hidden="true">
+          <defs>
+            <radialGradient id="umbra-art-moon-body" cx="42%" cy="38%" r="62%">
+              <stop offset="0%" stop-color="#1A1612" />
+              <stop offset="64%" stop-color="#0B0B0E" />
+              <stop offset="100%" stop-color="#050507" />
+            </radialGradient>
+            <radialGradient id="umbra-art-eclipse-halo" cx="50%" cy="50%" r="50%">
+              <stop offset="64%" stop-color="#FFE4AD" stop-opacity="0.72" />
+              <stop offset="72%" stop-color="#E4B86D" stop-opacity="0.42" />
+              <stop offset="86%" stop-color="#D4AF37" stop-opacity="0.10" />
+              <stop offset="100%" stop-color="#08090B" stop-opacity="0" />
+            </radialGradient>
+            <filter id="umbra-art-glow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="5.5" />
+            </filter>
+          </defs>
+
+          <g transform="translate(280 288)">
+            <circle cx="0" cy="0" r="118" fill="url(#umbra-art-eclipse-halo)" filter="url(#umbra-art-glow)" />
+            <circle cx="0" cy="0" r="89" stroke="#FFE4AD" stroke-width="3.2" filter="url(#umbra-art-glow)" opacity="0.78" />
+            <circle cx="0" cy="0" r="87" fill="url(#umbra-art-moon-body)" stroke="#E4B86D" stroke-width="1.8" />
+            <circle cx="4" cy="-3" r="82" fill="url(#umbra-art-moon-body)" stroke="rgba(255,228,173,0.18)" stroke-width="0.7" />
+            <!-- Subtle foreground orbital arc crossing in front of the eclipse -->
+            <g transform="rotate(-34)">
+              <path d="M -224 0 A 224 86 0 0 0 224 0" stroke="rgba(255,228,173,0.28)" stroke-width="0.75" />
+            </g>
           </g>
-          <g class="umbra-eclipse-ring is-inner">
-            <path d="${innerGearPath}" fill="rgba(244,220,175,0.04)" stroke="rgba(243,207,134,0.20)" stroke-width="1.0" />
-            <circle cx="0" cy="0" r="98" stroke="rgba(229,169,59,0.16)" stroke-width="0.85" stroke-dasharray="2.5 7.5" />
-          </g>
-          <g class="umbra-eclipse-core">
-            <circle cx="0" cy="0" r="76" stroke="url(#umbra-eclipse-rim)" stroke-width="3.2" filter="url(#umbra-eclipse-bloom)" opacity="0.82" />
-            <circle cx="0" cy="0" r="74" stroke="url(#umbra-eclipse-rim)" stroke-width="2.2" />
-            <circle cx="5" cy="-4" r="69" fill="#07080A" stroke="rgba(229,169,59,0.14)" stroke-width="0.85" />
-          </g>
-          <g class="umbra-eclipse-motes">${motes}</g>
-        </g>
-      </svg>
-    </div>
+        </svg>
+      </div>
+
+      <div class="umbra-artwork-caption">
+        <div class="umbra-artwork-title">UMBRA · ECLIPSE TOTAL</div>
+        <div class="umbra-artwork-sub">AETHER v1.7 · MODO NOCTURNO</div>
+      </div>
+    </aside>
   `;
 }
 
@@ -279,7 +375,7 @@ export function renderSettingsView(container, actions) {
 
   container.innerHTML = `
     <canvas id="settings-margin-lilies" class="settings-margin-lilies" aria-hidden="true"></canvas>
-    ${isUmbra ? buildUmbraSettingsEclipseHtml() : ""}
+    ${isUmbra ? buildUmbraSettingsArtworkHtml() : ""}
     <div class="view-hero settings-hero">
       <div class="settings-hero-copy">
         <div class="settings-hero-heading-row">

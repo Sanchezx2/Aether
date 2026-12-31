@@ -2336,11 +2336,11 @@
   pointer-events: none;
 }
 
-.umbra-settings-eclipse {
+.umbra-settings-artwork {
   display: none;
 }
 
-:root:not([data-theme="umbra"]) .umbra-settings-eclipse {
+:root:not([data-theme="umbra"]) .umbra-settings-artwork {
   display: none !important;
 }
 
