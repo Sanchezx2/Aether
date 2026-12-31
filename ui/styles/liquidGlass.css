@@ -117,7 +117,7 @@
   isolation: isolate;
 }
 
-:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-list-droplet > :not(.lg-lens-layer) {
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-list-droplet > :not(.lg-lens-layer):not(.settings-margin-lilies):not(.umbra-settings-artwork) {
   position: relative;
   z-index: 1;
 }
@@ -578,7 +578,7 @@
   overflow-x: clip;
 }
 
-:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-exit > * {
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-exit > *:not(.settings-margin-lilies):not(.umbra-settings-artwork) {
   opacity: 0;
   transform: translate3d(0, -6px, 0) scale(0.992);
   transition:
@@ -643,53 +643,68 @@
   color: var(--cover-accent, var(--accent));
 }
 
-/* Artist Hero: match Umbra's 80% horizontal frame (left: 20%) to eliminate cover zoom, organic dissolve & theme tint */
+/* Artist Hero: match Umbra's 80% horizontal frame (left: 20%) to eliminate cover zoom, with 4-edge feathered dissolve & theme-matched gradients */
 :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-hero {
   min-height: 400px;
   background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   overflow: visible;
 }
 
-:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap {
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap.is-fallback,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap.is-skeleton {
   left: 20%;
   background: transparent;
+  border: 0;
+  box-shadow: none;
   overflow: hidden;
   -webkit-mask-image:
-    radial-gradient(
-      ellipse 66% 88% at 58% 36%,
-      #000 0%,
-      #000 44%,
-      rgba(0, 0, 0, 0.78) 62%,
-      rgba(0, 0, 0, 0.40) 78%,
-      rgba(0, 0, 0, 0.12) 90%,
-      transparent 99%
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.18) 14%,
+      rgba(0, 0, 0, 0.68) 30%,
+      #000 48%,
+      #000 92%,
+      rgba(0, 0, 0, 0.70) 97%,
+      transparent 100%
     ),
     linear-gradient(
       180deg,
-      #000 0%,
-      #000 58%,
-      rgba(0, 0, 0, 0.74) 76%,
-      rgba(0, 0, 0, 0.28) 90%,
-      transparent 99%
+      transparent 0%,
+      rgba(0, 0, 0, 0.55) 7%,
+      #000 18%,
+      #000 56%,
+      rgba(0, 0, 0, 0.72) 72%,
+      rgba(0, 0, 0, 0.26) 86%,
+      transparent 100%
     );
   -webkit-mask-composite: source-in;
   mask-image:
-    radial-gradient(
-      ellipse 66% 88% at 58% 36%,
-      #000 0%,
-      #000 44%,
-      rgba(0, 0, 0, 0.78) 62%,
-      rgba(0, 0, 0, 0.40) 78%,
-      rgba(0, 0, 0, 0.12) 90%,
-      transparent 99%
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.18) 14%,
+      rgba(0, 0, 0, 0.68) 30%,
+      #000 48%,
+      #000 92%,
+      rgba(0, 0, 0, 0.70) 97%,
+      transparent 100%
     ),
     linear-gradient(
       180deg,
-      #000 0%,
-      #000 58%,
-      rgba(0, 0, 0, 0.74) 76%,
-      rgba(0, 0, 0, 0.28) 90%,
-      transparent 99%
+      transparent 0%,
+      rgba(0, 0, 0, 0.55) 7%,
+      #000 18%,
+      #000 56%,
+      rgba(0, 0, 0, 0.72) 72%,
+      rgba(0, 0, 0, 0.26) 86%,
+      transparent 100%
     );
   mask-composite: intersect;
 }
@@ -702,34 +717,49 @@
   opacity: 1;
 }
 
-/* Perimeter-only ultra-light tint (0% tint over the central figure) */
+/* Disable rectangular soft-light overlay over the portrait */
 :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse 66% 88% at 58% 36%,
-    transparent 0%,
-    transparent 56%,
-    color-mix(in srgb, var(--cover-accent, var(--accent)) 10%, transparent) 88%,
-    color-mix(in srgb, var(--cover-accent, var(--accent)) 10%, transparent) 100%
-  );
-  mix-blend-mode: soft-light;
-  opacity: 0.22;
+  content: none;
+  display: none;
 }
 
-/* Soft left-only readability gradient behind text/controls (no box or hard edge) */
+/* Dual smooth fade using active Aether theme/subtheme background variable */
 :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-scrim {
-  background: radial-gradient(
-    ellipse 46% 52% at 24% 56%,
-    rgba(8, 10, 16, 0.30) 0%,
-    rgba(8, 10, 16, 0.14) 46%,
-    rgba(8, 10, 16, 0.04) 68%,
-    transparent 86%
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--ambient-base, var(--bg-base)) 72%, transparent) 0%,
+      color-mix(in srgb, var(--ambient-base, var(--bg-base)) 44%, transparent) 35%,
+      color-mix(in srgb, var(--ambient-base, var(--bg-base)) 12%, transparent) 65%,
+      transparent 100%
+    ),
+    linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--ambient-base, var(--bg-base)) 64%, transparent) 0%,
+      color-mix(in srgb, var(--ambient-base, var(--bg-base)) 34%, transparent) 28%,
+      color-mix(in srgb, var(--ambient-base, var(--bg-base)) 10%, transparent) 56%,
+      transparent 82%
+    );
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 10%,
+    #000 22%,
+    #000 84%,
+    transparent 100%
   );
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 97%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 97%);
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 10%,
+    #000 22%,
+    #000 84%,
+    transparent 100%
+  );
 }
 
 :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-hero-content .umbra-artist-title {
@@ -745,39 +775,49 @@
     object-position: 50% 22%;
   }
 
-  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap {
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap.is-fallback,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap.is-skeleton {
     left: 0;
-    opacity: 0.48;
+    opacity: 0.50;
     -webkit-mask-image:
-      radial-gradient(
-        ellipse 88% 90% at 62% 32%,
-        #000 0%,
-        #000 40%,
-        rgba(0, 0, 0, 0.45) 72%,
-        transparent 98%
+      linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(0, 0, 0, 0.24) 14%,
+        #000 32%,
+        #000 92%,
+        rgba(0, 0, 0, 0.65) 97%,
+        transparent 100%
       ),
       linear-gradient(
         180deg,
-        #000 0%,
-        #000 48%,
+        transparent 0%,
+        rgba(0, 0, 0, 0.55) 7%,
+        #000 16%,
+        #000 52%,
         rgba(0, 0, 0, 0.30) 78%,
-        transparent 96%
+        transparent 100%
       );
     -webkit-mask-composite: source-in;
     mask-image:
-      radial-gradient(
-        ellipse 88% 90% at 62% 32%,
-        #000 0%,
-        #000 40%,
-        rgba(0, 0, 0, 0.45) 72%,
-        transparent 98%
+      linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(0, 0, 0, 0.24) 14%,
+        #000 32%,
+        #000 92%,
+        rgba(0, 0, 0, 0.65) 97%,
+        transparent 100%
       ),
       linear-gradient(
         180deg,
-        #000 0%,
-        #000 48%,
+        transparent 0%,
+        rgba(0, 0, 0, 0.55) 7%,
+        #000 16%,
+        #000 52%,
         rgba(0, 0, 0, 0.30) 78%,
-        transparent 96%
+        transparent 100%
       );
     mask-composite: intersect;
   }
@@ -1892,7 +1932,7 @@
     display: none !important;
   }
 
-  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-exit > * {
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-exit > *:not(.settings-margin-lilies):not(.umbra-settings-artwork) {
     transform: none !important;
     transition: opacity 140ms ease !important;
   }

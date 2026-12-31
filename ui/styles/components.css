@@ -3814,13 +3814,13 @@
   }
 }
 
-.view-container.view-exit > * {
+.view-container.view-exit > *:not(.settings-margin-lilies):not(.umbra-settings-artwork) {
   opacity: 0;
   transition: opacity var(--dur-view-exit) var(--ease-standard);
   pointer-events: none;
 }
 
-.view-container.view-enter > * {
+.view-container.view-enter > *:not(.settings-margin-lilies):not(.umbra-settings-artwork) {
   animation: aetherViewEnter var(--dur-view-enter) var(--ease-out) both;
 }
 

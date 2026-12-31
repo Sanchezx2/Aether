@@ -1,9 +1,37 @@
 import { getAppVersion } from "./brand.js";
 import { isAetherBaseTheme, prefersReducedMotion } from "./liquidGlass.js";
 
-export const LATEST_NEWS_ID = "1.7.0";
+export const LATEST_NEWS_ID = "1.7.1";
 
 export const CHANGELOG_ENTRIES = {
+  "1.7.1": {
+    title: "Novedades de Aether v1.7.1",
+    subtitle: "Gran renovación visual Liquid Glass, 9 subtemas Eeveelutions y correcciones clave de interfaz.",
+    intro:
+      "¡Bienvenido a Aether v1.7.1! Esta versión reúne toda la renovación de la 1.7 junto con las correcciones de estabilidad visual en Ajustes y Artistas.",
+    highlights: [
+      {
+        label: "Interfaz completamente renovada",
+        text: "nuevo estilo Liquid Glass en Principal, Búsqueda, Favoritos, Artistas, Playlists y Ajustes, manteniendo intactos Umbra y Clásico.",
+      },
+      {
+        label: "Nuevos subtemas (Eeveelutions)",
+        text: "9 estilos distintos para personalizar Aether (Espeon, Vaporeon, Jolteon, Flareon, Leafeon, Glaceon, Sylveon, Umbreon y Eevee) y nueva decoración atmosférica en Ajustes de Umbra.",
+      },
+      {
+        label: "Nuevos splashes, cabecera e instalador",
+        text: "animaciones pixel-art, emblema de Espeon unificado, campana de notificaciones limpia, instalador split-pane Win32/GDI+ y refresco silencioso de iconos en Windows.",
+      },
+      {
+        label: "Búsqueda y actividad mejoradas",
+        text: "filas de resultados más limpias, historial persistente de las últimas 10 búsquedas y corrección del desborde en estadísticas/Wrapped.",
+      },
+      {
+        label: "Correcciones de estabilidad visual (1.7.1)",
+        text: "eliminado el hueco superior al volver a Ajustes en Aether tras cambiar de tema o vista, y corregido el recorte y degradado en la cabecera interior de artista.",
+      },
+    ],
+  },
   "1.7.0": {
     title: "Novedades de Aether v1.7",
     subtitle: "Un gran salto visual y de personalización para disfrutar tu música como nunca.",

@@ -78,6 +78,7 @@ import {
 import { applyTrackBackdrop, clearDynamicSongTheme, syncStartupThemePalette } from "./theme.js";
 import {
   applyLiquidViewStagger,
+  clearLiquidContainerState,
   initLiquidGlassResizeObserver,
   isAetherBaseTheme,
   syncLiquidListDroplets,
@@ -1030,6 +1031,17 @@ function applyTheme(themeId) {
     lilySplash.setTheme(valid);
   }
   syncStartupThemePalette(valid);
+  const viewContainer = document.getElementById("view-container");
+  if (viewContainer) {
+    clearLiquidContainerState(viewContainer);
+    viewContainer.classList.remove("view-exit", "view-enter");
+    if (!isUmbra) {
+      viewContainer.querySelectorAll(".umbra-settings-artwork").forEach((el) => el.remove());
+    }
+  }
+  if (state.activeView !== "settings" || isClassic) {
+    destroySettingsDecor();
+  }
   requestAnimationFrame(() => {
     const vc = document.getElementById("view-container");
     syncUnifiedSidebarDroplet(true);
@@ -3555,6 +3567,7 @@ function prefersReducedMotion() {
 
 function mountCurrentView(container) {
   if (!container) return;
+  clearLiquidContainerState(container);
   if (state.activeView !== "settings") {
     destroySettingsDecor();
   }
@@ -3590,6 +3603,11 @@ function resetMainScroll(container) {
   if (container) {
     container.scrollTop = 0;
     container.scrollLeft = 0;
+  }
+  const mainArea = document.querySelector(".main-area");
+  if (mainArea) {
+    mainArea.scrollTop = 0;
+    mainArea.scrollLeft = 0;
   }
   const mainEl = document.querySelector(".main-content");
   if (mainEl) {

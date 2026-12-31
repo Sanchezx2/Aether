@@ -828,6 +828,30 @@ export function syncLiquidTabPills(rootEl = document) {
   });
 }
 
+export function clearLiquidContainerState(container) {
+  if (!container) return;
+  const existing = listEngines.get(container);
+  if (existing) {
+    existing.engine.destroy();
+    listEngines.delete(container);
+  }
+  container.classList.remove("has-lg-list-droplet");
+  container.querySelector(":scope > .lg-lens-layer.is-list-mode")?.remove();
+  container.querySelector(":scope > .lg-droplet-layer")?.remove();
+  if (!isAetherBaseTheme() && typeof container.querySelectorAll === "function") {
+    container.querySelectorAll(".has-lg-list-droplet").forEach((node) => {
+      const rec = listEngines.get(node);
+      if (rec) {
+        rec.engine.destroy();
+        listEngines.delete(node);
+      }
+      node.classList.remove("has-lg-list-droplet");
+      node.querySelector(":scope > .lg-lens-layer.is-list-mode")?.remove();
+      node.querySelector(":scope > .lg-droplet-layer")?.remove();
+    });
+  }
+}
+
 /**
  * Reusable vertical translucent Liquid Glass lens for lists (songs, Top España, queue).
  */
@@ -838,7 +862,12 @@ export function attachLiquidListDroplet(
 ) {
   if (!container || !itemSelector) return null;
   const host = container.tagName === "TABLE" ? container.parentElement : container;
-  if (!host) return null;
+  if (!host || host.id === "view-container" || host.classList.contains("view-container")) {
+    if (host) {
+      clearLiquidContainerState(host);
+    }
+    return null;
+  }
 
   if (!isAetherBaseTheme()) {
     const existing = listEngines.get(host);
@@ -895,6 +924,14 @@ export function attachLiquidListDroplet(
 
 export function syncLiquidListDroplets(rootEl = document) {
   const scope = rootEl && typeof rootEl.querySelectorAll === "function" ? rootEl : document;
+
+  if (
+    scope instanceof Element &&
+    (scope.id === "view-container" || scope.classList.contains("view-container")) &&
+    (scope.classList.contains("has-lg-list-droplet") || !isAetherBaseTheme())
+  ) {
+    clearLiquidContainerState(scope);
+  }
 
   scope.querySelectorAll("table.track-table").forEach((tbl, i) => {
     attachLiquidListDroplet(tbl, "tr.track-row", {

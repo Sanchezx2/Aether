@@ -238,7 +238,7 @@ function buildUmbraSettingsArtworkHtml() {
 
       <div class="umbra-artwork-caption">
         <div class="umbra-artwork-title">UMBRA · ECLIPSE TOTAL</div>
-        <div class="umbra-artwork-sub">AETHER v1.7 · MODO NOCTURNO</div>
+        <div class="umbra-artwork-sub">AETHER v${escapeHtml(getAppVersion())} · MODO NOCTURNO</div>
       </div>
     </aside>
   `;
@@ -372,6 +372,11 @@ export function renderSettingsView(container, actions) {
       >${escapeHtml(tab.label)}</button>
     `;
   }).join("");
+
+  if (container) {
+    container.classList.remove("has-lg-list-droplet");
+    container.scrollLeft = 0;
+  }
 
   container.innerHTML = `
     <canvas id="settings-margin-lilies" class="settings-margin-lilies" aria-hidden="true"></canvas>
