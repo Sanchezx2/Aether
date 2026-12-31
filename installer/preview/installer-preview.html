@@ -1,0 +1,1314 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aether — Vista previa del instalador (Split-Pane)</title>
+  <link rel="icon" type="image/png" href="../../ui/assets/aether-icon.png" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --ui-font: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100vh;
+      font-family: var(--ui-font);
+      color: #f4f2ff;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(124, 58, 237, 0.16), transparent 44%),
+        radial-gradient(circle at 82% 76%, rgba(88, 28, 135, 0.14), transparent 46%),
+        #090910;
+      transition: background 0.35s ease;
+      overflow-x: hidden;
+    }
+
+    body.bg-vibrant {
+      background:
+        radial-gradient(circle at 18% 22%, rgba(167, 139, 250, 0.58), transparent 42%),
+        radial-gradient(circle at 82% 28%, rgba(244, 114, 182, 0.42), transparent 40%),
+        radial-gradient(circle at 60% 84%, rgba(56, 189, 248, 0.44), transparent 44%),
+        linear-gradient(135deg, #1b1035 0%, #2a184f 48%, #0f1b3d 100%);
+    }
+
+    /* Outer Preview Toolbar (NEVER inside the installer window) */
+    .preview-toolbar {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px 14px;
+      max-width: calc(100vw - 32px);
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: rgba(16, 15, 28, 0.82);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid rgba(196, 181, 253, 0.20);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .tb-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .tb-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: rgba(196, 181, 253, 0.72);
+      margin-right: 4px;
+    }
+
+    .tb-sep {
+      width: 1px;
+      height: 22px;
+      background: rgba(255, 255, 255, 0.10);
+    }
+
+    .tb-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(238, 234, 255, 0.88);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+
+    .tb-btn:hover {
+      background: rgba(167, 139, 250, 0.16);
+      border-color: rgba(196, 181, 253, 0.36);
+      color: #ffffff;
+    }
+
+    .tb-btn:active {
+      transform: scale(0.97);
+    }
+
+    .tb-btn.active {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.78), rgba(168, 85, 247, 0.72));
+      border-color: rgba(233, 213, 255, 0.45);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .tb-range-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: rgba(220, 214, 248, 0.88);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tb-range {
+      width: 96px;
+      accent-color: #a78bfa;
+      cursor: pointer;
+    }
+
+    /* Stage */
+    .stage {
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 112px 24px 56px;
+      gap: 14px;
+    }
+
+    .stage-caption {
+      font-size: 12px;
+      color: rgba(214, 207, 245, 0.68);
+      text-align: center;
+      letter-spacing: 0.01em;
+    }
+
+    /* Toast */
+    .preview-toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translate(-50%, 16px);
+      z-index: 60;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: rgba(20, 18, 36, 0.90);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(196, 181, 253, 0.28);
+      color: #f3f0ff;
+      font-size: 12.5px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .preview-toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* =====================================================================
+       DEFAULT VIEW: NEW SPLIT-PANE WIN32 + GDI+ (1:1 — 580x360, splitX=220)
+       ===================================================================== */
+    .win-split {
+      position: relative;
+      width: 580px;
+      height: 360px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(196, 181, 253, 0.20);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        0 30px 78px rgba(0, 0, 0, 0.64);
+      user-select: none;
+    }
+
+    .win-split canvas {
+      position: absolute;
+      inset: 0;
+      width: 580px;
+      height: 360px;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* Left pane (0..220) */
+    .sp-espeon {
+      position: absolute;
+      left: 58px;
+      top: 86px;
+      width: 104px;
+      height: 104px;
+      object-fit: contain;
+      display: block;
+      filter: drop-shadow(0 6px 18px rgba(139, 92, 246, 0.36));
+      pointer-events: none;
+    }
+
+    .sp-brand-title {
+      position: absolute;
+      left: 0;
+      top: 212px;
+      width: 220px;
+      margin: 0;
+      text-align: center;
+      font-size: 21.3px;
+      font-weight: 700;
+      letter-spacing: 5.5px;
+      padding-left: 5.5px;
+      line-height: 1.1;
+      color: rgb(246, 244, 255);
+    }
+
+    .sp-brand-sub {
+      position: absolute;
+      left: 12px;
+      top: 248px;
+      width: 196px;
+      margin: 0;
+      text-align: center;
+      font-size: 11.2px;
+      font-weight: 400;
+      line-height: 1.35;
+      color: rgba(196, 188, 232, 0.78);
+    }
+
+    /* Right pane (220..580, content 244..556, w=312) */
+    .sp-header-title {
+      position: absolute;
+      left: 244px;
+      top: 18px;
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: rgb(241, 236, 255);
+    }
+
+    .sp-close {
+      position: absolute;
+      left: 528px;
+      top: 14px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.086);
+      color: rgba(240, 236, 255, 0.90);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .sp-close:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .sp-close:active {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .sp-label {
+      position: absolute;
+      left: 244px;
+      top: 74px;
+      font-size: 11.9px;
+      font-weight: 700;
+      color: rgb(196, 181, 253);
+    }
+
+    .sp-input {
+      position: absolute;
+      left: 244px;
+      top: 98px;
+      width: 216px;
+      height: 34px;
+      padding: 0 9px;
+      border-radius: 9px;
+      border: 1px solid rgba(216, 198, 255, 0.20);
+      background: rgb(14, 13, 27);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+      color: rgb(244, 241, 255);
+      font-family: var(--ui-font);
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .sp-input:focus {
+      border-color: rgba(196, 181, 253, 0.48);
+    }
+
+    .sp-input:disabled {
+      opacity: 0.58;
+    }
+
+    .sp-btn-browse {
+      position: absolute;
+      left: 468px;
+      top: 98px;
+      width: 88px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid rgba(216, 198, 255, 0.20);
+      background: rgba(255, 255, 255, 0.086);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      color: rgb(240, 236, 255);
+      font-family: var(--ui-font);
+      font-size: 12.2px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .sp-btn-browse:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .sp-btn-browse:disabled {
+      opacity: 0.52;
+      cursor: default;
+    }
+
+    /* Custom owner-drawn violet checkboxes */
+    .sp-chk {
+      position: absolute;
+      left: 244px;
+      width: 312px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 12.4px;
+      color: rgb(233, 228, 255);
+      cursor: pointer;
+    }
+
+    .sp-chk-desktop {
+      top: 152px;
+    }
+
+    .sp-chk-launch {
+      top: 184px;
+    }
+
+    .sp-chk input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .sp-chk-box {
+      width: 16px;
+      height: 16px;
+      border-radius: 4.5px;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.086);
+      border: 1px solid rgba(216, 198, 255, 0.26);
+      flex-shrink: 0;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .sp-chk-box svg {
+      width: 11px;
+      height: 11px;
+      opacity: 0;
+      transform: scale(0.75);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+
+    .sp-chk input:checked + .sp-chk-box {
+      background: linear-gradient(135deg, rgb(139, 92, 246), rgb(167, 139, 250));
+      border-color: rgba(233, 213, 255, 0.47);
+    }
+
+    .sp-chk input:checked + .sp-chk-box svg {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .sp-chk.is-disabled {
+      opacity: 0.56;
+      cursor: default;
+    }
+
+    /* Progress bar (y=234, h=7, w=312) */
+    .sp-progress-track {
+      position: absolute;
+      left: 244px;
+      top: 234px;
+      width: 312px;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.094);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      overflow: visible;
+    }
+
+    .sp-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgb(124, 58, 237) 0%, rgb(167, 139, 250) 55%, rgb(233, 213, 255) 100%);
+      box-shadow: 0 0 12px rgba(167, 139, 250, 0.55);
+      transition: width 0.22s ease;
+    }
+
+    .sp-status {
+      position: absolute;
+      left: 244px;
+      top: 250px;
+      width: 260px;
+      font-size: 11.6px;
+      color: rgb(184, 176, 220);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sp-status.is-error {
+      color: #fca5a5;
+    }
+
+    .sp-pct {
+      position: absolute;
+      left: 506px;
+      top: 250px;
+      width: 50px;
+      text-align: right;
+      font-size: 11.7px;
+      font-weight: 700;
+      color: rgb(216, 180, 254);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Footer buttons (y=304, h=36) */
+    .sp-btn-cancel {
+      position: absolute;
+      left: 320px;
+      top: 304px;
+      width: 102px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(216, 198, 255, 0.20);
+      background: rgba(255, 255, 255, 0.086);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      color: rgb(240, 236, 255);
+      font-family: var(--ui-font);
+      font-size: 12.2px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .sp-btn-cancel:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .sp-btn-action {
+      position: absolute;
+      left: 430px;
+      top: 304px;
+      width: 126px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(233, 213, 255, 0.38);
+      background: linear-gradient(135deg, rgb(139, 92, 246), rgb(168, 85, 247));
+      color: #ffffff;
+      font-family: var(--ui-font);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter 0.15s ease;
+    }
+
+    .sp-btn-action:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    .sp-btn-cancel:disabled,
+    .sp-btn-action:disabled {
+      opacity: 0.56;
+      cursor: default;
+    }
+
+    /* =====================================================================
+       LEGACY VIEW (before redesign — 580x360)
+       ===================================================================== */
+    .win-legacy {
+      position: relative;
+      width: 580px;
+      height: 360px;
+      overflow: hidden;
+      border-radius: 0;
+      box-shadow:
+        0 28px 72px rgba(0, 0, 0, 0.62),
+        0 0 0 1px rgba(167, 139, 250, 0.22);
+      user-select: none;
+    }
+
+    .win-legacy canvas {
+      position: absolute;
+      inset: 0;
+      width: 580px;
+      height: 360px;
+      display: block;
+    }
+
+    .leg-title {
+      position: absolute;
+      left: 26px;
+      top: 18px;
+      font-size: 26.6px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: rgb(246, 244, 255);
+      margin: 0;
+    }
+
+    .leg-subtitle {
+      position: absolute;
+      left: 28px;
+      top: 54px;
+      font-size: 13px;
+      color: rgb(188, 180, 224);
+      margin: 0;
+    }
+
+    .leg-close {
+      position: absolute;
+      left: 536px;
+      top: 16px;
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      border: 1px solid rgba(196, 181, 253, 0.27);
+      background: rgba(36, 32, 58, 0.53);
+      color: rgb(232, 228, 255);
+      font-size: 15px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .leg-card {
+      position: absolute;
+      left: 24px;
+      top: 88px;
+      width: 532px;
+      height: 206px;
+      border-radius: 16px;
+      background: rgba(19, 18, 34, 0.88);
+      border: 1px solid rgba(167, 139, 250, 0.27);
+    }
+
+    .leg-label {
+      position: absolute;
+      left: 42px;
+      top: 104px;
+      font-size: 12.2px;
+      font-weight: 700;
+      color: rgb(196, 181, 253);
+    }
+
+    .leg-input {
+      position: absolute;
+      left: 42px;
+      top: 128px;
+      width: 368px;
+      height: 28px;
+      padding: 0 8px;
+      font-family: var(--ui-font);
+      font-size: 14px;
+      color: rgb(244, 242, 255);
+      background: rgb(28, 26, 48);
+      border: 1px solid rgba(120, 110, 170, 0.45);
+      outline: none;
+    }
+
+    .leg-btn-browse {
+      position: absolute;
+      left: 420px;
+      top: 128px;
+      width: 118px;
+      height: 28px;
+      border-radius: 10px;
+      border: 1px solid rgba(167, 139, 250, 0.33);
+      background: rgb(31, 29, 52);
+      color: rgb(232, 228, 255);
+      font-family: var(--ui-font);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .leg-chk {
+      position: absolute;
+      left: 42px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13.5px;
+      color: rgb(228, 224, 248);
+      cursor: pointer;
+    }
+
+    .leg-chk input {
+      margin: 0;
+      accent-color: #8b5cf6;
+    }
+
+    .leg-chk-desktop { top: 171px; }
+    .leg-chk-launch { top: 199px; }
+
+    .leg-progress-track {
+      position: absolute;
+      left: 42px;
+      top: 232px;
+      width: 496px;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(26, 25, 44, 0.75);
+      border: 1px solid rgba(167, 139, 250, 0.24);
+      overflow: hidden;
+    }
+
+    .leg-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgb(139, 92, 246), rgb(192, 132, 252));
+      transition: width 0.22s ease;
+    }
+
+    .leg-status {
+      position: absolute;
+      left: 42px;
+      top: 250px;
+      width: 446px;
+      font-size: 12.2px;
+      color: rgb(188, 180, 224);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .leg-status.is-error { color: #fca5a5; }
+
+    .leg-pct {
+      position: absolute;
+      left: 488px;
+      top: 250px;
+      width: 50px;
+      text-align: right;
+      font-size: 12.2px;
+      font-weight: 700;
+      color: rgb(196, 181, 253);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .leg-btn-cancel, .leg-btn-action {
+      position: absolute;
+      top: 308px;
+      height: 34px;
+      border-radius: 11px;
+      font-family: var(--ui-font);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .leg-btn-cancel {
+      left: 304px;
+      width: 114px;
+      border: 1px solid rgba(167, 139, 250, 0.33);
+      background: rgb(31, 29, 52);
+      color: rgb(232, 228, 255);
+    }
+
+    .leg-btn-action {
+      left: 428px;
+      width: 128px;
+      border: 0;
+      font-weight: 700;
+      background: linear-gradient(135deg, rgb(139, 92, 246), rgb(168, 85, 247));
+      color: #ffffff;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <header class="preview-toolbar" aria-label="Controles de vista previa">
+    <div class="tb-group">
+      <span class="tb-label">Vista</span>
+      <button id="btn-mode-split" class="tb-btn active" type="button">Diseño actual — Split-Pane Win32 + GDI+</button>
+      <button id="btn-mode-legacy" class="tb-btn" type="button">Diseño anterior (legacy 580×360)</button>
+    </div>
+
+    <div class="tb-sep" aria-hidden="true"></div>
+
+    <div class="tb-group">
+      <span class="tb-label">Estado</span>
+      <button id="btn-state-ready" class="tb-btn" type="button">Listo (0%)</button>
+      <button id="btn-state-sim" class="tb-btn" type="button">Simular instalación</button>
+      <button id="btn-state-done" class="tb-btn" type="button">Completado (100%)</button>
+      <button id="btn-state-error" class="tb-btn" type="button">Error</button>
+    </div>
+
+    <div class="tb-sep" aria-hidden="true"></div>
+
+    <label class="tb-range-wrap" for="progress-slider">
+      <span>%</span>
+      <input id="progress-slider" class="tb-range" type="range" min="0" max="100" value="0" />
+      <span id="slider-val">0%</span>
+    </label>
+
+    <div class="tb-sep" aria-hidden="true"></div>
+
+    <div class="tb-group">
+      <span class="tb-label">Fondo</span>
+      <button id="btn-bg-dark" class="tb-btn active" type="button">Oscuro</button>
+      <button id="btn-bg-vibrant" class="tb-btn" type="button">Vibrante</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- NEW SPLIT-PANE DESIGN 1:1 (580x360, splitX=220) -->
+    <section id="view-split" class="win-split" aria-label="Instalador Split-Pane Win32 + GDI+">
+      <canvas id="canvas-split" width="580" height="360"></canvas>
+
+      <!-- Left pane -->
+      <img
+        class="sp-espeon"
+        src="../../ui/assets/aether-icon.png"
+        onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='../../Espeon.png';}"
+        alt="Espeon"
+      />
+      <h1 class="sp-brand-title">AETHER</h1>
+      <p class="sp-brand-sub">v1.6 · Sin dependencias externas</p>
+
+      <!-- Right pane -->
+      <h2 class="sp-header-title">Instalador oficial</h2>
+      <button id="sp-btn-close" class="sp-close" type="button" aria-label="Cerrar">
+        <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <path d="M2 2 10 10M10 2 2 10" />
+        </svg>
+      </button>
+
+      <div class="sp-label">Carpeta de destino</div>
+      <input id="sp-input-dir" class="sp-input" type="text" value="C:\Users\Carlos\AppData\Local\Programs\Aether" />
+      <button id="sp-btn-browse" class="sp-btn-browse" type="button">Cambiar...</button>
+
+      <label id="sp-chk-desktop-wrap" class="sp-chk sp-chk-desktop">
+        <input id="sp-chk-desktop" type="checkbox" checked />
+        <span class="sp-chk-box" aria-hidden="true">
+          <svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.2 6.3 4.9 9 9.9 3.4" />
+          </svg>
+        </span>
+        <span>Acceso directo en el Escritorio</span>
+      </label>
+
+      <label id="sp-chk-launch-wrap" class="sp-chk sp-chk-launch">
+        <input id="sp-chk-launch" type="checkbox" checked />
+        <span class="sp-chk-box" aria-hidden="true">
+          <svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.2 6.3 4.9 9 9.9 3.4" />
+          </svg>
+        </span>
+        <span>Abrir Aether al finalizar</span>
+      </label>
+
+      <div class="sp-progress-track">
+        <div id="sp-progress-fill" class="sp-progress-fill"></div>
+      </div>
+      <div id="sp-status" class="sp-status">Listo para instalar en tu equipo</div>
+      <div id="sp-pct" class="sp-pct">0%</div>
+
+      <button id="sp-btn-cancel" class="sp-btn-cancel" type="button">Cancelar</button>
+      <button id="sp-btn-action" class="sp-btn-action" type="button">Instalar Aether</button>
+    </section>
+
+    <!-- LEGACY DESIGN (before split-pane) -->
+    <section id="view-legacy" class="win-legacy hidden" aria-label="Diseño anterior del instalador">
+      <canvas id="canvas-legacy" width="580" height="360"></canvas>
+      <h1 class="leg-title">Aether</h1>
+      <p class="leg-subtitle">Instalador oficial · v1.6 · Sin dependencias externas</p>
+      <button id="leg-btn-close" class="leg-close" type="button" title="Cerrar vista previa">×</button>
+
+      <div class="leg-card"></div>
+      <div class="leg-label">Carpeta de destino</div>
+      <input id="leg-input-dir" class="leg-input" type="text" value="C:\Users\Carlos\AppData\Local\Programs\Aether" />
+      <button id="leg-btn-browse" class="leg-btn-browse" type="button">Cambiar...</button>
+
+      <label class="leg-chk leg-chk-desktop">
+        <input id="leg-chk-desktop" type="checkbox" checked />
+        <span>Acceso directo en el Escritorio</span>
+      </label>
+      <label class="leg-chk leg-chk-launch">
+        <input id="leg-chk-launch" type="checkbox" checked />
+        <span>Abrir Aether al finalizar</span>
+      </label>
+
+      <div class="leg-progress-track">
+        <div id="leg-progress-fill" class="leg-progress-fill"></div>
+      </div>
+      <div id="leg-status" class="leg-status">Listo para instalar en tu equipo</div>
+      <div id="leg-pct" class="leg-pct">0%</div>
+
+      <button id="leg-btn-cancel" class="leg-btn-cancel" type="button">Cancelar</button>
+      <button id="leg-btn-action" class="leg-btn-action" type="button">Instalar Aether</button>
+    </section>
+
+    <div id="stage-caption" class="stage-caption">
+      Réplica 1:1 del instalador Split-Pane nativo Win32 + GDI+ (580×360, splitX=220). Este aviso solo existe en la vista previa.
+    </div>
+  </main>
+
+  <div id="preview-toast" class="preview-toast" role="status" aria-live="polite">
+    Vista previa: no se realiza ningún cambio en el sistema.
+  </div>
+
+  <script>
+    (() => {
+      const SAMPLE_PATHS = [
+        "C:\\Users\\Carlos\\AppData\\Local\\Programs\\Aether",
+        "D:\\Apps\\Aether",
+        "C:\\Program Files\\Aether",
+      ];
+
+      const SIM_STEPS = [
+        { pct: 6, msg: "Preparando carpeta de destino..." },
+        { pct: 18, msg: "Extrayendo paquete de Aether v1.6..." },
+        { pct: 38, msg: "Copiando ejecutable y WebView2Loader.dll..." },
+        { pct: 58, msg: "Instalando interfaz y assets de Espeon..." },
+        { pct: 74, msg: "Configurando motor Python embebido..." },
+        { pct: 88, msg: "Creando acceso directo e icono en el Escritorio..." },
+        { pct: 96, msg: "Registrando entrada de desinstalación..." },
+        { pct: 100, msg: "¡Instalación completada! Pulsa Finalizar para empezar." },
+      ];
+
+      const state = {
+        mode: "split",
+        progress: 0,
+        status: "Listo para instalar en tu equipo",
+        isError: false,
+        installing: false,
+        done: false,
+        pathIndex: 0,
+      };
+
+      let simTimer = null;
+      let toastTimer = null;
+
+      const el = {
+        modeSplit: document.getElementById("btn-mode-split"),
+        modeLegacy: document.getElementById("btn-mode-legacy"),
+        stateReady: document.getElementById("btn-state-ready"),
+        stateSim: document.getElementById("btn-state-sim"),
+        stateDone: document.getElementById("btn-state-done"),
+        stateError: document.getElementById("btn-state-error"),
+        slider: document.getElementById("progress-slider"),
+        sliderVal: document.getElementById("slider-val"),
+        bgDark: document.getElementById("btn-bg-dark"),
+        bgVibrant: document.getElementById("btn-bg-vibrant"),
+        viewSplit: document.getElementById("view-split"),
+        viewLegacy: document.getElementById("view-legacy"),
+        caption: document.getElementById("stage-caption"),
+        toast: document.getElementById("preview-toast"),
+        // Split controls
+        spInput: document.getElementById("sp-input-dir"),
+        spBrowse: document.getElementById("sp-btn-browse"),
+        spChkDesktop: document.getElementById("sp-chk-desktop"),
+        spChkLaunch: document.getElementById("sp-chk-launch"),
+        spChkDesktopWrap: document.getElementById("sp-chk-desktop-wrap"),
+        spChkLaunchWrap: document.getElementById("sp-chk-launch-wrap"),
+        spFill: document.getElementById("sp-progress-fill"),
+        spStatus: document.getElementById("sp-status"),
+        spPct: document.getElementById("sp-pct"),
+        spCancel: document.getElementById("sp-btn-cancel"),
+        spAction: document.getElementById("sp-btn-action"),
+        spClose: document.getElementById("sp-btn-close"),
+        // Legacy controls
+        legInput: document.getElementById("leg-input-dir"),
+        legBrowse: document.getElementById("leg-btn-browse"),
+        legChkDesktop: document.getElementById("leg-chk-desktop"),
+        legChkLaunch: document.getElementById("leg-chk-launch"),
+        legFill: document.getElementById("leg-progress-fill"),
+        legStatus: document.getElementById("leg-status"),
+        legPct: document.getElementById("leg-pct"),
+        legCancel: document.getElementById("leg-btn-cancel"),
+        legAction: document.getElementById("leg-btn-action"),
+        legClose: document.getElementById("leg-btn-close"),
+      };
+
+      function showToast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2600);
+      }
+
+      function stopSimulation() {
+        if (simTimer) {
+          clearInterval(simTimer);
+          simTimer = null;
+        }
+        state.installing = false;
+      }
+
+      function syncUI() {
+        const pct = Math.max(0, Math.min(100, Math.round(state.progress)));
+        el.slider.value = String(pct);
+        el.sliderVal.textContent = `${pct}%`;
+
+        const path = SAMPLE_PATHS[state.pathIndex];
+        el.spInput.value = path;
+        el.legInput.value = path;
+
+        el.spFill.style.width = `${pct}%`;
+        el.legFill.style.width = `${pct}%`;
+        el.spPct.textContent = `${pct}%`;
+        el.legPct.textContent = `${pct}%`;
+        el.spStatus.textContent = state.status;
+        el.legStatus.textContent = state.status;
+        el.spStatus.classList.toggle("is-error", state.isError);
+        el.legStatus.classList.toggle("is-error", state.isError);
+
+        const actionLabel = state.done ? "Finalizar" : "Instalar Aether";
+        const cancelLabel = state.done ? "Cerrar" : "Cancelar";
+        el.spAction.textContent = actionLabel;
+        el.legAction.textContent = actionLabel;
+        el.spCancel.textContent = cancelLabel;
+        el.legCancel.textContent = cancelLabel;
+
+        const lockSetup = state.installing || state.done;
+        el.spInput.disabled = lockSetup;
+        el.legInput.disabled = lockSetup;
+        el.spBrowse.disabled = lockSetup;
+        el.legBrowse.disabled = lockSetup;
+        el.spChkDesktop.disabled = lockSetup;
+        el.legChkDesktop.disabled = lockSetup;
+        el.spChkDesktopWrap.classList.toggle("is-disabled", lockSetup);
+        el.spChkLaunch.disabled = state.installing;
+        el.legChkLaunch.disabled = state.installing;
+        el.spChkLaunchWrap.classList.toggle("is-disabled", state.installing);
+        el.spAction.disabled = state.installing;
+        el.legAction.disabled = state.installing;
+        el.spCancel.disabled = state.installing;
+        el.legCancel.disabled = state.installing;
+
+        const isSplit = state.mode === "split";
+        el.modeSplit.classList.toggle("active", isSplit);
+        el.modeLegacy.classList.toggle("active", !isSplit);
+        el.viewSplit.classList.toggle("hidden", !isSplit);
+        el.viewLegacy.classList.toggle("hidden", isSplit);
+        el.caption.textContent = isSplit
+          ? "Réplica 1:1 del instalador Split-Pane nativo Win32 + GDI+ (580×360, splitX=220). Este aviso solo existe en la vista previa."
+          : "Diseño anterior (legacy 580×360) conservado solo para comparación visual.";
+      }
+
+      function setReady() {
+        stopSimulation();
+        state.progress = 0;
+        state.status = "Listo para instalar en tu equipo";
+        state.isError = false;
+        state.done = false;
+        syncUI();
+      }
+
+      function setDone() {
+        stopSimulation();
+        state.progress = 100;
+        state.status = "¡Instalación completada! Pulsa Finalizar para empezar.";
+        state.isError = false;
+        state.done = true;
+        syncUI();
+      }
+
+      function setError() {
+        stopSimulation();
+        state.progress = 42;
+        state.status = "Error: No se pudo escribir en la carpeta de destino.";
+        state.isError = true;
+        state.done = false;
+        syncUI();
+      }
+
+      function runSimulation() {
+        stopSimulation();
+        state.installing = true;
+        state.done = false;
+        state.isError = false;
+        let idx = 0;
+        state.progress = SIM_STEPS[0].pct;
+        state.status = SIM_STEPS[0].msg;
+        syncUI();
+
+        simTimer = setInterval(() => {
+          idx += 1;
+          if (idx >= SIM_STEPS.length) {
+            stopSimulation();
+            state.done = true;
+            state.progress = 100;
+            state.status = SIM_STEPS[SIM_STEPS.length - 1].msg;
+            syncUI();
+            return;
+          }
+          state.progress = SIM_STEPS[idx].pct;
+          state.status = SIM_STEPS[idx].msg;
+          syncUI();
+        }, 680);
+      }
+
+      function cyclePath() {
+        if (state.installing || state.done) return;
+        state.pathIndex = (state.pathIndex + 1) % SAMPLE_PATHS.length;
+        syncUI();
+        showToast("Vista previa: ruta de ejemplo cambiada (sin abrir diálogo real).");
+      }
+
+      function handleCancelOrClose() {
+        if (state.installing) return;
+        setReady();
+        showToast("Vista previa: no se realiza ningún cambio en el sistema.");
+      }
+
+      function handleAction() {
+        if (state.installing) return;
+        if (state.done) {
+          setReady();
+          showToast("Vista previa finalizada y reiniciada.");
+        } else {
+          runSimulation();
+        }
+      }
+
+      el.spChkDesktop.addEventListener("change", () => { el.legChkDesktop.checked = el.spChkDesktop.checked; });
+      el.legChkDesktop.addEventListener("change", () => { el.spChkDesktop.checked = el.legChkDesktop.checked; });
+      el.spChkLaunch.addEventListener("change", () => { el.legChkLaunch.checked = el.spChkLaunch.checked; });
+      el.legChkLaunch.addEventListener("change", () => { el.spChkLaunch.checked = el.legChkLaunch.checked; });
+
+      el.modeSplit.addEventListener("click", () => { state.mode = "split"; syncUI(); });
+      el.modeLegacy.addEventListener("click", () => { state.mode = "legacy"; syncUI(); });
+      el.stateReady.addEventListener("click", setReady);
+      el.stateSim.addEventListener("click", runSimulation);
+      el.stateDone.addEventListener("click", setDone);
+      el.stateError.addEventListener("click", setError);
+
+      el.slider.addEventListener("input", () => {
+        stopSimulation();
+        const val = Number(el.slider.value);
+        state.progress = val;
+        state.isError = false;
+        state.done = val >= 100;
+        if (val === 0) state.status = "Listo para instalar en tu equipo";
+        else if (val >= 100) state.status = "¡Instalación completada! Pulsa Finalizar para empezar.";
+        else if (val < 25) state.status = "Preparando carpeta de destino...";
+        else if (val < 70) state.status = "Extrayendo archivos y motor Python embebido...";
+        else state.status = "Creando accesos directos e iconos...";
+        syncUI();
+      });
+
+      el.bgDark.addEventListener("click", () => {
+        document.body.classList.remove("bg-vibrant");
+        el.bgDark.classList.add("active");
+        el.bgVibrant.classList.remove("active");
+      });
+      el.bgVibrant.addEventListener("click", () => {
+        document.body.classList.add("bg-vibrant");
+        el.bgVibrant.classList.add("active");
+        el.bgDark.classList.remove("active");
+      });
+
+      el.spBrowse.addEventListener("click", cyclePath);
+      el.legBrowse.addEventListener("click", cyclePath);
+      el.spCancel.addEventListener("click", handleCancelOrClose);
+      el.legCancel.addEventListener("click", handleCancelOrClose);
+      el.spClose.addEventListener("click", handleCancelOrClose);
+      el.legClose.addEventListener("click", handleCancelOrClose);
+      el.spAction.addEventListener("click", handleAction);
+      el.legAction.addEventListener("click", handleAction);
+
+      /* =================================================================
+         HTML5 Canvas port of installer/lily_art.hpp
+         ================================================================= */
+      function drawSingleLily(ctx, cx, cy, radius, timeSec, phaseOffset, baseAlpha) {
+        const breathe = 1 + 0.045 * Math.sin(timeSec * 1.15 + phaseOffset);
+        const rotRad = ((timeSec * 2.4) + phaseOffset * 18) * (Math.PI / 180);
+        const driftX = Math.sin(timeSec * 0.7 + phaseOffset) * 3;
+        const driftY = Math.cos(timeSec * 0.85 + phaseOffset * 1.3) * 3;
+
+        ctx.save();
+        ctx.translate(cx + driftX, cy + driftY);
+        ctx.rotate(rotRad);
+        ctx.scale(breathe, breathe);
+
+        const haloGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, radius * 1.25);
+        haloGrad.addColorStop(0, `rgba(167, 139, 250, ${(baseAlpha / 3 / 255).toFixed(3)})`);
+        haloGrad.addColorStop(1, "rgba(124, 58, 237, 0)");
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (let i = 0; i < 6; i += 1) {
+          const inner = i % 2 === 1;
+          const angle = (i * 60 + Math.sin(timeSec * 0.9 + phaseOffset + i) * 2.2) * (Math.PI / 180);
+          const pLen = radius * (inner ? 0.90 : 1.05);
+          const pWid = radius * (inner ? 0.30 : 0.35);
+
+          ctx.save();
+          ctx.rotate(angle);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(-pWid, -pLen * 0.34, -pWid * 0.62, -pLen * 0.80, 0, -pLen);
+          ctx.bezierCurveTo(pWid * 0.62, -pLen * 0.80, pWid, -pLen * 0.34, 0, 0);
+          ctx.closePath();
+
+          const fillA = (inner ? (baseAlpha * 0.82) : (baseAlpha * 0.64)) / 255;
+          const tipA = fillA * 0.38;
+          const pg = ctx.createLinearGradient(0, 0, 0, -pLen);
+          pg.addColorStop(0, inner ? `rgba(196, 181, 253, ${fillA.toFixed(3)})` : `rgba(139, 92, 246, ${fillA.toFixed(3)})`);
+          pg.addColorStop(1, `rgba(221, 214, 254, ${tipA.toFixed(3)})`);
+          ctx.fillStyle = pg;
+          ctx.fill();
+
+          ctx.strokeStyle = `rgba(233, 213, 255, ${(baseAlpha / 2 / 255).toFixed(3)})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, -radius * 0.10);
+          ctx.lineTo(0, -pLen * 0.72);
+          ctx.strokeStyle = `rgba(245, 243, 255, ${(baseAlpha / 3 / 255).toFixed(3)})`;
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        for (let s = 0; s < 6; s += 1) {
+          const sa = (s * 60 + 30) * (Math.PI / 180);
+          const len = radius * 0.36;
+          const sx = Math.cos(sa) * len;
+          const sy = Math.sin(sa) * len;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(sx, sy);
+          ctx.strokeStyle = `rgba(253, 224, 71, ${((baseAlpha * 0.85) / 255).toFixed(3)})`;
+          ctx.lineWidth = 1.15;
+          ctx.stroke();
+
+          ctx.fillStyle = `rgba(250, 204, 21, ${(baseAlpha / 255).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = `rgba(254, 240, 138, ${(baseAlpha / 255).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const spCanvas = document.getElementById("canvas-split");
+      const spCtx = spCanvas.getContext("2d");
+      const legCanvas = document.getElementById("canvas-legacy");
+      const legCtx = legCanvas.getContext("2d");
+      const startTs = performance.now();
+      const W = 580;
+      const H = 360;
+      const SPLIT_X = 220;
+
+      function renderFrame(now) {
+        const t = (now - startTs) / 1000;
+
+        if (state.mode === "split") {
+          spCtx.clearRect(0, 0, W, H);
+
+          // Left pane clipped (0..220)
+          spCtx.save();
+          spCtx.beginPath();
+          spCtx.rect(0, 0, SPLIT_X, H);
+          spCtx.clip();
+
+          const lBg = spCtx.createLinearGradient(0, 0, SPLIT_X, H);
+          lBg.addColorStop(0, "rgb(11, 10, 22)");
+          lBg.addColorStop(1, "rgb(23, 17, 43)");
+          spCtx.fillStyle = lBg;
+          spCtx.fillRect(0, 0, SPLIT_X, H);
+
+          const topGlow = spCtx.createRadialGradient(50, 40, 6, 50, 40, 110);
+          topGlow.addColorStop(0, "rgba(139, 92, 246, 0.13)");
+          topGlow.addColorStop(1, "rgba(11, 10, 22, 0)");
+          spCtx.fillStyle = topGlow;
+          spCtx.fillRect(0, 0, SPLIT_X, H);
+
+          const botGlow = spCtx.createRadialGradient(160, 320, 6, 160, 320, 120);
+          botGlow.addColorStop(0, "rgba(124, 58, 237, 0.10)");
+          botGlow.addColorStop(1, "rgba(23, 17, 43, 0)");
+          spCtx.fillStyle = botGlow;
+          spCtx.fillRect(0, 0, SPLIT_X, H);
+
+          drawSingleLily(spCtx, 34, 68, 66, t * 0.65, 0.3, 44);
+          drawSingleLily(spCtx, 186, 306, 74, t * 0.60, 2.4, 40);
+
+          for (let i = 0; i < 8; i += 1) {
+            const px = (20 + i * 26 + Math.sin(t * 0.4 + i) * 12) % SPLIT_X;
+            const py = (28 + i * 42 + Math.cos(t * 0.45 + i * 1.5) * 11) % H;
+            const a = (24 + 32 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 2.1))) / 255;
+            const r = i % 3 === 0 ? 1.8 : 1.2;
+            spCtx.fillStyle = `rgba(233, 213, 255, ${a.toFixed(3)})`;
+            spCtx.beginPath();
+            spCtx.arc(px, py, r, 0, Math.PI * 2);
+            spCtx.fill();
+          }
+
+          const esHalo = spCtx.createRadialGradient(110, 138, 6, 110, 138, 94);
+          esHalo.addColorStop(0, "rgba(167, 139, 250, 0.31)");
+          esHalo.addColorStop(1, "rgba(124, 58, 237, 0)");
+          spCtx.fillStyle = esHalo;
+          spCtx.fillRect(0, 0, SPLIT_X, H);
+          spCtx.restore();
+
+          // Right pane (220..580)
+          const rBg = spCtx.createLinearGradient(SPLIT_X, 0, SPLIT_X, H);
+          rBg.addColorStop(0, "rgb(21, 19, 36)");
+          rBg.addColorStop(1, "rgb(17, 15, 30)");
+          spCtx.fillStyle = rBg;
+          spCtx.fillRect(SPLIT_X, 0, W - SPLIT_X, H);
+
+          const sheen = spCtx.createLinearGradient(SPLIT_X, 0, SPLIT_X, 110);
+          sheen.addColorStop(0, "rgba(196, 181, 253, 0.055)");
+          sheen.addColorStop(1, "rgba(196, 181, 253, 0)");
+          spCtx.fillStyle = sheen;
+          spCtx.fillRect(SPLIT_X, 0, W - SPLIT_X, 110);
+
+          // Vertical divider at x=220
+          spCtx.strokeStyle = "rgba(196, 181, 253, 0.14)";
+          spCtx.lineWidth = 1;
+          spCtx.beginPath();
+          spCtx.moveTo(SPLIT_X + 0.5, 0);
+          spCtx.lineTo(SPLIT_X + 0.5, H);
+          spCtx.stroke();
+
+          // Single fine horizontal header divider at y=56
+          spCtx.strokeStyle = "rgba(255, 255, 255, 0.094)";
+          spCtx.beginPath();
+          spCtx.moveTo(SPLIT_X + 24, 56.5);
+          spCtx.lineTo(W - 24, 56.5);
+          spCtx.stroke();
+        } else {
+          const bg = legCtx.createLinearGradient(0, 0, W, H);
+          bg.addColorStop(0, "rgb(15, 16, 26)");
+          bg.addColorStop(1, "rgb(24, 19, 43)");
+          legCtx.fillStyle = bg;
+          legCtx.fillRect(0, 0, W, H);
+
+          const glow = legCtx.createRadialGradient(95, 95, 10, 95, 95, 190);
+          glow.addColorStop(0, "rgba(139, 92, 246, 0.19)");
+          glow.addColorStop(1, "rgba(15, 16, 26, 0)");
+          legCtx.fillStyle = glow;
+          legCtx.fillRect(0, 0, W, H);
+
+          drawSingleLily(legCtx, 84, 250, 78, t, 0.2, 140);
+          drawSingleLily(legCtx, 492, 82, 64, t, 2.1, 118);
+          drawSingleLily(legCtx, 514, 294, 52, t, 4.0, 95);
+
+          for (let i = 0; i < 14; i += 1) {
+            const px = (42 + i * 41 + Math.sin(t * 0.45 + i) * 16) % W;
+            const py = (36 + i * 29 + Math.cos(t * 0.55 + i * 1.7) * 14) % H;
+            const alpha = (70 + 55 * (0.5 + 0.5 * Math.sin(t * 1.9 + i * 2.3))) / 255;
+            const r = i % 3 === 0 ? 2.1 : 1.4;
+            legCtx.fillStyle = `rgba(253, 224, 71, ${alpha.toFixed(3)})`;
+            legCtx.beginPath();
+            legCtx.arc(px, py, r, 0, Math.PI * 2);
+            legCtx.fill();
+          }
+
+          legCtx.strokeStyle = "rgba(167, 139, 250, 0.22)";
+          legCtx.lineWidth = 1;
+          legCtx.strokeRect(0.5, 0.5, W - 1, H - 1);
+        }
+
+        requestAnimationFrame(renderFrame);
+      }
+
+      syncUI();
+      requestAnimationFrame(renderFrame);
+    })();
+  </script>
+</body>
+</html>

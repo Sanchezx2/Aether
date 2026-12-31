@@ -4,10 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Aether — Reproductor Híbrido</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/aether-icon.svg" />
+  <link rel="icon" type="image/png" href="/assets/aether-icon.png" />
   <link rel="stylesheet" href="/styles/tokens.css" />
   <link rel="stylesheet" href="/styles/layout.css" />
   <link rel="stylesheet" href="/styles/components.css" />
+  <link rel="stylesheet" href="/styles/aetherGlassViews.css" />
+  <link rel="stylesheet" href="/styles/liquidGlass.css" />
   <link rel="stylesheet" href="/styles/classicShelf.css" />
   <link rel="stylesheet" href="/styles/umbra.css" />
 </head>
@@ -21,7 +23,10 @@
       </svg>
     </button>
     <div class="lily-boot-card">
-      <img src="/assets/aether-logo.svg" alt="Aether" class="lily-boot-logo" />
+      <div class="lily-boot-logo">
+        <img src="/assets/aether-icon.png" alt="Aether" class="lily-boot-emblem" />
+        <span class="lily-boot-wordmark">Aether</span>
+      </div>
       <p id="lily-boot-status" class="lily-boot-status">Comprobando conexión a internet...</p>
       <div id="lily-offline-box" class="lily-offline-box hidden" role="alert">
         <div class="lily-offline-icon" aria-hidden="true">
@@ -56,7 +61,13 @@
     <aside class="sidebar">
       <div class="brand">
         <button id="btn-brand-home" class="brand-btn" type="button" aria-label="Volver a Principal">
-          <img src="/assets/aether-logo.svg" alt="Aether" class="brand-logo" />
+          <span class="brand-aether-lockup">
+            <img src="/assets/aether-icon.png" alt="Aether" class="brand-aether-icon" />
+            <span class="brand-aether-title">
+              <span class="brand-aether-name">Aether</span>
+              <span id="brand-aether-version" class="brand-aether-version"></span>
+            </span>
+          </span>
           <span class="brand-umbra-lockup">
             <img src="/assets/umbra-icon.png" alt="Umbra" class="brand-umbra-icon" />
             <span class="brand-umbra-title">
@@ -296,6 +307,9 @@
       <div class="player-right">
         <div id="umbra-player-sleep-slot" class="umbra-player-sleep-slot" aria-hidden="true">
           <img src="/assets/umbreon-sleep.gif" alt="" class="umbra-player-sleep-gif" draggable="false" />
+        </div>
+        <div id="aether-player-eevee-slot" class="aether-player-eevee-slot" aria-hidden="true" data-eeveelution="espeon">
+          <img id="aether-player-eevee-img" src="/assets/eeveelutions/espeon/sleep.webp" alt="" class="aether-player-eevee-img" draggable="false" />
         </div>
         <button id="btn-mute" class="ctrl-btn" type="button" aria-label="Silenciar">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9">

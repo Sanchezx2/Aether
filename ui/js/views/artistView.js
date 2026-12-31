@@ -1,4 +1,5 @@
-import { bindRemoteImages, buildThumbUrl, extractReleaseArtistName, formatReleaseTrackCount, formatReleaseTypeLabel, formatTrackDuration, getCurrentTrack, getTrackKey, isArtistFollowed, isClassicShelfTheme, isTrackFavorite, isUmbraTheme, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, extractReleaseArtistName, formatReleaseTrackCount, formatReleaseTypeLabel, formatTrackDuration, getCurrentTrack, getTrackKey, isArtistFollowed, isClassicShelfTheme, isTrackFavorite, usesEditorialViews, state } from "../state.js";
+import { applyLiquidGridStagger, isAetherBaseTheme, syncLiquidTabPills } from "../liquidGlass.js";
 
 const CS_SLEEVES_PER_ROW = 5;
 
@@ -1090,6 +1091,9 @@ function trackMatchesArtistName(track, targetName) {
   return parts.some((p) => norm(p) === targetNorm);
 }
 
+let activeArtistDiscogKey = "";
+let activeArtistDiscogTab = "all";
+
 export function renderArtistView(container, actions) {
   cleanupMoreMenuListeners();
 
@@ -1103,7 +1107,7 @@ export function renderArtistView(container, actions) {
     const hasPreviewName = Boolean(preview?.name);
     const previewAvatarUrl = preview?.thumbnailUrl ? buildThumbUrl(preview.thumbnailUrl) : "";
 
-    const isUmbraSkel = isUmbraTheme();
+    const isUmbraSkel = usesEditorialViews();
     if (isUmbraSkel) {
       container.innerHTML = `
         <div class="artist-view umbra-artist-view skeleton-section-wrap">
@@ -1241,7 +1245,7 @@ export function renderArtistView(container, actions) {
   const animateArrival = Boolean(state.artistProfileJustLoaded);
   state.artistProfileJustLoaded = false;
 
-  const isUmbra = isUmbraTheme();
+  const isUmbra = usesEditorialViews();
   const isVerified = Boolean(artist.browseId || artist.subscribers);
   const badgeLabel = isVerified ? "ARTISTA VERIFICADO" : "ARTISTA";
 
@@ -1525,14 +1529,35 @@ export function renderArtistView(container, actions) {
   }
 
   let albumsHtml = "";
+  const isBaseAetherArtist = isAetherBaseTheme();
+  const artistDiscogIdentity = String(artist.browseId || artist.name || "").trim().toLowerCase();
+  if (artistDiscogIdentity !== activeArtistDiscogKey) {
+    activeArtistDiscogKey = artistDiscogIdentity;
+    activeArtistDiscogTab = "all";
+  }
+  const classifyReleaseGroup = (alb) => {
+    const t = String(alb?.type || "").toLowerCase();
+    const count = Number(alb?.trackCount || 0);
+    if (t === "album" || (t !== "single" && t !== "ep" && count >= 7)) return "albums";
+    return "singles";
+  };
+  const hasMultipleGroups =
+    isBaseAetherArtist &&
+    albums.length > 1 &&
+    albums.some((a) => classifyReleaseGroup(a) === "albums") &&
+    albums.some((a) => classifyReleaseGroup(a) === "singles");
+  const effectiveDiscogTab = hasMultipleGroups ? activeArtistDiscogTab : "all";
+
   if (albums.length > 0) {
     const cards = albums
       .map((alb, idx) => {
         const thumb = alb.thumbnailUrl ? buildThumbUrl(alb.thumbnailUrl) : "";
         const sub = [alb.year, formatReleaseTypeLabel(alb.type, alb.trackCount), formatReleaseTrackCount(alb.trackCount, alb.type)].filter(Boolean).join(" · ");
         const isAlbLoading = Boolean(state.loadingAlbumId && alb.browseId && state.loadingAlbumId === alb.browseId);
+        const group = classifyReleaseGroup(alb);
+        const isHidden = effectiveDiscogTab !== "all" && group !== effectiveDiscogTab;
         return `
-          <div class="album-card ${isAlbLoading ? "is-loading" : ""}" role="button" tabindex="0" data-alb-idx="${idx}">
+          <div class="album-card ${isAlbLoading ? "is-loading" : ""}${isHidden ? " hidden" : ""}" role="button" tabindex="0" data-alb-idx="${idx}" data-release-group="${group}">
             <div class="album-cover-wrap">
               <div class="album-cover remote-img-box ${thumb ? "is-skeleton" : "is-fallback is-loaded"}">
                 ${
@@ -1554,9 +1579,22 @@ export function renderArtistView(container, actions) {
       })
       .join("");
 
+    const discogTabsHtml = hasMultipleGroups
+      ? `
+        <div class="artist-discog-tabs" role="tablist" aria-label="Filtrar discografía">
+          <button class="artist-discog-tab${effectiveDiscogTab === "all" ? " active" : ""}" type="button" role="tab" aria-selected="${effectiveDiscogTab === "all" ? "true" : "false"}" data-discog-tab="all">Todo</button>
+          <button class="artist-discog-tab${effectiveDiscogTab === "albums" ? " active" : ""}" type="button" role="tab" aria-selected="${effectiveDiscogTab === "albums" ? "true" : "false"}" data-discog-tab="albums">Álbumes</button>
+          <button class="artist-discog-tab${effectiveDiscogTab === "singles" ? " active" : ""}" type="button" role="tab" aria-selected="${effectiveDiscogTab === "singles" ? "true" : "false"}" data-discog-tab="singles">Singles y EPs</button>
+        </div>
+      `
+      : "";
+
     albumsHtml = `
       <section class="artist-albums-section ${animateArrival ? "content-crossfade" : ""}">
-        <div class="artist-section-heading">ÁLBUMES Y LANZAMIENTOS</div>
+        <div class="${hasMultipleGroups ? "artist-albums-head" : ""}">
+          <div class="artist-section-heading">ÁLBUMES Y LANZAMIENTOS</div>
+          ${discogTabsHtml}
+        </div>
         <div class="albums-grid">${cards}</div>
       </section>
     `;
@@ -1638,4 +1676,31 @@ export function renderArtistView(container, actions) {
       if (alb) actions.playAlbum(alb, artist);
     });
   });
+
+  if (hasMultipleGroups) {
+    const albumsGrid = container.querySelector(".artist-albums-section .albums-grid");
+    const discogTabs = container.querySelectorAll(".artist-discog-tab");
+    discogTabs.forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextTab = tabBtn.dataset.discogTab || "all";
+        if (nextTab === activeArtistDiscogTab) return;
+        activeArtistDiscogTab = nextTab;
+        discogTabs.forEach((b) => {
+          const active = b.dataset.discogTab === nextTab;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        if (albumsGrid) {
+          albumsGrid.querySelectorAll(".album-card").forEach((card) => {
+            const match = nextTab === "all" || card.dataset.releaseGroup === nextTab;
+            card.classList.toggle("hidden", !match);
+          });
+        }
+        syncLiquidTabPills(container);
+        if (albumsGrid) {
+          applyLiquidGridStagger(albumsGrid, ".album-card:not(.hidden)");
+        }
+      });
+    });
+  }
 }

@@ -229,6 +229,15 @@
   filter: sepia(0.32) saturate(1.2) drop-shadow(0 6px 20px rgba(0, 0, 0, 0.5));
 }
 
+:root[data-theme="classic-shelf"] .lily-boot-wordmark {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #f5e6cc;
+  text-shadow: 0 2px 8px rgba(8, 4, 2, 0.8);
+}
+
 :root[data-theme="classic-shelf"] .lily-boot-status {
   color: rgba(246, 232, 206, 0.86);
 }
@@ -289,7 +298,7 @@
 
 :root[data-theme="classic-shelf"] .brand {
   position: relative;
-  padding: 2px 6px 20px;
+  padding: 0 6px 14px;
   margin-bottom: 0;
   border-bottom: 0;
 }
@@ -299,7 +308,7 @@
   position: absolute;
   left: 6px;
   right: 6px;
-  bottom: 8px;
+  bottom: 4px;
   height: 1px;
   background: rgba(213, 166, 98, 0.14);
   pointer-events: none;
@@ -322,6 +331,31 @@
     brightness(1.12)
     contrast(1.04)
     drop-shadow(0 2px 6px rgba(6, 3, 1, 0.80));
+}
+
+:root[data-theme="classic-shelf"] .brand-aether-icon {
+  width: 42px;
+  height: 42px;
+  filter:
+    sepia(0.28)
+    saturate(1.12)
+    brightness(1.02)
+    drop-shadow(0 2px 8px rgba(224, 178, 102, 0.24))
+    drop-shadow(0 2px 6px rgba(6, 3, 1, 0.80));
+}
+
+:root[data-theme="classic-shelf"] .brand-aether-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #f5e6cc;
+  text-shadow: 0 1px 4px rgba(8, 4, 2, 0.85);
+}
+
+:root[data-theme="classic-shelf"] .brand-aether-version {
+  font: inherit;
+  color: #e4b86d;
 }
 
 :root[data-theme="classic-shelf"] .nav-item,
@@ -3373,4 +3407,76 @@
 :root[data-theme="classic-shelf"] .startup-mode-badge {
   background: rgba(213, 166, 98, 0.18);
   color: #f3d7a0;
+}
+
+/* Search Songs Table: Clean Icon-Only Row Actions (Classic Shelf / Brass & Walnut) */
+:root[data-theme="classic-shelf"] .search-songs-table thead th {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(226, 198, 152, 0.72);
+}
+
+:root[data-theme="classic-shelf"] .search-songs-table thead th.col-duration,
+:root[data-theme="classic-shelf"] .search-songs-table thead th.col-actions {
+  text-align: right;
+}
+
+:root[data-theme="classic-shelf"] .search-songs-table .umbra-row-icon-btn,
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  max-width: 30px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: rgba(230, 210, 180, 0.78);
+}
+
+:root[data-theme="classic-shelf"] .search-songs-table .umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="classic-shelf"] .search-songs-table .umbra-row-icon-btn:focus-visible,
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn:focus-visible {
+  background: rgba(224, 178, 102, 0.14);
+  border-color: rgba(213, 166, 98, 0.28);
+  color: #fff4de;
+  outline: none;
+}
+
+:root[data-theme="classic-shelf"] .search-songs-table .btn-track-like.liked,
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn.done,
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn.is-busy {
+  color: #e4b86d;
+}
+
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn.error {
+  color: #e07a68;
+}
+
+:root[data-theme="classic-shelf"] .search-songs-table .dl-btn.umbra-row-icon-btn.error:hover:not(:disabled) {
+  color: #f09e8f;
+  background: rgba(224, 122, 104, 0.14);
+  border-color: rgba(224, 122, 104, 0.34);
+}
+
+:root[data-theme="classic-shelf"] .umbra-row-add-portal {
+  background: linear-gradient(180deg, #2b1d12 0%, #1d130b 100%);
+  border: 1px solid rgba(213, 166, 98, 0.34);
+  border-radius: 8px;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.68);
+}
+
+:root[data-theme="classic-shelf"] .umbra-row-add-item {
+  color: #f3e4c9;
+}
+
+:root[data-theme="classic-shelf"] .umbra-row-add-item:hover,
+:root[data-theme="classic-shelf"] .umbra-row-add-item:focus-visible {
+  background: rgba(224, 178, 102, 0.18);
+  color: #fff6e6;
 }

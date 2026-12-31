@@ -20,7 +20,7 @@
     "uninstallRegSubKey": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Aether"
   },
   "assets": {
-    "icon": "/assets/aether-icon.svg",
+    "icon": "/assets/aether-icon.png",
     "logo": "/assets/aether-logo.svg"
   }
 }

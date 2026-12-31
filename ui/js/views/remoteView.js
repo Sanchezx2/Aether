@@ -15,7 +15,7 @@ import {
   isOfficialArtistReleaseItem,
   isRealArtistName,
   isTrackFavorite,
-  isUmbraTheme,
+  usesEditorialViews,
   normalizeTrackCoreTitle,
   state,
 } from "../state.js";
@@ -27,6 +27,111 @@ let umbraSubViewFilter = "all";
 let activeUmbraScrollCleanup = null;
 let umbraLoadGeneration = 0;
 const umbraWaveCache = new Map();
+let activeSearchAddPortal = null;
+let activeSearchAddTrigger = null;
+let activeSearchAddCleanup = null;
+
+function isAetherSearchTheme() {
+  return state.theme !== "classic-shelf" && state.theme !== "umbra";
+}
+
+function closeSearchAddPortal() {
+  if (typeof activeSearchAddCleanup === "function") {
+    activeSearchAddCleanup();
+    activeSearchAddCleanup = null;
+  }
+  if (activeSearchAddPortal) {
+    activeSearchAddPortal.remove();
+    activeSearchAddPortal = null;
+  }
+  if (activeSearchAddTrigger) {
+    activeSearchAddTrigger.setAttribute("aria-expanded", "false");
+    activeSearchAddTrigger = null;
+  }
+}
+
+function openSearchAddPortal(triggerBtn, track, actions) {
+  const sameTrigger = Boolean(activeSearchAddPortal && activeSearchAddTrigger === triggerBtn);
+  closeSearchAddPortal();
+  if (sameTrigger) return;
+
+  const portal = document.createElement("div");
+  portal.id = "search-row-add-portal";
+  portal.className = "umbra-row-add-portal";
+  portal.setAttribute("role", "menu");
+  portal.innerHTML = `
+    <button class="umbra-row-add-item" type="button" data-row-add-action="enqueue" role="menuitem">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 6h16" />
+        <path d="M4 12h10" />
+        <path d="M4 18h10" />
+        <path d="M19 13v6" />
+        <path d="M16 16h6" />
+      </svg>
+      <span>Añadir a la cola</span>
+    </button>
+    <button class="umbra-row-add-item" type="button" data-row-add-action="playlist" role="menuitem">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 5v14" />
+        <path d="M5 12h14" />
+      </svg>
+      <span>Añadir a playlist</span>
+    </button>
+  `;
+
+  document.body.appendChild(portal);
+  activeSearchAddPortal = portal;
+  activeSearchAddTrigger = triggerBtn;
+  triggerBtn.setAttribute("aria-expanded", "true");
+
+  const rect = triggerBtn.getBoundingClientRect();
+  const menuRect = portal.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const top = spaceBelow >= menuRect.height + 16
+    ? rect.bottom + 6
+    : Math.max(12, rect.top - menuRect.height - 6);
+  const left = Math.min(
+    window.innerWidth - menuRect.width - 12,
+    Math.max(12, rect.right - menuRect.width)
+  );
+  portal.style.top = `${Math.round(top)}px`;
+  portal.style.left = `${Math.round(left)}px`;
+
+  portal.querySelectorAll("[data-row-add-action]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const action = btn.dataset.rowAddAction;
+      closeSearchAddPortal();
+      if (action === "enqueue") {
+        actions.enqueue(track);
+      } else if (action === "playlist") {
+        actions.openAddToPlaylistModal(track);
+      }
+    });
+  });
+
+  const onDocClick = (ev) => {
+    if (!portal.contains(ev.target) && !triggerBtn.contains(ev.target)) {
+      closeSearchAddPortal();
+    }
+  };
+  const onDocKey = (ev) => {
+    if (ev.key === "Escape") closeSearchAddPortal();
+  };
+  const onReflowClose = () => closeSearchAddPortal();
+  const viewContainer = document.getElementById("view-container");
+
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onDocKey);
+  window.addEventListener("resize", onReflowClose);
+  viewContainer?.addEventListener("scroll", onReflowClose, { passive: true });
+  activeSearchAddCleanup = () => {
+    document.removeEventListener("click", onDocClick);
+    document.removeEventListener("keydown", onDocKey);
+    window.removeEventListener("resize", onReflowClose);
+    viewContainer?.removeEventListener("scroll", onReflowClose);
+  };
+}
 
 export function setUmbraExploreSubView(subView = null) {
   umbraExploreSubView = subView || null;
@@ -564,7 +669,7 @@ function attachExploreCategoryInfiniteLoader({ gridEl, sentinelEl, existingPlayl
   };
 }
 
-function attachSearchInfiniteLoader({ container, query, activeTab, actions }) {
+function attachSearchInfiniteLoader({ container, query, activeTab, actions, isAetherSearch = isAetherSearchTheme() }) {
   const sentinelEl = container.querySelector("#search-load-sentinel");
   if (!sentinelEl || !query || state.offlineMode) return;
   const gen = umbraLoadGeneration;
@@ -648,13 +753,14 @@ function attachSearchInfiniteLoader({ container, query, activeTab, actions }) {
             <td>${escapeHtml(tr.album || "")}</td>
             <td>${formatTime(tr.durationSec)}</td>
             <td>
-              <div class="row-actions">
-                <button class="btn-track-like btn-remote-like${liked ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${liked ? "true" : "false"}">
+              <div class="row-actions umbra-row-actions">
+                <button class="btn-track-like btn-remote-like umbra-row-icon-btn${liked ? " liked" : ""}" type="button" data-idx="${idx}" aria-label="Me gusta" title="Me gusta" aria-pressed="${liked ? "true" : "false"}">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="${liked ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
                 </button>
-                <button class="btn btn-ghost btn-sm btn-remote-enqueue" data-idx="${idx}">+ Cola</button>
-                <button class="btn btn-ghost btn-sm btn-remote-pl" data-idx="${idx}">+ Playlist</button>
-                ${renderDownloadButton(tr)}
+                <button class="btn-search-add-menu umbra-row-icon-btn" type="button" data-idx="${idx}" aria-label="Añadir a cola o playlist" title="Añadir a cola o playlist" aria-haspopup="menu" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                </button>
+                ${renderCompactDownloadButton(tr)}
               </div>
             </td>
           `;
@@ -665,6 +771,10 @@ function attachSearchInfiniteLoader({ container, query, activeTab, actions }) {
           trEl.querySelector(".btn-remote-like")?.addEventListener("click", (ev) => {
             ev.stopPropagation();
             actions.toggleFavorite(tr);
+          });
+          trEl.querySelector(".btn-search-add-menu")?.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            openSearchAddPortal(ev.currentTarget, tr, actions);
           });
           trEl.querySelector(".btn-remote-enqueue")?.addEventListener("click", (ev) => {
             ev.stopPropagation();
@@ -1326,6 +1436,27 @@ function renderDownloadButton(track) {
   return `<button class="btn btn-secondary btn-sm dl-btn" data-video-id="${escapeHtml(track.videoId)}">Descargar</button>`;
 }
 
+function renderCompactDownloadButton(track) {
+  const job = state.downloads.get(track.videoId);
+  const alreadySaved = state.savedVideoIds.has(track.videoId);
+  const vid = escapeHtml(track.videoId);
+
+  if (alreadySaved || job?.status === "completed") {
+    return `<button class="dl-btn umbra-row-icon-btn done" type="button" data-video-id="${vid}" aria-label="Descargado" title="Descargado" disabled><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></button>`;
+  }
+  if (job?.status === "downloading") {
+    const pct = Math.round(job.progress || 0);
+    return `<button class="dl-btn umbra-row-icon-btn is-busy" type="button" data-video-id="${vid}" aria-label="Descargando" title="Descargando ${pct}%" disabled><span class="umbra-dl-pct">${pct}%</span></button>`;
+  }
+  if (job?.status === "queued" || job?.status === "waiting" || job?.status === "processing") {
+    return `<button class="dl-btn umbra-row-icon-btn is-busy" type="button" data-video-id="${vid}" aria-label="Preparando descarga" title="Preparando descarga" disabled><span class="umbra-dl-pct">&hellip;</span></button>`;
+  }
+  if (job?.status === "error") {
+    return `<button class="dl-btn umbra-row-icon-btn error" type="button" data-video-id="${vid}" aria-label="Reintentar descarga" title="Reintentar descarga"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg></button>`;
+  }
+  return `<button class="dl-btn umbra-row-icon-btn" type="button" data-video-id="${vid}" aria-label="Descargar canción" title="Descargar canción"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11" /><path d="M7.5 10.5 12 15l4.5-4.5" /><path d="M4.5 19.5h15" /></svg></button>`;
+}
+
 function renderTrackSkeletonRows(count = 6) {
   return Array.from({ length: count }, (_, idx) => `
     <tr class="track-row skel-track-row">
@@ -1361,11 +1492,13 @@ function renderExplorePlaylistSkeletons(count = 6) {
 }
 
 export function renderRemoteView(container, actions) {
+  closeSearchAddPortal();
   cleanupUmbraProgressiveLoader();
   if (activeExploreResizeObserver) {
     activeExploreResizeObserver.disconnect();
     activeExploreResizeObserver = null;
   }
+  const isAetherSearch = isAetherSearchTheme();
   const current = getCurrentTrack();
   const q = state.remoteQuery.trim();
   if (q && umbraExploreSubView) {
@@ -1382,7 +1515,7 @@ export function renderRemoteView(container, actions) {
       ? `Mostrando resultados destacados para "${resolved}"`
       : "Géneros, estados de ánimo y listas reales de YouTube Music";
 
-  const isUmbraExplore = isUmbraTheme();
+  const isUmbraExplore = usesEditorialViews();
   const isClassicExplore = isClassicShelfTheme();
   let umbraSubHeader = null;
   if (isUmbraExplore && !q) {
@@ -2327,7 +2460,8 @@ export function renderRemoteView(container, actions) {
     bodyHtml += `
       <div class="search-artist-wrap ${animateRemoteArrival ? "content-crossfade" : ""}">
         <div class="sug-section-label">Artista principal</div>
-        <div class="search-artist-card" role="button" tabindex="0" id="remote-top-artist-card">
+        <div class="search-artist-card${isAetherSearch ? " is-aether-search-card" : ""}" role="button" tabindex="0" id="remote-top-artist-card">
+          ${isAetherSearch && artThumb ? `<div class="search-artist-backdrop" style="background-image:url('${escapeHtml(artThumb)}')" aria-hidden="true"></div>` : ""}
           <div class="search-artist-avatar remote-img-box ${artThumb ? "is-skeleton" : "is-fallback is-loaded"}">
             ${
               artThumb
@@ -2341,8 +2475,10 @@ export function renderRemoteView(container, actions) {
             ${topArtist.subscribers ? `<p class="search-artist-sub">${escapeHtml(topArtist.subscribers)} suscriptores</p>` : `<p class="search-artist-sub">Abrir canciones y álbumes</p>`}
           </div>
           <div class="search-artist-actions">
-            <button id="btn-top-artist-play" class="btn btn-primary btn-sm">Reproducir</button>
-            <button id="btn-top-artist-open" class="btn btn-secondary btn-sm">Ver perfil</button>
+            <button id="btn-top-artist-play" class="btn btn-primary btn-sm" type="button">
+              ${isAetherSearch ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg><span>Reproducir</span>` : "Reproducir"}
+            </button>
+            <button id="btn-top-artist-open" class="btn btn-secondary btn-sm" type="button">Ver perfil</button>
           </div>
         </div>
       </div>
@@ -2375,12 +2511,13 @@ export function renderRemoteView(container, actions) {
             <td><span class="format-badge">${escapeHtml(track.format || "LOCAL")}</span></td>
             <td>${formatTime(track.durationSec)}</td>
             <td>
-              <div class="row-actions">
-                <button class="btn-track-like btn-local-like${isTrackFavorite(track) ? " liked" : ""}" data-local-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
+              <div class="row-actions umbra-row-actions">
+                <button class="btn-track-like btn-local-like umbra-row-icon-btn${isTrackFavorite(track) ? " liked" : ""}" type="button" data-local-idx="${idx}" aria-label="Me gusta" title="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
                 </button>
-                <button class="btn btn-ghost btn-sm btn-local-enqueue" data-local-idx="${idx}">+ Cola</button>
-                <button class="btn btn-ghost btn-sm btn-local-pl" data-local-idx="${idx}">+ Playlist</button>
+                <button class="btn-local-add-menu umbra-row-icon-btn" type="button" data-local-idx="${idx}" aria-label="Añadir a cola o playlist" title="Añadir a cola o playlist" aria-haspopup="menu" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                </button>
               </div>
             </td>
           </tr>
@@ -2391,7 +2528,7 @@ export function renderRemoteView(container, actions) {
     bodyHtml += `
       <div style="margin-bottom:20px;">
         <div class="sug-section-label">En tu biblioteca local</div>
-        <table class="track-table"><tbody>${localRows}</tbody></table>
+        <table class="track-table search-songs-table${isAetherSearch ? " is-aether-search-table" : ""}"><tbody>${localRows}</tbody></table>
       </div>
     `;
   }
@@ -2499,13 +2636,14 @@ export function renderRemoteView(container, actions) {
                 <td>${escapeHtml(track.album || "YouTube Music")}</td>
                 <td>${formatTime(track.durationSec)}</td>
                 <td>
-                  <div class="row-actions">
-                    <button class="btn-track-like btn-remote-like${isTrackFavorite(track) ? " liked" : ""}" data-idx="${idx}" aria-label="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
+                  <div class="row-actions umbra-row-actions">
+                    <button class="btn-track-like btn-remote-like umbra-row-icon-btn${isTrackFavorite(track) ? " liked" : ""}" type="button" data-idx="${idx}" aria-label="Me gusta" title="Me gusta" aria-pressed="${isTrackFavorite(track) ? "true" : "false"}">
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="${isTrackFavorite(track) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
                     </button>
-                    <button class="btn btn-ghost btn-sm btn-remote-enqueue" data-idx="${idx}">+ Cola</button>
-                    <button class="btn btn-ghost btn-sm btn-remote-pl" data-idx="${idx}">+ Playlist</button>
-                    ${renderDownloadButton(track)}
+                    <button class="btn-search-add-menu umbra-row-icon-btn" type="button" data-idx="${idx}" aria-label="Añadir a cola o playlist" title="Añadir a cola o playlist" aria-haspopup="menu" aria-expanded="false">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                    </button>
+                    ${renderCompactDownloadButton(track)}
                   </div>
                 </td>
               </tr>
@@ -2521,14 +2659,14 @@ export function renderRemoteView(container, actions) {
               <div class="sug-section-label">Canciones</div>
               ${moreBtn}
             </div>
-            <table class="track-table">
+            <table class="track-table search-songs-table${isAetherSearch ? " is-aether-search-table" : ""}">
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Título / Artista</th>
+                  <th>Título</th>
                   <th>Álbum</th>
-                  <th>Duración</th>
-                  <th></th>
+                  <th class="col-duration">Duración</th>
+                  <th class="col-actions">Acciones</th>
                 </tr>
               </thead>
               <tbody class="search-songs-tbody">${rows}</tbody>
@@ -2648,7 +2786,7 @@ export function renderRemoteView(container, actions) {
   container.innerHTML = hero + bodyHtml;
   bindRemoteImages(container);
   if (q && !state.offlineMode && container.querySelector("#search-load-sentinel")) {
-    attachSearchInfiniteLoader({ container, query: q, activeTab, actions });
+    attachSearchInfiniteLoader({ container, query: q, activeTab, actions, isAetherSearch });
   }
 
   container.querySelectorAll("[data-search-tab]").forEach((btn) => {
@@ -2750,6 +2888,14 @@ export function renderRemoteView(container, actions) {
     });
   });
 
+  container.querySelectorAll(".btn-local-add-menu").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const t = localMatches[Number(btn.dataset.localIdx)];
+      if (t) openSearchAddPortal(btn, t, actions);
+    });
+  });
+
   container.querySelectorAll(".btn-local-pl").forEach((btn) => {
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -2780,6 +2926,14 @@ export function renderRemoteView(container, actions) {
       ev.stopPropagation();
       const track = state.remoteResults[Number(btn.dataset.idx)];
       if (track) actions.enqueue(track);
+    });
+  });
+
+  container.querySelectorAll(".btn-search-add-menu").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const track = state.remoteResults[Number(btn.dataset.idx)];
+      if (track) openSearchAddPortal(btn, track, actions);
     });
   });
 

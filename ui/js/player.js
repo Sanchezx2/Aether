@@ -12,6 +12,7 @@ import {
 } from "./state.js";
 import { recordPulseTrackPlay, startSessionPulse } from "./sessionPulse.js";
 import { applyTrackBackdrop } from "./theme.js";
+import { animatePlayerTrackChange, syncLiquidListDroplets } from "./liquidGlass.js";
 import { notifyTurntableSeek, syncLyricsProgress, syncTurntableProgress } from "./views/nowPlayingView.js";
 
 const PREFETCH_MIN_PLAYED_SEC = 20;
@@ -809,6 +810,7 @@ class AetherPlayer {
         likeBtn.classList.remove("liked");
         likeBtn.setAttribute("aria-pressed", "false");
       }
+      animatePlayerTrackChange("");
       return;
     }
 
@@ -821,6 +823,12 @@ class AetherPlayer {
       likeBtn.classList.toggle("liked", liked);
       likeBtn.setAttribute("aria-pressed", String(liked));
     }
+    animatePlayerTrackChange(
+      track.videoId || track.id || track.filePath || `${track.artist || ""}|${track.title || ""}`
+    );
+    requestAnimationFrame(() => {
+      syncLiquidListDroplets(document.getElementById("view-container"));
+    });
   }
 
   _syncPlayButtons() {

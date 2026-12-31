@@ -124,7 +124,8 @@
   padding: 0 6px 14px;
 }
 
-:root[data-theme="umbra"] .brand-logo {
+:root[data-theme="umbra"] .brand-logo,
+:root[data-theme="umbra"] .brand-aether-lockup {
   display: none;
   filter: none;
 }
@@ -482,12 +483,14 @@
   position: absolute;
   top: 18px;
   right: 20px;
-  z-index: 5;
+  z-index: 6;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 13px;
+  justify-content: center;
+  gap: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border-radius: 999px;
   background: rgba(9, 9, 11, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1660,6 +1663,35 @@
   flex-wrap: wrap;
 }
 
+:root[data-theme="umbra"] .umbra-pulse-reset-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: #71717A;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-reset-btn:hover,
+:root[data-theme="umbra"] .umbra-pulse-reset-btn:focus-visible {
+  color: #E5A93B;
+  border-color: rgba(229, 169, 59, 0.35);
+  background: rgba(229, 169, 59, 0.08);
+  outline: none;
+}
+
+:root[data-theme="umbra"] .umbra-pulse-reset-btn.is-confirming {
+  color: #FCA5A5;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.12);
+}
+
 :root[data-theme="umbra"] .umbra-pulse-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2030,9 +2062,259 @@
 }
 
 :root[data-theme="umbra"] .settings-path {
-  background: #09090B;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  color: #A1A1AA;
+  background: rgba(9, 9, 11, 0.82);
+  border: 1px solid rgba(255, 244, 220, 0.12);
+  color: rgba(244, 239, 230, 0.90);
+}
+
+/* Umbra Settings — warm dark translucent surfaces, fine top specular borders, high contrast */
+:root[data-theme="umbra"] .settings-hero {
+  border-radius: 16px;
+  padding: 18px 22px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 220, 0.05) 0%, rgba(18, 17, 16, 0.84) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-top-color: rgba(235, 198, 134, 0.24);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 220, 0.09);
+}
+
+:root[data-theme="umbra"] .settings-hero-copy {
+  position: relative;
+  z-index: 2;
+}
+
+/* Softly masked interlocking gears strictly behind header copy (no hard rectangular block) */
+:root[data-theme="umbra"] .settings-gears-wrap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 340px;
+  z-index: 0;
+  pointer-events: none;
+  overflow: visible;
+  -webkit-mask-image: radial-gradient(
+    ellipse 72% 88% at 78% 48%,
+    #000 0%,
+    #000 32%,
+    rgba(0, 0, 0, 0.54) 58%,
+    rgba(0, 0, 0, 0.14) 78%,
+    transparent 95%
+  );
+  mask-image: radial-gradient(
+    ellipse 72% 88% at 78% 48%,
+    #000 0%,
+    #000 32%,
+    rgba(0, 0, 0, 0.54) 58%,
+    rgba(0, 0, 0, 0.14) 78%,
+    transparent 95%
+  );
+}
+
+:root[data-theme="umbra"] .settings-gears-svg {
+  overflow: visible;
+}
+
+:root[data-theme="umbra"] .settings-gear-shape {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+:root[data-theme="umbra"] .settings-gear-shape.is-primary {
+  fill: rgba(229, 169, 59, 0.08);
+  stroke: rgba(229, 169, 59, 0.16);
+  stroke-width: 1.1;
+  stroke-opacity: 1;
+}
+
+:root[data-theme="umbra"] .settings-gear-shape.is-secondary {
+  fill: rgba(244, 220, 175, 0.05);
+  stroke: rgba(244, 220, 175, 0.11);
+  stroke-width: 1;
+  stroke-opacity: 1;
+}
+
+/* Wide-screen atmospheric horology/eclipse decoration (Umbra only, zero text/cards) */
+:root[data-theme="umbra"] .umbra-settings-eclipse {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  :root[data-theme="umbra"] .umbra-settings-eclipse {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: var(--topbar-height, 56px);
+    bottom: 88px;
+    left: calc(var(--sidebar-width, 236px) + 796px);
+    right: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    -webkit-mask-image: radial-gradient(
+      ellipse 74% 74% at 50% 50%,
+      #000 0%,
+      #000 44%,
+      rgba(0, 0, 0, 0.62) 66%,
+      rgba(0, 0, 0, 0.16) 84%,
+      transparent 98%
+    );
+    mask-image: radial-gradient(
+      ellipse 74% 74% at 50% 50%,
+      #000 0%,
+      #000 44%,
+      rgba(0, 0, 0, 0.62) 66%,
+      rgba(0, 0, 0, 0.16) 84%,
+      transparent 98%
+    );
+  }
+
+  :root[data-theme="umbra"] .umbra-eclipse-svg {
+    width: clamp(320px, 34vw, 560px);
+    height: auto;
+    aspect-ratio: 1 / 1;
+    max-height: 82vh;
+    flex-shrink: 0;
+    overflow: visible;
+  }
+
+  :root[data-theme="umbra"] .umbra-eclipse-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    will-change: transform;
+  }
+
+  :root[data-theme="umbra"] .umbra-eclipse-ring.is-outer {
+    animation: umbraEclipseSpinCW 135s linear infinite;
+  }
+
+  :root[data-theme="umbra"] .umbra-eclipse-ring.is-mid {
+    animation: umbraEclipseSpinCCW 92s linear infinite;
+  }
+
+  :root[data-theme="umbra"] .umbra-eclipse-ring.is-inner {
+    animation: umbraEclipseSpinCW 62s linear infinite;
+  }
+
+  :root[data-theme="umbra"] .umbra-eclipse-mote {
+    opacity: 0.12;
+    animation: umbraEclipseMotePulse 6.2s ease-in-out infinite;
+  }
+}
+
+@keyframes umbraEclipseSpinCW {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes umbraEclipseSpinCCW {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes umbraEclipseMotePulse {
+  0%, 100% { opacity: 0.08; }
+  50% { opacity: 0.30; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="umbra"] .umbra-eclipse-ring,
+  :root[data-theme="umbra"] .umbra-eclipse-mote {
+    animation: none !important;
+  }
+}
+
+:root[data-theme="umbra"] .settings-back-btn {
+  background:
+    linear-gradient(180deg, rgba(255, 244, 220, 0.07) 0%, rgba(20, 18, 16, 0.82) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(235, 198, 134, 0.30);
+  color: #F5EFE4;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 220, 0.12);
+}
+
+:root[data-theme="umbra"] .settings-back-btn:hover,
+:root[data-theme="umbra"] .settings-back-btn:focus-visible {
+  background: rgba(212, 163, 89, 0.14);
+  border-color: rgba(212, 163, 89, 0.52);
+  color: #FFF8EB;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .settings-tabs {
+  background: rgba(16, 15, 14, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-top-color: rgba(244, 220, 175, 0.18);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 220, 0.08);
+}
+
+:root[data-theme="umbra"] .settings-tab-btn {
+  color: rgba(244, 239, 230, 0.72);
+}
+
+:root[data-theme="umbra"] .settings-tab-btn:hover,
+:root[data-theme="umbra"] .settings-tab-btn:focus-visible {
+  color: #F5EFE4;
+  outline: none;
+}
+
+:root[data-theme="umbra"] .settings-tab-btn.active {
+  background:
+    linear-gradient(180deg, rgba(229, 169, 59, 0.24) 0%, rgba(212, 163, 89, 0.14) 100%);
+  border: 1px solid rgba(212, 163, 89, 0.34);
+  border-top-color: rgba(229, 169, 59, 0.54);
+  color: #FFF8EB;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 220, 0.16);
+}
+
+:root[data-theme="umbra"] .settings-card {
+  background:
+    linear-gradient(180deg, rgba(255, 244, 220, 0.045) 0%, rgba(20, 18, 16, 0.82) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-top-color: rgba(244, 220, 175, 0.20);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 220, 0.10);
+}
+
+:root[data-theme="umbra"] .settings-inline-row,
+:root[data-theme="umbra"] .settings-eevee-section,
+:root[data-theme="umbra"] .pom-settings-config-row {
+  border-top-color: rgba(255, 244, 220, 0.08);
+}
+
+:root[data-theme="umbra"] .settings-stack .pill-choice {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 244, 220, 0.10);
+  color: rgba(244, 239, 230, 0.82);
+}
+
+:root[data-theme="umbra"] .settings-stack .pill-choice:hover {
+  background: rgba(255, 244, 220, 0.10);
+  border-color: rgba(244, 220, 175, 0.22);
+  color: #FFF8EB;
+}
+
+:root[data-theme="umbra"] .settings-stack .pill-choice.active {
+  background: rgba(212, 163, 89, 0.22);
+  border-color: rgba(229, 169, 59, 0.58);
+  color: #FFF8EB;
+}
+
+:root[data-theme="umbra"] .pom-min-input {
+  background: rgba(9, 9, 11, 0.82);
+  border: 1px solid rgba(255, 244, 220, 0.15);
+  color: #F5EFE4;
+}
+
+:root[data-theme="umbra"] .pomodoro-clock {
+  color: #F5EFE4;
 }
 
 :root[data-theme="umbra"] .startup-mode-option {
@@ -2708,7 +2990,8 @@
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .track-table tbody td:last-child,
-:root[data-theme="umbra"] .umbra-collection-view .track-table tbody td:last-child {
+:root[data-theme="umbra"] .umbra-collection-view .track-table tbody td:last-child,
+:root[data-theme="umbra"] .search-songs-table tbody td:last-child {
   width: 112px;
   text-align: right;
   padding-right: 12px;
@@ -2716,7 +2999,8 @@
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .umbra-row-actions,
-:root[data-theme="umbra"] .umbra-collection-view .umbra-row-actions {
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-actions,
+:root[data-theme="umbra"] .search-songs-table .umbra-row-actions {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -2725,10 +3009,13 @@
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn,
-:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn {
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn,
+:root[data-theme="umbra"] .search-songs-table .umbra-row-icon-btn,
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn {
   width: 30px;
   height: 30px;
   min-width: 30px;
+  max-width: 30px;
   padding: 0;
   border-radius: 8px;
   display: inline-flex;
@@ -2745,7 +3032,11 @@
 :root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn:hover:not(:disabled),
 :root[data-theme="umbra"] .umbra-artist-view .umbra-row-icon-btn:focus-visible,
 :root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn:hover:not(:disabled),
-:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn:focus-visible {
+:root[data-theme="umbra"] .umbra-collection-view .umbra-row-icon-btn:focus-visible,
+:root[data-theme="umbra"] .search-songs-table .umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="umbra"] .search-songs-table .umbra-row-icon-btn:focus-visible,
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn:hover:not(:disabled),
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn:focus-visible {
   background: #1B1D21;
   border-color: rgba(255, 255, 255, 0.08);
   color: #F4F4F5;
@@ -2756,12 +3047,14 @@
 :root[data-theme="umbra"] .umbra-artist-view .dl-btn.done,
 :root[data-theme="umbra"] .umbra-collection-view .btn-track-like.liked,
 :root[data-theme="umbra"] .umbra-collection-view .dl-btn.done,
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn.done,
 :root[data-theme="umbra"] .btn-track-like.liked {
   color: #D4A359;
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .dl-btn.done:disabled,
-:root[data-theme="umbra"] .umbra-collection-view .dl-btn.done:disabled {
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.done:disabled,
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn.done:disabled {
   opacity: 0.92;
   cursor: default;
   background: transparent;
@@ -2769,9 +3062,11 @@
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .dl-btn.is-busy,
-:root[data-theme="umbra"] .umbra-collection-view .dl-btn.is-busy {
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.is-busy,
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn.is-busy {
   width: auto;
   min-width: 30px;
+  max-width: none;
   padding: 0 6px;
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -2780,15 +3075,33 @@
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .dl-btn.error,
-:root[data-theme="umbra"] .umbra-collection-view .dl-btn.error {
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.error,
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn.error {
   color: #F87171;
+  background: transparent;
+  border-color: transparent;
 }
 
 :root[data-theme="umbra"] .umbra-artist-view .dl-btn.error:hover:not(:disabled),
-:root[data-theme="umbra"] .umbra-collection-view .dl-btn.error:hover:not(:disabled) {
+:root[data-theme="umbra"] .umbra-collection-view .dl-btn.error:hover:not(:disabled),
+:root[data-theme="umbra"] .search-songs-table .dl-btn.umbra-row-icon-btn.error:hover:not(:disabled) {
   color: #FCA5A5;
   border-color: rgba(248, 113, 113, 0.35);
   background: rgba(248, 113, 113, 0.08);
+}
+
+:root[data-theme="umbra"] .search-songs-table thead th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  color: #71717A;
+}
+
+:root[data-theme="umbra"] .search-songs-table thead th.col-duration,
+:root[data-theme="umbra"] .search-songs-table thead th.col-actions {
+  text-align: right;
 }
 
 :root[data-theme="umbra"] .umbra-row-add-portal {

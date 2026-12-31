@@ -1,4 +1,4 @@
-import { bindRemoteImages, buildThumbUrl, extractReleaseArtistName, formatSongCountLabel, formatTime, getCurrentTrack, getTrackKey, isClassicShelfTheme, isTrackFavorite, isUmbraTheme, resolvePlaylistTracks, state } from "../state.js";
+import { bindRemoteImages, buildThumbUrl, extractReleaseArtistName, formatSongCountLabel, formatTime, getCurrentTrack, getTrackKey, isClassicShelfTheme, isTrackFavorite, usesEditorialViews, resolvePlaylistTracks, state } from "../state.js";
 import { renderClassicPlaylistsPrototype } from "../vinylShelf.js";
 
 let activeUmbraPlaylistAddPortal = null;
@@ -241,7 +241,7 @@ export function renderPlaylistsView(container, actions) {
     return;
   }
 
-  const isUmbra = isUmbraTheme();
+  const isUmbra = usesEditorialViews();
 
   if (state.activeView === "playlist-detail" && state.activePlaylistId) {
     const pl = state.playlists.find((p) => p.id === state.activePlaylistId);

@@ -68,7 +68,7 @@
 .brand {
   display: flex;
   align-items: center;
-  padding: 2px 6px 20px;
+  padding: 0 6px 14px;
 }
 
 .brand-btn {
@@ -99,11 +99,54 @@
   filter: drop-shadow(0 4px 12px var(--accent-glow));
 }
 
+.brand-aether-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  height: 42px;
+}
+
+.brand-aether-icon {
+  width: 42px;
+  height: 42px;
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 12px var(--accent-glow));
+}
+
+.brand-aether-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-display, var(--font-sans, "Inter", system-ui, sans-serif));
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--text-primary, #f4f4f8);
+  white-space: nowrap;
+}
+
+.brand-aether-name {
+  font: inherit;
+  color: inherit;
+}
+
+.brand-aether-version {
+  font: inherit;
+  color: var(--cover-accent, var(--accent));
+}
+
 .brand-umbra-lockup {
   display: none;
 }
 
 .umbra-player-sleep-slot {
+  display: none;
+}
+
+.aether-player-eevee-slot {
   display: none;
 }
 

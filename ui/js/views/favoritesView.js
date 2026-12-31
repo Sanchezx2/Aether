@@ -5,7 +5,7 @@ import {
   getCurrentTrack,
   getTrackKey,
   isClassicShelfTheme,
-  isUmbraTheme,
+  usesEditorialViews,
   state,
 } from "../state.js";
 import { mountVinylDrawer } from "../vinylDrawer.js";
@@ -187,7 +187,7 @@ export function renderFavoritesView(container, actions) {
   const current = getCurrentTrack();
   const currentKey = getTrackKey(current);
 
-  if (isUmbraTheme()) {
+  if (usesEditorialViews()) {
     const countLabel = `${favorites.length} ${favorites.length === 1 ? "canción guardada" : "canciones guardadas"} en tu colección personal`;
     const umbraHeader = `
       <header class="umbra-favorites-header">

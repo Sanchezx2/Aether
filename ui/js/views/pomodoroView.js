@@ -1,3 +1,4 @@
+import { syncLiquidTabPills } from "../liquidGlass.js";
 import { POMODORO_SOUNDS, pomodoro } from "../pomodoro.js";
 import { createPomodoroLilies } from "../pomodoroLilies.js";
 import { createClassicPomodoroRain } from "../pomodoroRain.js";
@@ -630,7 +631,7 @@ export function syncPomodoroPageUi(snap) {
       btnFocus.setAttribute("aria-selected", snap.mode === "focus" ? "true" : "false");
     } else if (!isClassic) {
       const labelEl = btnFocus.querySelector(".pom-mode-label") || btnFocus;
-      labelEl.textContent = `Pomodoro · ${snap.focusMinutes} min`;
+      labelEl.textContent = `Enfoque · ${snap.focusMinutes} min`;
       btnFocus.setAttribute("aria-selected", snap.mode === "focus" ? "true" : "false");
     } else {
       btnFocus.setAttribute("aria-pressed", snap.mode === "focus" ? "true" : "false");
@@ -643,12 +644,15 @@ export function syncPomodoroPageUi(snap) {
       btnBreak.setAttribute("aria-selected", snap.mode === "break" ? "true" : "false");
     } else if (!isClassic) {
       const labelEl = btnBreak.querySelector(".pom-mode-label") || btnBreak;
-      labelEl.textContent = `Break · ${snap.breakMinutes} min`;
+      labelEl.textContent = `Descanso · ${snap.breakMinutes} min`;
       btnBreak.setAttribute("aria-selected", snap.mode === "break" ? "true" : "false");
     } else {
       btnBreak.setAttribute("aria-pressed", snap.mode === "break" ? "true" : "false");
     }
     btnBreak.classList.toggle("active", snap.mode === "break");
+  }
+  if (!isClassic && !isUmbra && pageEl) {
+    syncLiquidTabPills(pageEl);
   }
 
   const isRunning = Boolean(snap.running);
@@ -727,6 +731,7 @@ export function syncPomodoroPageUi(snap) {
     if (btnPause) {
       btnPause.disabled = !isRunning;
     }
+    syncUmbraCycles(snap);
   }
 
   if (pageEl) {
@@ -930,7 +935,7 @@ export function renderPomodoroView(container, actions) {
               Reiniciar
             </button>
             <button id="pom-page-settings" class="pom-umbra-btn-icon" type="button" aria-label="Configurar tiempos y alarma suave">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
               </svg>
@@ -977,14 +982,14 @@ export function renderPomodoroView(container, actions) {
             type="button"
             role="tab"
             aria-selected="${snap.mode === "focus" ? "true" : "false"}"
-          >Pomodoro · ${snap.focusMinutes} min</button>
+          >Enfoque · ${snap.focusMinutes} min</button>
           <button
             id="pom-page-mode-break"
             class="pom-mode-tab ${snap.mode === "break" ? "active" : ""}"
             type="button"
             role="tab"
             aria-selected="${snap.mode === "break" ? "true" : "false"}"
-          >Break · ${snap.breakMinutes} min</button>
+          >Descanso · ${snap.breakMinutes} min</button>
         </div>
         <div class="pom-topbar-right">
           <button id="pom-immersive-btn" class="btn btn-ghost btn-sm" type="button" aria-pressed="${state.immersiveMode ? "true" : "false"}">
@@ -1016,11 +1021,14 @@ export function renderPomodoroView(container, actions) {
             Reiniciar
           </button>
           <button id="pom-page-settings" class="btn btn-ghost pom-settings-icon-btn" type="button" aria-label="Configurar tiempos y alarma suave">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
             </svg>
           </button>
+        </div>
+        <div class="pom-aether-cycles">
+          ${renderUmbraCyclesTrackHtml(snap)}
         </div>
       </div>
     </div>
@@ -1032,5 +1040,5 @@ export function renderPomodoroView(container, actions) {
   container.querySelector("#pom-page-pause")?.addEventListener("click", () => pomodoro.pause());
   container.querySelector("#pom-page-reset")?.addEventListener("click", () => pomodoro.reset());
   container.querySelector("#pom-immersive-btn")?.addEventListener("click", actions.toggleImmersiveMode);
-  container.querySelector("#pom-page-settings")?.addEventListener("click", () => actions.navigate("settings"));
+  container.querySelector("#pom-page-settings")?.addEventListener("click", () => openPomodoroSettingsModal(actions));
 }

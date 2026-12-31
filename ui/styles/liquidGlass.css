@@ -1,0 +1,2228 @@
+/* =====================================================================
+   Liquid Glass Optical & Motion System (iOS 26 / WWDC25 Principles)
+   Strictly scoped to Base Aether (never touches `classic-shelf`/`umbra`).
+   - Layer 1 (Content): clean & readable, zero per-row backdrop-filter.
+   - Layer 2 (Floating): sidebar lens, player bar, What's New tray,
+     modals, menus, toasts & primary/secondary CTAs with smart tinting.
+   - Optical Variants: `data-lg-variant="regular"` (default) and `clear`.
+   ===================================================================== */
+
+/* Centralized Material & Motion Tokens (regular default) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) {
+  --lg-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-ease-liquid: cubic-bezier(0.22, 1.16, 0.36, 1);
+  --lg-ease-elastic: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --lg-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --lg-dur-pill: 360ms;
+  --lg-dur-view-exit: 95ms;
+  --lg-dur-view-enter: 320ms;
+  --lg-dur-stagger: 280ms;
+  --lg-stagger-step: 28ms;
+  --lg-dur-hover: 220ms;
+  --lg-dur-press: 100ms;
+  --lg-dur-modal: 290ms;
+  --lg-dur-modal-close: 145ms;
+  --lg-dur-sheen: 640ms;
+  --lg-glass-blur: 20px;
+  --lg-glass-sat: 185%;
+  /* Optical material — regular variant */
+  --lg-mat-blur: 22px;
+  --lg-mat-sat: 190%;
+  --lg-mat-bright: 1.07;
+  --lg-mat-bg-top: rgba(255, 255, 255, 0.13);
+  --lg-mat-bg-mid: rgba(255, 255, 255, 0.05);
+  --lg-mat-bg-bot: rgba(255, 255, 255, 0.02);
+  --lg-mat-scrim: rgba(14, 16, 26, 0.52);
+  --lg-mat-border-top: rgba(255, 255, 255, 0.34);
+  --lg-mat-border-left: rgba(255, 255, 255, 0.18);
+  --lg-mat-border-right: rgba(255, 255, 255, 0.14);
+  --lg-mat-border-bottom: rgba(255, 255, 255, 0.08);
+  /* Legacy aliases kept for smooth token continuity */
+  --lg-lens-blur: var(--lg-mat-blur);
+  --lg-lens-sat: var(--lg-mat-sat);
+  --lg-lens-bright: var(--lg-mat-bright);
+  --lg-lens-border-top: var(--lg-mat-border-top);
+  --lg-lens-border-left: var(--lg-mat-border-left);
+  --lg-lens-border-right: var(--lg-mat-border-right);
+  --lg-lens-border-bottom: var(--lg-mat-border-bottom);
+  --lg-specular-top: rgba(255, 255, 255, 0.28);
+  --lg-specular-edge: rgba(255, 255, 255, 0.09);
+  --lg-sheen: 0.68;
+}
+
+/* Optical variant — clear (for rich media/artwork overlays with subtle legibility scrim) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"])[data-lg-variant="clear"],
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) [data-lg-variant="clear"] {
+  --lg-mat-blur: 16px;
+  --lg-mat-sat: 205%;
+  --lg-mat-bright: 1.04;
+  --lg-mat-bg-top: rgba(255, 255, 255, 0.11);
+  --lg-mat-bg-mid: rgba(255, 255, 255, 0.03);
+  --lg-mat-bg-bot: rgba(255, 255, 255, 0.01);
+  --lg-mat-scrim: rgba(8, 10, 16, 0.34);
+  --lg-mat-border-top: rgba(255, 255, 255, 0.38);
+  --lg-mat-border-left: rgba(255, 255, 255, 0.20);
+  --lg-mat-border-right: rgba(255, 255, 255, 0.16);
+  --lg-mat-border-bottom: rgba(255, 255, 255, 0.10);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) [data-lg-variant="clear"] {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.48);
+}
+
+/* ---------------------------------------------------------------------
+   1. Clean Single Translucent Liquid Glass Lens (Sidebar, Tabs & Lists)
+   --------------------------------------------------------------------- */
+/* Hide legacy single-section pill; unified lens spans the whole sidebar */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) #nav-active-pill {
+  display: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .sidebar > :not(.lg-lens-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .sidebar :is(.nav-item, .sidebar-artist-item, .playlist-nav-item, .artist-nav-item).active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Fix #2: Left sidebar crystalline lens (less flat pill, breathes with cover backdrop) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) #lg-sidebar-lens .lg-glass-lens,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .sidebar #nav-active-pill {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.10) 0%,
+      rgba(255, 255, 255, 0.03) 52%,
+      rgba(255, 255, 255, 0.01) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 9%, rgba(255, 255, 255, 0.025));
+  border: 1px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.34);
+  border-left-color: rgba(255, 255, 255, 0.16);
+  border-right-color: rgba(255, 255, 255, 0.16);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 12px rgba(255, 255, 255, 0.06),
+    0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-list-droplet {
+  position: relative;
+  isolation: isolate;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-list-droplet > :not(.lg-lens-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Hide separate list-mode overlay behind track tables so active rows never double up or misalign */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-list-droplet:has(> table.track-table) > .lg-lens-layer.is-list-mode {
+  display: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-list-droplet :is(.rank-row.playing, .np-track-row.active) {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Single clean translucent lens layer (always behind text & icons) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-visible {
+  opacity: 1;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 10px;
+  pointer-events: none;
+  overflow: hidden;
+  transform-origin: center center;
+  scale: 1;
+  background:
+    linear-gradient(
+      180deg,
+      var(--lg-mat-bg-top) 0%,
+      var(--lg-mat-bg-mid) 48%,
+      var(--lg-mat-bg-bot) 100%
+    ),
+    rgba(255, 255, 255, 0.04);
+  background:
+    linear-gradient(
+      180deg,
+      var(--lg-mat-bg-top) 0%,
+      var(--lg-mat-bg-mid) 48%,
+      var(--lg-mat-bg-bot) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 13%, rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border: 1px solid transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.40),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 14px rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.24);
+  transition:
+    scale var(--lg-dur-press) var(--lg-ease-spring),
+    filter var(--lg-dur-press) ease;
+  will-change: auto;
+}
+
+/* Cursor-tracking specular reflection (strictly inside lens, behind text) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle 130px at var(--mx, 50%) var(--my, 15%),
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    transparent 72%
+  );
+  transition: opacity 180ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens.is-lit::before {
+  opacity: 1;
+}
+
+/* In-flight diagonal sheen sweeping across the lens while traveling */
+@keyframes lgLensSheenSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-135%, 0, 0) skewX(-18deg);
+  }
+  20% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(135%, 0, 0) skewX(-18deg);
+  }
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens::after {
+  content: "";
+  position: absolute;
+  inset: -15% -45%;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.30) 49%,
+    rgba(255, 255, 255, 0.09) 56%,
+    transparent 70%
+  );
+  transform: translate3d(-135%, 0, 0) skewX(-18deg);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens.lg-sheen-run::after {
+  animation: lgLensSheenSweep var(--lg-sheen-dur, 380ms) var(--lg-ease-spring) forwards;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-moving .lg-glass-lens {
+  will-change: transform, opacity;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-pressed .lg-glass-lens {
+  scale: 0.985;
+  filter: brightness(1.08);
+}
+
+/* Content-layer active row indicator: calm, unified 12px pill, zero backdrop-filter, zero glare */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-list-mode .lg-glass-lens {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--cover-accent, var(--accent)) 9%, rgba(255, 255, 255, 0.075));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-list-mode .lg-glass-lens::before,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-list-mode .lg-glass-lens::after {
+  display: none;
+}
+
+/* Layer 1 (Content Base): strip glass-on-glass backdrop-filter from scrolling rows & content cards */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .track-row,
+  .artist-song-row,
+  .fav-track-row,
+  .rank-row,
+  .rank-row:hover,
+  .rank-row.playing,
+  .np-track-row,
+  .np-queue-item,
+  .home-quick-card,
+  .release-card,
+  .discover-card,
+  .artist-card,
+  .album-card,
+  .playlist-card,
+  .umbra-exp-quick-card,
+  .umbra-exp-sub-card
+) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .rank-row:hover,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .rank-row.playing {
+  background: rgba(255, 255, 255, 0.055);
+  background: color-mix(in srgb, var(--cover-accent, var(--accent)) 10%, rgba(255, 255, 255, 0.04));
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Sidebar collection rows (GPU-only, zero per-row backdrop-filter) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.playlist-nav-item, .sidebar-artist-item, .artist-nav-item) {
+  transition:
+    transform 190ms var(--lg-ease-spring),
+    background 160ms ease,
+    color 160ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.playlist-nav-item, .sidebar-artist-item, .artist-nav-item):hover {
+  transform: translate3d(2px, 0, 0);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.playlist-nav-item, .sidebar-artist-item, .artist-nav-item):active {
+  transform: translate3d(1px, 0, 0) scale(0.985);
+}
+
+/* ---------------------------------------------------------------------
+   1b. Internal Tab Bars & Artist Discography Pills
+   --------------------------------------------------------------------- */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-pill {
+  position: relative;
+  isolation: isolate;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-pill > .lg-lens-layer {
+  overflow: visible;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-pill > :not(.lg-lens-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-pill > button {
+  transition: color 200ms ease, transform var(--lg-dur-press) var(--lg-ease-spring);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-pill > button:is(.active, [aria-selected="true"], [aria-pressed="true"]) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .has-lg-pill > button:active {
+  transform: scale(0.96);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-tab-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.05) 48%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 11%, rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(var(--lg-lens-blur)) saturate(var(--lg-lens-sat)) brightness(var(--lg-lens-bright));
+  -webkit-backdrop-filter: blur(var(--lg-lens-blur)) saturate(var(--lg-lens-sat)) brightness(var(--lg-lens-bright));
+  border: 1px solid transparent;
+  border-top-color: var(--lg-lens-border-top);
+  border-left-color: var(--lg-lens-border-left);
+  border-right-color: var(--lg-lens-border-right);
+  border-bottom-color: var(--lg-lens-border-bottom);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.40),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 14px rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.24);
+  transition:
+    transform var(--lg-dur-pill) var(--lg-ease-liquid),
+    opacity 180ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-tab-pill.is-visible {
+  opacity: 1;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-tab-pill.is-instant {
+  transition: none !important;
+}
+
+/* Pomodoro mode selector — centered, contained concentric pill with crisp contrast on every subtheme */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 100%),
+    var(--lg-mat-scrim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 26px rgba(0, 0, 0, 0.26);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch > .lg-lens-layer {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch > .lg-lens-layer > .lg-glass-lens {
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.06) 52%,
+      rgba(255, 255, 255, 0.03) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 28%, rgba(255, 255, 255, 0.08));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch .pom-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  padding: 7px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
+  transition: color 180ms ease, transform var(--lg-dur-press) var(--lg-ease-spring);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch .pom-mode-tab:hover,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch .pom-mode-tab:focus-visible {
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-mode-switch .pom-mode-tab.active {
+  background: transparent;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.40);
+}
+
+/* Pomodoro settings gear icon — same 38x38 hitbox, larger centered 19x19 SVG */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-settings-icon-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .pom-settings-icon-btn svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Settings back pill & tabbed navigation (Base Aether Liquid Glass) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-back-btn {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 8%, rgba(255, 255, 255, 0.06));
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 0, 0, 0.18);
+  transition: transform var(--lg-dur-hover) var(--lg-ease-spring), border-color 180ms ease, filter var(--lg-dur-press) ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-back-btn:is(:hover, :focus-visible) {
+  transform: translate3d(0, -1px, 0) scale(1.02);
+  border-top-color: rgba(255, 255, 255, 0.42);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-back-btn:active {
+  transform: scale(0.97);
+  filter: brightness(1.08);
+  transition-duration: var(--lg-dur-press);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-tabs {
+  overflow: hidden;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%),
+    var(--lg-mat-scrim);
+  border: 1px solid transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-tabs > .lg-lens-layer {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-tabs > .lg-lens-layer > .lg-glass-lens {
+  border-radius: 999px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-tab-btn {
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.30);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-tab-btn:hover,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-tab-btn.active {
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-stack :is(.pomodoro-mode-pills, .dl-pause-pills) .pill-choice {
+  color: rgba(255, 255, 255, 0.80);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .settings-stack :is(.pomodoro-mode-pills, .dl-pause-pills) .pill-choice.active {
+  color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------
+   2. GPU View / Page Transitions & Short Stagger
+   --------------------------------------------------------------------- */
+@keyframes lgViewEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lgStaggerIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container:has(.settings-stack) {
+  overflow-x: clip;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-exit > * {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.992);
+  transition:
+    opacity var(--lg-dur-view-exit) var(--lg-ease-exit),
+    transform var(--lg-dur-view-exit) var(--lg-ease-exit);
+  pointer-events: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-enter > *:not(.umbra-explore-view.is-subview):not(.settings-margin-lilies):not(.umbra-settings-eclipse),
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-enter > .umbra-explore-view.is-subview > :not(.umbra-exp-sticky-bar) {
+  animation: lgViewEnter var(--lg-dur-view-enter) var(--lg-ease-spring) both;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-stagger-in {
+  animation: lgStaggerIn var(--lg-dur-stagger) var(--lg-ease-spring) backwards;
+  animation-delay: calc(var(--lg-stagger-i, 0) * var(--lg-stagger-step));
+}
+
+/* ---------------------------------------------------------------------
+   3. Artist / Singer View — Full Liquid Glass
+   --------------------------------------------------------------------- */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-albums-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-albums-head .artist-section-heading {
+  margin-bottom: 0;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-discog-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-discog-tab {
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-discog-tab:hover {
+  color: var(--text-primary);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-discog-tab.active {
+  color: var(--cover-accent, var(--accent));
+}
+
+/* Artist Hero: match Umbra's 80% horizontal frame (left: 20%) to eliminate cover zoom, organic dissolve & theme tint */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-hero {
+  min-height: 400px;
+  background: transparent;
+  overflow: visible;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap {
+  left: 20%;
+  background: transparent;
+  overflow: hidden;
+  -webkit-mask-image:
+    radial-gradient(
+      ellipse 66% 88% at 58% 36%,
+      #000 0%,
+      #000 44%,
+      rgba(0, 0, 0, 0.78) 62%,
+      rgba(0, 0, 0, 0.40) 78%,
+      rgba(0, 0, 0, 0.12) 90%,
+      transparent 99%
+    ),
+    linear-gradient(
+      180deg,
+      #000 0%,
+      #000 58%,
+      rgba(0, 0, 0, 0.74) 76%,
+      rgba(0, 0, 0, 0.28) 90%,
+      transparent 99%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(
+      ellipse 66% 88% at 58% 36%,
+      #000 0%,
+      #000 44%,
+      rgba(0, 0, 0, 0.78) 62%,
+      rgba(0, 0, 0, 0.40) 78%,
+      rgba(0, 0, 0, 0.12) 90%,
+      transparent 99%
+    ),
+    linear-gradient(
+      180deg,
+      #000 0%,
+      #000 58%,
+      rgba(0, 0, 0, 0.74) 76%,
+      rgba(0, 0, 0, 0.28) 90%,
+      transparent 99%
+    );
+  mask-composite: intersect;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap img {
+  transform: none;
+  object-fit: cover;
+  object-position: 50% 24%;
+  filter: none;
+  opacity: 1;
+}
+
+/* Perimeter-only ultra-light tint (0% tint over the central figure) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 66% 88% at 58% 36%,
+    transparent 0%,
+    transparent 56%,
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 10%, transparent) 88%,
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 10%, transparent) 100%
+  );
+  mix-blend-mode: soft-light;
+  opacity: 0.22;
+}
+
+/* Soft left-only readability gradient behind text/controls (no box or hard edge) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-scrim {
+  background: radial-gradient(
+    ellipse 46% 52% at 24% 56%,
+    rgba(8, 10, 16, 0.30) 0%,
+    rgba(8, 10, 16, 0.14) 46%,
+    rgba(8, 10, 16, 0.04) 68%,
+    transparent 86%
+  );
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 97%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 97%);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-hero-content .umbra-artist-title {
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.42);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-hero-content :is(.umbra-artist-stats, .umbra-artist-bio-snippet, .umbra-artist-badge) {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 960px) {
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap img {
+    object-position: 50% 22%;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-banner-wrap {
+    left: 0;
+    opacity: 0.48;
+    -webkit-mask-image:
+      radial-gradient(
+        ellipse 88% 90% at 62% 32%,
+        #000 0%,
+        #000 40%,
+        rgba(0, 0, 0, 0.45) 72%,
+        transparent 98%
+      ),
+      linear-gradient(
+        180deg,
+        #000 0%,
+        #000 48%,
+        rgba(0, 0, 0, 0.30) 78%,
+        transparent 96%
+      );
+    -webkit-mask-composite: source-in;
+    mask-image:
+      radial-gradient(
+        ellipse 88% 90% at 62% 32%,
+        #000 0%,
+        #000 40%,
+        rgba(0, 0, 0, 0.45) 72%,
+        transparent 98%
+      ),
+      linear-gradient(
+        180deg,
+        #000 0%,
+        #000 48%,
+        rgba(0, 0, 0, 0.30) 78%,
+        transparent 96%
+      );
+    mask-composite: intersect;
+  }
+}
+
+/* Fix #1: Unified, centered 12px active song rows (zero left arc, zero hover shift, zero backdrop-filter) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row) td {
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  background-clip: padding-box;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row) td:first-child {
+  border-left: 1px solid transparent;
+  border-radius: 12px 0 0 12px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row) td:last-child {
+  border-right: 1px solid transparent;
+  border-radius: 0 12px 12px 0;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-view .artist-song-row,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-collection-view .track-row,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-favorites-view .fav-track-row {
+  transform: none;
+  outline: none;
+  border-left: 0;
+  box-shadow: none;
+  transition: background 160ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-view .artist-song-row:hover,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-collection-view .track-row:hover,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-favorites-view .fav-track-row:hover {
+  transform: none;
+  background: transparent;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):hover:not(.playing):not(.active):not(.is-playing) td {
+  background: rgba(255, 255, 255, 0.045);
+  border-top-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):hover:not(.playing):not(.active):not(.is-playing) td:first-child {
+  border-left-color: rgba(255, 255, 255, 0.08);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):hover:not(.playing):not(.active):not(.is-playing) td:last-child {
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .umbra-artist-view .artist-song-row,
+  .umbra-collection-view .track-row,
+  .umbra-favorites-view .fav-track-row,
+  .track-row,
+  .artist-song-row,
+  .song-row,
+  .playlist-row
+):is(.active, .playing, .is-playing) {
+  border-left: 0;
+  outline: none;
+  box-shadow: none;
+  transform: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):is(.active, .playing, .is-playing) {
+  background: transparent;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):is(.active, .playing, .is-playing) td {
+  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--cover-accent, var(--accent)) 9%, rgba(255, 255, 255, 0.075));
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):is(.active, .playing, .is-playing) td:first-child {
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px 0 0 12px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.track-table tbody tr:is(.track-row, .artist-song-row, .fav-track-row):is(.active, .playing, .is-playing) td:last-child {
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0 12px 12px 0;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.song-row, .playlist-row):is(.active, .playing, .is-playing) {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  transform: none;
+  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--cover-accent, var(--accent)) 9%, rgba(255, 255, 255, 0.075));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-view .album-card .album-quick-play {
+  transition:
+    transform 240ms var(--lg-ease-elastic),
+    opacity 180ms ease,
+    box-shadow 200ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-artist-view .album-card:hover .album-quick-play {
+  transform: translate3d(0, -2px, 0) scale(1.06);
+  box-shadow: 0 8px 20px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-bio-read-btn {
+  transition:
+    transform var(--lg-dur-hover) var(--lg-ease-spring),
+    border-color var(--lg-dur-hover) ease,
+    background var(--lg-dur-hover) ease,
+    color 180ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-bio-read-btn:hover {
+  transform: translate3d(0, -1px, 0);
+  border-color: var(--cover-border, var(--border-strong));
+  color: var(--cover-accent, var(--accent));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-bio-read-btn:active {
+  transform: scale(0.96);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-bio-drawer-backdrop {
+  transition: opacity 240ms ease, backdrop-filter 240ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-bio-drawer {
+  background:
+    linear-gradient(180deg, var(--lg-mat-bg-top), transparent 28%),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 7%, var(--lg-mat-scrim));
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border-left: 1px solid var(--lg-mat-border-left);
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.28),
+    -24px 0 60px rgba(0, 0, 0, 0.48);
+  transition: transform 340ms var(--lg-ease-spring);
+}
+
+/* Fix #3: Floating Player Bar optical Liquid Glass (geometry strictly untouched) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar {
+  overflow: hidden;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.11) 0%,
+      rgba(255, 255, 255, 0.04) 45%,
+      rgba(10, 12, 18, 0.22) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 10%, rgba(16, 18, 26, 0.44));
+  backdrop-filter: blur(28px) saturate(200%) brightness(1.06);
+  -webkit-backdrop-filter: blur(28px) saturate(200%) brightness(1.06);
+  border: 1px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.30);
+  border-left-color: rgba(255, 255, 255, 0.14);
+  border-right-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 10px 32px rgba(0, 0, 0, 0.28);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  background: radial-gradient(
+    circle 210px at var(--mx, 50%) var(--my, 10%),
+    rgba(255, 255, 255, 0.10) 0%,
+    transparent 70%
+  );
+  transition: opacity 220ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar.is-lit::before {
+  opacity: 1;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------------------------------------------------------------------
+   4. Floating Player Bar, Progress Bar & Now Playing Panels
+   --------------------------------------------------------------------- */
+@keyframes lgTrackSwapIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-track-swap {
+  animation: lgTrackSwapIn 290ms var(--lg-ease-spring) both;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar :is(.play-btn, .ctrl-btn, .like-btn) {
+  transition:
+    transform var(--lg-dur-hover) var(--lg-ease-elastic),
+    background 180ms ease,
+    color 180ms ease,
+    box-shadow 200ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar .play-btn:hover {
+  transform: scale(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 8px 22px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar :is(.ctrl-btn, .like-btn):hover {
+  transform: scale(1.09);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar :is(.play-btn, .ctrl-btn, .like-btn):active {
+  transform: scale(0.92);
+  transition-duration: var(--lg-dur-press);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar :is(.ctrl-btn.active, .like-btn.liked) {
+  text-shadow: 0 0 12px var(--cover-glow, var(--accent-glow));
+}
+
+/* Reactive luminous sliders (progress + volume + settings) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.progress-bar-input, .range-slider)::-webkit-slider-thumb {
+  transition:
+    transform 180ms var(--lg-ease-elastic),
+    box-shadow 180ms ease,
+    background 180ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.progress-bar-input, .range-slider):hover::-webkit-slider-thumb {
+  transform: scale(1.22);
+  box-shadow: 0 0 14px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.progress-bar-input, .range-slider):active::-webkit-slider-thumb {
+  transform: scale(1.3);
+  box-shadow: 0 0 18px var(--cover-glow, var(--accent-glow));
+}
+
+/* Now Playing cover, queue & lyrics */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .np-cover-card {
+  border: 1px solid var(--cover-border, var(--glass-border));
+  box-shadow:
+    inset 0 1px 0 var(--lg-specular-top),
+    0 24px 60px -16px rgba(0, 0, 0, 0.56),
+    0 0 38px -12px var(--cover-glow, var(--accent-glow));
+  transition: transform 320ms var(--lg-ease-spring), box-shadow 320ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .np-cover-card:hover {
+  transform: translate3d(0, -3px, 0) scale(1.012);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .np-queue-item {
+  transition:
+    transform 180ms var(--lg-ease-spring),
+    background 160ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .np-queue-item:hover {
+  transform: translate3d(2px, 0, 0);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lyric-line {
+  transition:
+    transform 240ms var(--lg-ease-spring),
+    opacity 220ms ease,
+    color 200ms ease;
+}
+
+/* ---------------------------------------------------------------------
+   5. Global Buttons, Chips, Switches, Inputs & Cards
+   --------------------------------------------------------------------- */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
+  .icon-btn,
+  .umbra-row-icon-btn,
+  .whats-new-indicator-btn,
+  .offline-pill-btn,
+  .win-ctrl-btn,
+  .umbra-hero-btn-primary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-primary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-primary,
+  .umbra-fav-btn-secondary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .umbra-releases-arrow-btn,
+  .pill-choice,
+  .umbra-exp-history-chip,
+  .umbra-exp-filter-pill,
+  .startup-mode-option,
+  .theme-swatch
+) {
+  transition:
+    transform var(--lg-dur-hover) var(--lg-ease-spring),
+    box-shadow var(--lg-dur-hover) ease,
+    border-color var(--lg-dur-hover) ease,
+    background var(--lg-dur-hover) ease,
+    filter var(--lg-dur-press) ease,
+    color 180ms ease;
+}
+
+/* Cursor-tracking specular reflection strictly behind floating controls */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .btn-secondary,
+  .offline-pill-btn,
+  .umbra-hero-btn-primary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-primary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-primary,
+  .umbra-fav-btn-secondary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-releases-arrow-btn
+) {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Keep refresh button pinned top-right as a compact icon-only circle */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-hero-refresh-pill {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: 999px;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+@media (max-width: 960px) {
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-hero-refresh-pill {
+    top: 14px;
+    right: 14px;
+  }
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .btn-secondary,
+  .offline-pill-btn,
+  .umbra-hero-btn-primary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-primary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-primary,
+  .umbra-fav-btn-secondary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .umbra-releases-arrow-btn
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle 115px at var(--mx, 50%) var(--my, 20%),
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.07) 45%,
+    transparent 72%
+  );
+  transition: opacity 180ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .btn-secondary,
+  .offline-pill-btn,
+  .umbra-hero-btn-primary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-primary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-primary,
+  .umbra-fav-btn-secondary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .umbra-releases-arrow-btn
+).is-lit::before {
+  opacity: 1;
+}
+
+/* Primary CTAs — Smart Dynamic Tinting (translucent Liquid Glass, never flat opaque) */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .umbra-hero-btn-primary,
+  .umbra-cta-primary,
+  .umbra-fav-btn-primary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play
+) {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.04) 60%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 40%, rgba(16, 18, 28, 0.56));
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px) saturate(185%) brightness(1.06);
+  -webkit-backdrop-filter: blur(18px) saturate(185%) brightness(1.06);
+  border: 1px solid transparent;
+  border-top-color: color-mix(in srgb, var(--cover-accent, var(--accent)) 55%, rgba(255, 255, 255, 0.44));
+  border-left-color: color-mix(in srgb, var(--cover-accent, var(--accent)) 36%, rgba(255, 255, 255, 0.22));
+  border-right-color: color-mix(in srgb, var(--cover-accent, var(--accent)) 32%, rgba(255, 255, 255, 0.16));
+  border-bottom-color: color-mix(in srgb, var(--cover-accent, var(--accent)) 28%, rgba(255, 255, 255, 0.10));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 8px 22px -6px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .umbra-hero-btn-primary,
+  .umbra-cta-primary,
+  .umbra-fav-btn-primary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play
+):is(:hover, :focus-visible):not(:disabled) {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.26) 0%,
+      rgba(255, 255, 255, 0.06) 60%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 48%, rgba(16, 18, 28, 0.48));
+  border-top-color: color-mix(in srgb, var(--cover-accent, var(--accent)) 62%, rgba(255, 255, 255, 0.56));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 12px 28px -6px var(--cover-glow, var(--accent-glow));
+}
+
+/* Secondary Floating Controls — Discreet at rest, lift optically on hover/focus */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-secondary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-secondary,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .offline-pill-btn,
+  .umbra-releases-arrow-btn
+) {
+  background:
+    linear-gradient(180deg, var(--lg-mat-bg-top), var(--lg-mat-bg-bot)),
+    var(--lg-mat-scrim);
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.20);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-secondary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-secondary,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .offline-pill-btn,
+  .umbra-releases-arrow-btn
+):is(:hover, :focus-visible):not(:disabled) {
+  border-color: transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 10px 24px -8px var(--cover-glow, var(--accent-glow));
+}
+
+/* Notification bell — clean icon-only at rest (matching Umbra), subtle hover/focus-visible */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn::before,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn::after {
+  content: none;
+  display: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.10);
+  border: 0;
+  box-shadow: none;
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn.has-unread:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cover-accent, var(--accent)) 16%, rgba(250, 204, 21, 0.10));
+  color: #fde047;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--cover-accent, var(--accent)) 55%, rgba(255, 255, 255, 0.35));
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-indicator-btn:active:not(:disabled) {
+  transform: translate3d(0, 0, 0) scale(0.95);
+  transition-duration: var(--lg-dur-press);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-exp-sticky-bar {
+  background:
+    linear-gradient(180deg, var(--lg-mat-bg-top), var(--lg-mat-bg-bot)),
+    var(--lg-mat-scrim);
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border-bottom: 1px solid var(--lg-mat-border-bottom);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .btn-secondary,
+  .umbra-hero-btn-primary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-primary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-primary,
+  .umbra-fav-btn-secondary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .umbra-releases-arrow-btn,
+  .pill-choice,
+  .umbra-exp-history-chip,
+  .umbra-exp-filter-pill,
+  .startup-mode-option
+):hover:not(:disabled) {
+  transform: translate3d(0, -2px, 0) scale(1.015);
+  box-shadow:
+    inset 0 1px 0 var(--lg-specular-top),
+    0 10px 24px -8px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-ghost,
+  .btn-danger,
+  .icon-btn,
+  .umbra-row-icon-btn,
+  .whats-new-indicator-btn,
+  .offline-pill-btn,
+  .win-ctrl-btn,
+  .theme-swatch
+):hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
+  .icon-btn,
+  .umbra-row-icon-btn,
+  .whats-new-indicator-btn,
+  .offline-pill-btn,
+  .win-ctrl-btn,
+  .umbra-hero-btn-primary,
+  .umbra-hero-btn-secondary,
+  .umbra-cta-primary,
+  .umbra-cta-secondary,
+  .umbra-fav-btn-primary,
+  .umbra-fav-btn-secondary,
+  .umbra-exp-hero-cta,
+  .umbra-rank-play-btn,
+  .umbra-artist-view .btn-artist-play,
+  .umbra-artist-view .btn-artist-follow,
+  .umbra-artist-view .btn-artist-more,
+  .umbra-hero-refresh-pill,
+  .umbra-releases-arrow-btn,
+  .pill-choice,
+  .umbra-exp-history-chip,
+  .umbra-exp-filter-pill,
+  .startup-mode-option,
+  .theme-swatch
+):active:not(:disabled) {
+  transform: translate3d(0, 0, 0) scale(0.985);
+  filter: brightness(1.08);
+  transition-duration: var(--lg-dur-press);
+}
+
+/* Switches — elastic thumb + dynamic cover glow */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .switch-btn {
+  transition:
+    background 240ms ease,
+    border-color 240ms ease,
+    box-shadow 240ms ease,
+    transform var(--lg-dur-press) var(--lg-ease-spring);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .switch-btn::after {
+  transition: transform 280ms var(--lg-ease-elastic), box-shadow 200ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .switch-btn[aria-checked="true"] {
+  background: var(--cover-accent, var(--accent));
+  box-shadow: 0 0 14px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .switch-btn:active {
+  transform: scale(0.95);
+}
+
+/* Search box & form inputs — Liquid Glass specular focus */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-box {
+  transition:
+    background 220ms ease,
+    border-color 220ms ease,
+    box-shadow 240ms var(--lg-ease-spring);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-box:focus-within {
+  border-color: var(--cover-border, var(--accent));
+  box-shadow:
+    inset 0 1px 0 var(--lg-specular-top),
+    0 0 0 3px var(--cover-soft, var(--accent-soft)),
+    0 10px 26px -10px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.pom-min-input, input[type="text"], textarea):focus {
+  outline: none;
+  border-color: var(--cover-border, var(--accent));
+  box-shadow: 0 0 0 3px var(--cover-soft, var(--accent-soft));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(button, a, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--cover-accent, var(--accent));
+  outline-offset: 2px;
+}
+
+/* Tactile glass cards & floating Top España rows */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .home-quick-card,
+  .release-card,
+  .discover-card,
+  .artist-card,
+  .album-card,
+  .playlist-card,
+  .umbra-exp-quick-card,
+  .umbra-exp-sub-card,
+  .umbra-exp-featured-banner,
+  .umbra-rank-spotlight,
+  .rank-row
+) {
+  transition:
+    transform var(--lg-dur-hover) var(--lg-ease-spring),
+    box-shadow var(--lg-dur-hover) ease,
+    border-color var(--lg-dur-hover) ease,
+    background var(--lg-dur-hover) ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .home-quick-card,
+  .release-card,
+  .discover-card,
+  .artist-card,
+  .album-card,
+  .playlist-card,
+  .umbra-exp-quick-card,
+  .umbra-exp-sub-card,
+  .umbra-exp-featured-banner,
+  .umbra-rank-spotlight
+):hover {
+  transform: translate3d(0, -2px, 0) scale(1.012);
+  border-color: var(--cover-border, var(--border-strong));
+  box-shadow:
+    inset 0 1px 0 var(--lg-specular-top),
+    0 14px 32px -10px rgba(0, 0, 0, 0.42),
+    0 0 0 1px var(--cover-soft, var(--accent-soft));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .rank-row:hover {
+  transform: translate3d(0, -1px, 0) scale(1.008);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 8px 20px -10px var(--cover-glow, var(--accent-glow));
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .home-quick-card,
+  .release-card,
+  .discover-card,
+  .artist-card,
+  .album-card,
+  .playlist-card,
+  .umbra-exp-quick-card,
+  .umbra-exp-sub-card,
+  .umbra-exp-featured-banner,
+  .umbra-rank-spotlight,
+  .rank-row
+):active {
+  transform: translate3d(0, 0, 0) scale(0.98);
+  transition-duration: var(--lg-dur-press);
+}
+
+/* Diagonal liquid sheen light sweep on featured banners, CTAs & active startup option */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .umbra-exp-featured-banner,
+  .umbra-rank-spotlight,
+  .umbra-hero-btn-primary,
+  .umbra-cta-primary,
+  .umbra-fav-btn-primary,
+  .umbra-exp-hero-cta,
+  .umbra-artist-view .btn-artist-play,
+  .startup-mode-option.active
+) {
+  position: relative;
+  overflow: hidden;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .umbra-exp-featured-banner,
+  .umbra-rank-spotlight,
+  .umbra-hero-btn-primary,
+  .umbra-cta-primary,
+  .umbra-fav-btn-primary,
+  .umbra-exp-hero-cta,
+  .umbra-artist-view .btn-artist-play,
+  .startup-mode-option.active
+)::after {
+  content: "";
+  position: absolute;
+  inset: -10% -40%;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(255, 255, 255, 0.22) 48%,
+    rgba(255, 255, 255, 0.08) 54%,
+    transparent 66%
+  );
+  transform: translate3d(-135%, 0, 0) skewX(-20deg);
+  opacity: 0;
+  transition:
+    transform var(--lg-dur-sheen) var(--lg-ease-spring),
+    opacity 220ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+  .umbra-exp-featured-banner,
+  .umbra-rank-spotlight,
+  .umbra-hero-btn-primary,
+  .umbra-cta-primary,
+  .umbra-fav-btn-primary,
+  .umbra-exp-hero-cta,
+  .umbra-artist-view .btn-artist-play,
+  .startup-mode-option.active
+):hover::after {
+  transform: translate3d(135%, 0, 0) skewX(-20deg);
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------------
+   6. Glass Bubble Modals, Dropdowns, Contextual Menus & Toasts
+   --------------------------------------------------------------------- */
+@keyframes lgBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lgBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes lgTrayOriginIn {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--lg-from-x, 0px), var(--lg-from-y, 10px), 0) scale(0.93);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes lgTrayOriginOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(var(--lg-from-x, 0px), var(--lg-from-y, 10px), 0) scale(0.95);
+    filter: blur(5px);
+  }
+}
+
+@keyframes lgMenuBubbleIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0) scale(0.96);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes lgToastGlassIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.94);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes lgToastGlassOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+    filter: blur(5px);
+  }
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .modal-backdrop:not(.hidden),
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-backdrop:not(.hidden) {
+  animation: lgBackdropIn 200ms ease-out both;
+}
+
+/* Fix #5: What's New Tray — true translucent Liquid Glass + lighter backdrop + glass close button */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-backdrop {
+  background: rgba(6, 8, 14, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(.modal-backdrop, .whats-new-backdrop).is-closing {
+  animation: lgBackdropOut var(--lg-dur-modal-close) var(--lg-ease-exit) both;
+  pointer-events: none;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .modal-card,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-sheet {
+  transform-origin: var(--lg-origin-x, 50%) var(--lg-origin-y, 44%);
+  background:
+    linear-gradient(
+      180deg,
+      var(--lg-mat-bg-top) 0%,
+      var(--lg-mat-bg-mid) 30%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 7%, var(--lg-mat-scrim));
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border: 1px solid transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 var(--lg-specular-edge),
+    0 28px 64px rgba(0, 0, 0, 0.54);
+  animation: lgTrayOriginIn var(--lg-dur-modal) var(--lg-ease-spring) both;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-sheet {
+  --lg-origin-x: 92%;
+  --lg-origin-y: 8%;
+  --lg-from-x: 34px;
+  --lg-from-y: -26px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.04) 36%,
+      rgba(16, 17, 24, 0.16) 100%
+    ),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 12%, rgba(20, 20, 24, 0.46));
+  backdrop-filter: blur(28px) saturate(190%) brightness(1.06);
+  -webkit-backdrop-filter: blur(28px) saturate(190%) brightness(1.06);
+  border: 1px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.36);
+  border-left-color: rgba(255, 255, 255, 0.18);
+  border-right-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 24px rgba(255, 255, 255, 0.05),
+    0 28px 64px rgba(0, 0, 0, 0.46);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-title,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-item strong {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-close-btn {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03)),
+    rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.30);
+  border-left-color: rgba(255, 255, 255, 0.16);
+  border-right-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition:
+    transform var(--lg-dur-hover) var(--lg-ease-spring),
+    background 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    filter var(--lg-dur-press) ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-close-btn:is(:hover, :focus-visible) {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05)),
+    rgba(255, 255, 255, 0.10);
+  border-top-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-close-btn:active {
+  transform: scale(0.96);
+  filter: brightness(1.08);
+  transition-duration: var(--lg-dur-press);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .modal-backdrop.is-closing .modal-card,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-backdrop.is-closing .whats-new-sheet {
+  animation: lgTrayOriginOut var(--lg-dur-modal-close) var(--lg-ease-exit) both;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .suggestions-dropdown:not(.hidden),
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-row-add-menu,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-more-menu:not(.hidden) {
+  transform-origin: var(--lg-origin-x, 50%) var(--lg-origin-y, 0%);
+  background:
+    linear-gradient(180deg, var(--lg-mat-bg-top) 0%, transparent 45%),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 7%, var(--lg-mat-scrim));
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border: 1px solid transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 18px 44px rgba(0, 0, 0, 0.48);
+  animation: lgMenuBubbleIn 200ms var(--lg-ease-spring) both;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .toast {
+  background:
+    linear-gradient(180deg, var(--lg-mat-bg-top) 0%, transparent 50%),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 9%, var(--lg-mat-scrim));
+  backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  -webkit-backdrop-filter: blur(var(--lg-mat-blur)) saturate(var(--lg-mat-sat)) brightness(var(--lg-mat-bright));
+  border: 1px solid transparent;
+  border-top-color: var(--lg-mat-border-top);
+  border-left-color: var(--lg-mat-border-left);
+  border-right-color: var(--lg-mat-border-right);
+  border-bottom-color: var(--lg-mat-border-bottom);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 14px 34px rgba(0, 0, 0, 0.44);
+  animation: lgToastGlassIn 260ms var(--lg-ease-spring) both;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .toast.is-exiting {
+  animation: lgToastGlassOut 220ms var(--lg-ease-exit) both;
+}
+
+/* ---------------------------------------------------------------------
+   7. Reduced Motion — collapse displacements to simple opacity fades
+   --------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .nav-active-pill,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-tab-pill,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-bio-drawer {
+    transition: opacity 140ms ease !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens {
+    transition: opacity 140ms ease !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-lens-layer.is-pressed .lg-glass-lens {
+    scale: 1 !important;
+    filter: none !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens::before,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-glass-lens::after,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar::before,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+    .btn-primary,
+    .btn-secondary,
+    .whats-new-close-btn,
+    .settings-back-btn,
+    .offline-pill-btn,
+    .umbra-hero-btn-primary,
+    .umbra-hero-btn-secondary,
+    .umbra-cta-primary,
+    .umbra-cta-secondary,
+    .umbra-fav-btn-primary,
+    .umbra-fav-btn-secondary,
+    .umbra-exp-hero-cta,
+    .umbra-rank-play-btn,
+    .umbra-artist-view .btn-artist-play,
+    .umbra-artist-view .btn-artist-follow,
+    .umbra-artist-view .btn-artist-more,
+    .umbra-hero-refresh-pill,
+    .umbra-releases-arrow-btn
+  )::before {
+    display: none !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-exit > * {
+    transform: none !important;
+    transition: opacity 140ms ease !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .view-container.view-enter > *,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-stagger-in,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .lg-track-swap,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .modal-card,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .whats-new-sheet,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .suggestions-dropdown:not(.hidden),
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .umbra-row-add-menu,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .artist-more-menu:not(.hidden),
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .toast,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .toast.is-exiting {
+    animation: aetherCrossfade 140ms ease both !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+    .btn-primary,
+    .btn-secondary,
+    .btn-ghost,
+    .btn-danger,
+    .icon-btn,
+    .umbra-row-icon-btn,
+    .whats-new-indicator-btn,
+    .whats-new-close-btn,
+    .settings-back-btn,
+    .offline-pill-btn,
+    .win-ctrl-btn,
+    .playlist-nav-item,
+    .artist-nav-item,
+    .umbra-artist-view .artist-song-row,
+    .np-queue-item,
+    .np-cover-card,
+    .home-quick-card,
+    .release-card,
+    .discover-card,
+    .artist-card,
+    .album-card,
+    .playlist-card,
+    .umbra-exp-quick-card,
+    .umbra-exp-sub-card,
+    .umbra-exp-featured-banner,
+    .umbra-rank-spotlight,
+    .rank-row,
+    .pill-choice,
+    .startup-mode-option,
+    .theme-swatch
+  ):hover,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+    .btn-primary,
+    .btn-secondary,
+    .btn-ghost,
+    .btn-danger,
+    .icon-btn,
+    .umbra-row-icon-btn,
+    .whats-new-indicator-btn,
+    .whats-new-close-btn,
+    .settings-back-btn,
+    .offline-pill-btn,
+    .win-ctrl-btn,
+    .umbra-hero-btn-primary,
+    .umbra-hero-btn-secondary,
+    .umbra-cta-primary,
+    .umbra-cta-secondary,
+    .umbra-fav-btn-primary,
+    .umbra-fav-btn-secondary,
+    .umbra-exp-hero-cta,
+    .umbra-rank-play-btn,
+    .umbra-artist-view .btn-artist-play,
+    .umbra-artist-view .btn-artist-follow,
+    .umbra-artist-view .btn-artist-more,
+    .umbra-hero-refresh-pill,
+    .umbra-releases-arrow-btn,
+    .pill-choice,
+    .umbra-exp-history-chip,
+    .umbra-exp-filter-pill,
+    .startup-mode-option,
+    .theme-swatch,
+    .home-quick-card,
+    .rank-row,
+    .switch-btn
+  ):active {
+    transform: none !important;
+    filter: none !important;
+  }
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar :is(.play-btn, .ctrl-btn, .like-btn):hover,
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .player-bar :is(.play-btn, .ctrl-btn, .like-btn):active {
+    transform: none !important;
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+    .umbra-exp-featured-banner,
+    .umbra-rank-spotlight,
+    .umbra-hero-btn-primary,
+    .umbra-cta-primary,
+    .umbra-fav-btn-primary,
+    .umbra-exp-hero-cta,
+    .umbra-artist-view .btn-artist-play,
+    .startup-mode-option.active
+  )::after {
+    display: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   8. High Contrast Accessibility — reinforce scrim & directional edges
+   --------------------------------------------------------------------- */
+@media (prefers-contrast: more) {
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]),
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"])[data-lg-variant="clear"],
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) [data-lg-variant="clear"] {
+    --lg-mat-scrim: rgba(8, 10, 16, 0.82);
+    --lg-mat-border-top: rgba(255, 255, 255, 0.48);
+    --lg-mat-border-left: rgba(255, 255, 255, 0.42);
+    --lg-mat-border-right: rgba(255, 255, 255, 0.40);
+    --lg-mat-border-bottom: rgba(255, 255, 255, 0.36);
+  }
+
+  :root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) :is(
+    .btn-primary,
+    .umbra-hero-btn-primary,
+    .umbra-cta-primary,
+    .umbra-fav-btn-primary,
+    .umbra-exp-hero-cta,
+    .umbra-rank-play-btn,
+    .umbra-artist-view .btn-artist-play
+  ) {
+    background: color-mix(in srgb, var(--cover-accent, var(--accent)) 68%, rgba(10, 12, 20, 0.90));
+    border-color: rgba(255, 255, 255, 0.65);
+  }
+}
+
+/* ---------------------------------------------------------------------
+   9. Search Results Redesign — Liquid Glass (Aether & subthemes only)
+   --------------------------------------------------------------------- */
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  gap: 20px;
+  padding: 20px 24px;
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.03) 100%),
+    color-mix(in srgb, var(--cover-accent, var(--accent)) 8%, rgba(12, 14, 24, 0.56));
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 18px 42px -12px rgba(0, 0, 0, 0.50);
+  transition: transform 200ms var(--lg-ease-spring), border-color 180ms ease, box-shadow 200ms ease;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card:hover {
+  border-color: rgba(255, 255, 255, 0.20);
+  border-top-color: rgba(255, 255, 255, 0.36);
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 22px 48px -14px rgba(0, 0, 0, 0.58);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card .search-artist-backdrop {
+  position: absolute;
+  inset: -16px;
+  z-index: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center 25%;
+  filter: blur(30px) saturate(155%);
+  opacity: 0.24;
+  -webkit-mask-image: radial-gradient(ellipse 78% 120% at 18% 50%, #000 0%, rgba(0, 0, 0, 0.55) 55%, transparent 96%);
+  mask-image: radial-gradient(ellipse 78% 120% at 18% 50%, #000 0%, rgba(0, 0, 0, 0.55) 55%, transparent 96%);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card :is(.search-artist-avatar, .search-artist-meta, .search-artist-actions) {
+  position: relative;
+  z-index: 1;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card .search-artist-avatar {
+  width: 78px;
+  height: 78px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card .search-artist-tag {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--cover-accent, var(--accent));
+  margin-bottom: 4px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card .search-artist-name {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card .search-artist-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+  margin-top: 4px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-artist-card.is-aether-search-card .search-artist-actions :is(.btn-primary, .btn-secondary) {
+  border-radius: 999px;
+  height: 36px;
+  padding: 0 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-tabs-bar {
+  margin: 8px 0 20px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-tabs {
+  position: relative;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-tab {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-tab:hover {
+  background: transparent;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-tab.active {
+  background: transparent;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-section-head {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-section-head .sug-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-see-all {
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) .search-see-all:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.is-aether-search-table thead th {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.48);
+  padding-bottom: 10px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.is-aether-search-table thead th.col-duration,
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.is-aether-search-table thead th.col-actions {
+  text-align: right;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.is-aether-search-table td:nth-child(4) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.is-aether-search-table .umbra-row-actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.search-songs-table :is(.umbra-row-icon-btn, .dl-btn.umbra-row-icon-btn) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.search-songs-table :is(.umbra-row-icon-btn, .dl-btn.umbra-row-icon-btn):is(:hover, :focus-visible):not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+:root:not([data-theme="classic-shelf"]):not([data-theme="umbra"]) table.search-songs-table :is(.btn-track-like.liked, .dl-btn.umbra-row-icon-btn.done, .dl-btn.umbra-row-icon-btn.is-busy) {
+  color: var(--cover-accent, var(--accent));
+}

@@ -1,5 +1,7 @@
 param(
-    [string]$OutputPath = ""
+    [string]$OutputPath = "",
+    [string]$SourcePng = "",
+    [string]$OutputPng = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -8,11 +10,109 @@ $RootDir = Split-Path -Parent $PSScriptRoot
 if (-not $OutputPath) {
     $OutputPath = Join-Path $RootDir "core-cpp\resources\aether.ico"
 }
+if (-not $OutputPng) {
+    $OutputPng = Join-Path $RootDir "ui\assets\aether-icon.png"
+}
+if (-not $SourcePng) {
+    $candidateRoot = Join-Path $RootDir "Espeon.png"
+    if (Test-Path $candidateRoot) {
+        $SourcePng = $candidateRoot
+    }
+}
 
 $OutDir = Split-Path -Parent $OutputPath
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
+$OutPngDir = Split-Path -Parent $OutputPng
+New-Item -ItemType Directory -Path $OutPngDir -Force | Out-Null
+
 Add-Type -AssemblyName System.Drawing
+
+function Get-TightAlphaBounds {
+    param([System.Drawing.Bitmap]$Bmp)
+
+    $w = $Bmp.Width
+    $h = $Bmp.Height
+    $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+    $data = $Bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $stride = $data.Stride
+        $len = $stride * $h
+        $buf = New-Object byte[] $len
+        [System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $buf, 0, $len)
+
+        $minX = $w
+        $minY = $h
+        $maxX = -1
+        $maxY = -1
+        $alphaThreshold = 8
+
+        for ($y = 0; $y -lt $h; $y++) {
+            $rowOffset = $y * $stride
+            for ($x = 0; $x -lt $w; $x++) {
+                $a = $buf[$rowOffset + ($x * 4) + 3]
+                if ($a -gt $alphaThreshold) {
+                    if ($x -lt $minX) { $minX = $x }
+                    if ($x -gt $maxX) { $maxX = $x }
+                    if ($y -lt $minY) { $minY = $y }
+                    if ($y -gt $maxY) { $maxY = $y }
+                }
+            }
+        }
+
+        if ($maxX -lt $minX -or $maxY -lt $minY) {
+            return New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+        }
+        return New-Object System.Drawing.Rectangle($minX, $minY, ($maxX - $minX + 1), ($maxY - $minY + 1))
+    } finally {
+        $Bmp.UnlockBits($data)
+    }
+}
+
+function New-ResizedIconBitmapFromSource {
+    param(
+        [System.Drawing.Bitmap]$SourceBmp,
+        [System.Drawing.Rectangle]$Bounds,
+        [int]$Size,
+        [double]$PaddingRatio = 0.012
+    )
+
+    $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.Clear([System.Drawing.Color]::Transparent)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+
+    $pad = $Size * $PaddingRatio
+    $avail = $Size - (2.0 * $pad)
+    $scale = [Math]::Min($avail / [double]$Bounds.Width, $avail / [double]$Bounds.Height)
+    $drawW = $Bounds.Width * $scale
+    $drawH = $Bounds.Height * $scale
+    $destX = ($Size - $drawW) / 2.0
+    $destY = ($Size - $drawH) / 2.0
+
+    $destRect = New-Object System.Drawing.RectangleF([float]$destX, [float]$destY, [float]$drawW, [float]$drawH)
+    $attrs = New-Object System.Drawing.Imaging.ImageAttributes
+    $attrs.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+    try {
+        $g.DrawImage(
+            $SourceBmp,
+            [System.Drawing.Rectangle]::Round($destRect),
+            $Bounds.X,
+            $Bounds.Y,
+            $Bounds.Width,
+            $Bounds.Height,
+            [System.Drawing.GraphicsUnit]::Pixel,
+            $attrs
+        )
+    } finally {
+        $attrs.Dispose()
+        $g.Dispose()
+    }
+    return $bmp
+}
 
 function New-AetherBitmap {
     param([int]$Size)
@@ -146,27 +246,55 @@ function ConvertTo-DibBytes {
     return ,$result
 }
 
-$sizes = @(16, 24, 32, 48, 256)
+$sizes = @(16, 24, 32, 48, 64, 256)
 $entries = @()
+$useSource = $false
+$sourceBmp = $null
+$sourceBounds = $null
 
-foreach ($sz in $sizes) {
-    $bmp = New-AetherBitmap -Size $sz
+if ($SourcePng -and (Test-Path $SourcePng)) {
+    $rawImg = [System.Drawing.Image]::FromFile((Resolve-Path $SourcePng).Path)
     try {
-        if ($sz -eq 256) {
-            $pngMs = New-Object System.IO.MemoryStream
-            $bmp.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png)
-            $bytes = $pngMs.ToArray()
-            $pngMs.Dispose()
-        } else {
-            $bytes = ConvertTo-DibBytes -Bmp $bmp
-        }
-        $entries += [PSCustomObject]@{
-            Size = $sz
-            Data = [byte[]]$bytes
-        }
+        $sourceBmp = New-Object System.Drawing.Bitmap($rawImg.Width, $rawImg.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $sg = [System.Drawing.Graphics]::FromImage($sourceBmp)
+        $sg.Clear([System.Drawing.Color]::Transparent)
+        $sg.DrawImage($rawImg, 0, 0, $rawImg.Width, $rawImg.Height)
+        $sg.Dispose()
+        $sourceBounds = Get-TightAlphaBounds -Bmp $sourceBmp
+        $useSource = $true
+        Write-Host "[Aether] Using source PNG: $SourcePng ($($rawImg.Width)x$($rawImg.Height), bounds=$($sourceBounds.X),$($sourceBounds.Y) $($sourceBounds.Width)x$($sourceBounds.Height))"
     } finally {
-        $bmp.Dispose()
+        $rawImg.Dispose()
     }
+}
+
+try {
+    foreach ($sz in $sizes) {
+        if ($useSource) {
+            $bmp = New-ResizedIconBitmapFromSource -SourceBmp $sourceBmp -Bounds $sourceBounds -Size $sz -PaddingRatio 0.012
+        } else {
+            $bmp = New-AetherBitmap -Size $sz
+        }
+        try {
+            if ($sz -eq 256) {
+                $bmp.Save($OutputPng, [System.Drawing.Imaging.ImageFormat]::Png)
+                $pngMs = New-Object System.IO.MemoryStream
+                $bmp.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png)
+                $bytes = $pngMs.ToArray()
+                $pngMs.Dispose()
+            } else {
+                $bytes = ConvertTo-DibBytes -Bmp $bmp
+            }
+            $entries += [PSCustomObject]@{
+                Size = $sz
+                Data = [byte[]]$bytes
+            }
+        } finally {
+            $bmp.Dispose()
+        }
+    }
+} finally {
+    if ($sourceBmp) { $sourceBmp.Dispose() }
 }
 
 $outMs = New-Object System.IO.MemoryStream
@@ -202,3 +330,4 @@ $writer.Dispose()
 $outMs.Dispose()
 
 Write-Host "[Aether] Generated multi-resolution icon ($($sizes -join ', ')) -> $OutputPath"
+Write-Host "[Aether] Generated 256x256 PNG icon -> $OutputPng"

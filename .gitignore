@@ -39,10 +39,29 @@ engine-python/vendor/
 # User config, temporary & runtime data
 *.log
 *.tmp
+*.bak
+*.orig
+*.swp
 config.json
 playlists.json
 favorites.json
 remote-cache.json
+pulse.json
+spain-charts-cache.json
+
+# Root-level raw renders, captures & mockups (active media stays under ui/assets/)
+/*.mp4
+/*.mov
+/*.mkv
+/*.avi
+/*.webm
+/*.gif
+/*.webp
+screenshots/
+captures/
+mockups/
+Screenshot_*.png
+Captura*.png
 
 # IDE / OS metadata
 .vscode/

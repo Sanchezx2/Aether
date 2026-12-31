@@ -28,7 +28,7 @@ inline constexpr const wchar_t* kSingleInstanceMutexName = L"Local\\AetherDeskto
 inline constexpr const wchar_t* kActivateWindowMessageName = L"AetherDesktopActivateWindowMessage";
 inline constexpr const wchar_t* kUninstallRegSubKeyW = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Aether";
 
-inline constexpr const char* kBrandIconPath = "/assets/aether-icon.svg";
+inline constexpr const char* kBrandIconPath = "/assets/aether-icon.png";
 inline constexpr const char* kBrandLogoPath = "/assets/aether-logo.svg";
 
 }  // namespace aether

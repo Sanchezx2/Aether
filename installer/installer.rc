@@ -3,3 +3,4 @@
 
 IDI_AETHER_ICON ICON "../core-cpp/resources/aether.ico"
 IDR_AETHER_PAYLOAD RCDATA "../build/aether-payload.zip"
+IDR_ESPEON_PNG RCDATA "../ui/assets/aether-icon.png"

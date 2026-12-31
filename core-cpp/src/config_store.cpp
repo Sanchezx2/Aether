@@ -113,6 +113,32 @@ std::vector<std::string> normalize_recent_artists(const JsonArray& raw) {
     return out;
 }
 
+std::vector<std::string> normalize_search_history(const JsonArray& raw) {
+    std::vector<std::string> out;
+    std::vector<std::string> seen_lower;
+    out.reserve(10);
+    seen_lower.reserve(10);
+    for (const auto& entry : raw) {
+        if (!entry.is_string()) {
+            continue;
+        }
+        std::string cleaned = trim_ascii(entry.as_string());
+        if (cleaned.size() < 2 || cleaned.size() > 120) {
+            continue;
+        }
+        std::string lower = ascii_lower(cleaned);
+        if (std::find(seen_lower.begin(), seen_lower.end(), lower) != seen_lower.end()) {
+            continue;
+        }
+        seen_lower.push_back(std::move(lower));
+        out.push_back(std::move(cleaned));
+        if (out.size() >= 10) {
+            break;
+        }
+    }
+    return out;
+}
+
 JsonArray normalize_followed_artists(const JsonArray& raw) {
     JsonArray out;
     std::vector<std::string> seen_keys;
@@ -229,6 +255,12 @@ JsonValue AppConfig::to_json() const {
         recent.emplace_back(artist);
     }
     obj["recentArtists"] = JsonValue(std::move(recent));
+    JsonArray history;
+    history.reserve(search_history.size());
+    for (const auto& q : search_history) {
+        history.emplace_back(q);
+    }
+    obj["searchHistory"] = JsonValue(std::move(history));
     obj["followedArtists"] = JsonValue(followed_artists);
 
     JsonArray d_artists;
@@ -278,10 +310,12 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
         cfg.update_timeout_sec = static_cast<int>(std::clamp(v->as_int(defaults.update_timeout_sec), int64_t{1}, int64_t{30}));
     }
     if (const auto* v = json.get("theme"); v && v->is_string()) {
-        auto t = trim_ascii(v->as_string());
-        if (t == "aether-violet" || t == "midnight-blue" || t == "emerald-noir" ||
-            t == "crimson-dusk" || t == "obsidian-mono" || t == "classic-shelf" ||
-            t == "umbra") {
+        auto t = aether::ascii_lower(trim_ascii(v->as_string()));
+        const bool valid_slug = !t.empty() && t.size() <= 32 &&
+            std::all_of(t.begin(), t.end(), [](unsigned char ch) {
+                return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-';
+            });
+        if (valid_slug) {
             cfg.theme = std::move(t);
         }
     }
@@ -320,6 +354,9 @@ AppConfig AppConfig::from_json(const JsonValue& json, const AppConfig& defaults)
     }
     if (const auto* v = json.get("recentArtists"); v && v->is_array()) {
         cfg.recent_artists = normalize_recent_artists(*v->as_array());
+    }
+    if (const auto* v = json.get("searchHistory"); v && v->is_array()) {
+        cfg.search_history = normalize_search_history(*v->as_array());
     }
     if (const auto* v = json.get("followedArtists"); v && v->is_array()) {
         cfg.followed_artists = normalize_followed_artists(*v->as_array());

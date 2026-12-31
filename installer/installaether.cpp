@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstring>
 #include <ctime>
+#include <cwctype>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -23,6 +24,7 @@ namespace {
 
 constexpr int kWinW = 580;
 constexpr int kWinH = 360;
+constexpr int kSplitX = 220;
 constexpr UINT_PTR kAnimTimerId = 1;
 constexpr UINT WM_APP_INSTALL_PROGRESS = WM_APP + 10;
 constexpr UINT WM_APP_INSTALL_DONE = WM_APP + 11;
@@ -75,8 +77,70 @@ std::wstring g_installedDir;
 std::wstring g_activeLogDir;
 bool g_installing = false;
 bool g_installSuccess = false;
+bool g_optDesktop = true;
+bool g_optLaunch = true;
+Gdiplus::Image* g_espeonImg = nullptr;
+IStream* g_espeonStream = nullptr;
 std::atomic<bool> g_cancelRequested{false};
 std::chrono::steady_clock::time_point g_animStart = std::chrono::steady_clock::now();
+
+void load_espeon_png_resource(HINSTANCE hInst) {
+    if (g_espeonImg) return;
+    HRSRC hRes = FindResourceW(hInst, MAKEINTRESOURCEW(IDR_ESPEON_PNG), RT_RCDATA);
+    if (!hRes) return;
+    DWORD sz = SizeofResource(hInst, hRes);
+    if (sz == 0) return;
+    HGLOBAL hData = LoadResource(hInst, hRes);
+    if (!hData) return;
+    const void* src = LockResource(hData);
+    if (!src) return;
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, sz);
+    if (!hMem) return;
+    void* dst = GlobalLock(hMem);
+    if (!dst) {
+        GlobalFree(hMem);
+        return;
+    }
+    std::memcpy(dst, src, sz);
+    GlobalUnlock(hMem);
+    IStream* stream = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(hMem, TRUE, &stream)) || !stream) {
+        GlobalFree(hMem);
+        return;
+    }
+    auto* img = Gdiplus::Image::FromStream(stream);
+    if (img && img->GetLastStatus() == Gdiplus::Ok) {
+        g_espeonStream = stream;
+        g_espeonImg = img;
+    } else {
+        delete img;
+        stream->Release();
+    }
+}
+
+void release_espeon_png_resource() {
+    if (g_espeonImg) {
+        delete g_espeonImg;
+        g_espeonImg = nullptr;
+    }
+    if (g_espeonStream) {
+        g_espeonStream->Release();
+        g_espeonStream = nullptr;
+    }
+}
+
+void enable_win11_rounded_corners(HWND hwnd) {
+    HMODULE hDwm = LoadLibraryW(L"dwmapi.dll");
+    if (!hDwm) return;
+    using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+    auto fn = reinterpret_cast<DwmSetWindowAttributeFn>(GetProcAddress(hDwm, "DwmSetWindowAttribute"));
+    if (fn) {
+        const DWORD attrCornerPref = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+        const DWORD prefRound = 2;        // DWMWCP_ROUND
+        fn(hwnd, attrCornerPref, &prefRound, sizeof(prefRound));
+    }
+    FreeLibrary(hDwm);
+}
 
 std::wstring get_known_folder_path(REFKNOWNFOLDERID id) {
     PWSTR raw = nullptr;
@@ -669,8 +733,8 @@ void start_installation() {
     if (cfg.install_dir.size() == 2 && cfg.install_dir[1] == L':') {
         cfg.install_dir += L'\\';
     }
-    cfg.create_desktop_shortcut = (SendMessageW(g_chkDesktop, BM_GETCHECK, 0, 0) == BST_CHECKED);
-    cfg.launch_after = (SendMessageW(g_chkLaunch, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    cfg.create_desktop_shortcut = g_optDesktop;
+    cfg.launch_after = g_optLaunch;
     cfg.silent = false;
 
     g_installing = true;
@@ -703,42 +767,66 @@ void paint_window(HWND hwnd) {
     {
         Gdiplus::Graphics g(memDc);
         float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_animStart).count();
-        aether_art::paint_aether_canvas_background(g, kWinW, kWinH, elapsed);
+        aether_art::paint_split_pane_background(g, kWinW, kWinH, kSplitX, elapsed);
 
-        Gdiplus::GraphicsPath card;
-        aether_art::draw_rounded_rect_path(card, 24.0f, 88.0f, 532.0f, 206.0f, 16.0f);
-        Gdiplus::SolidBrush cardBg(Gdiplus::Color(224, 19, 18, 34));
-        g.FillPath(&cardBg, &card);
-        Gdiplus::Pen cardPen(Gdiplus::Color(70, 167, 139, 250), 1.0f);
-        g.DrawPath(&cardPen, &card);
+        // Left panel (0..220): Espeon emblem + editorial title + version subtitle
+        const Gdiplus::RectF emblemRect(58.0f, 86.0f, 104.0f, 104.0f);
+        if (g_espeonImg) {
+            Gdiplus::GraphicsState is = g.Save();
+            g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+            g.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+            g.DrawImage(g_espeonImg, emblemRect);
+            g.Restore(is);
+        } else {
+            Gdiplus::SolidBrush fbBrush(Gdiplus::Color(110, 167, 139, 250));
+            g.FillEllipse(&fbBrush, 72.0f, 100.0f, 76.0f, 76.0f);
+        }
 
         Gdiplus::FontFamily fam(L"Segoe UI");
-        Gdiplus::Font titleFont(&fam, 20.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
-        Gdiplus::Font subFont(&fam, 9.8f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
-        Gdiplus::Font labelFont(&fam, 9.2f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
-        Gdiplus::Font statusFont(&fam, 9.2f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
+        Gdiplus::Font brandFont(&fam, 16.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
+        Gdiplus::Font subLeftFont(&fam, 8.4f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
+        Gdiplus::Font headerFont(&fam, 10.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
+        Gdiplus::Font labelFont(&fam, 8.9f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
+        Gdiplus::Font statusFont(&fam, 8.7f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
+        Gdiplus::Font pctFont(&fam, 8.8f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
 
         Gdiplus::SolidBrush whiteBrush(Gdiplus::Color(255, 246, 244, 255));
-        Gdiplus::SolidBrush mutedBrush(Gdiplus::Color(255, 188, 180, 224));
+        Gdiplus::SolidBrush headerBrush(Gdiplus::Color(255, 241, 236, 255));
+        Gdiplus::SolidBrush subLeftBrush(Gdiplus::Color(200, 196, 188, 232));
+        Gdiplus::SolidBrush mutedBrush(Gdiplus::Color(255, 184, 176, 220));
         Gdiplus::SolidBrush accentBrush(Gdiplus::Color(255, 196, 181, 253));
+        Gdiplus::SolidBrush pctBrush(Gdiplus::Color(255, 216, 180, 254));
 
-        std::wstring subtitle = std::wstring(L"Instalador oficial · v") + aether::kAppVersionW + L" · Sin dependencias externas";
-        g.DrawString(aether::kAppNameW, -1, &titleFont, Gdiplus::PointF(26.0f, 20.0f), &whiteBrush);
-        g.DrawString(subtitle.c_str(), -1, &subFont, Gdiplus::PointF(28.0f, 54.0f), &mutedBrush);
-        g.DrawString(L"Carpeta de destino", -1, &labelFont, Gdiplus::PointF(42.0f, 104.0f), &accentBrush);
+        std::wstring brandUpper = aether::kAppNameW;
+        for (wchar_t& ch : brandUpper) {
+            ch = static_cast<wchar_t>(std::towupper(ch));
+        }
+        aether_art::draw_tracked_centered_text(g, brandUpper, brandFont, static_cast<float>(kSplitX) * 0.5f, 212.0f, 5.5f, whiteBrush);
 
-        aether_art::paint_aether_progress_bar(g, 42, 232, 496, 10, g_progress);
+        std::wstring leftSub = std::wstring(L"v") + aether::kAppVersionW + L" · Sin dependencias externas";
+        Gdiplus::RectF leftSubRect(12.0f, 248.0f, static_cast<float>(kSplitX - 24), 36.0f);
+        Gdiplus::StringFormat cf;
+        cf.SetAlignment(Gdiplus::StringAlignmentCenter);
+        cf.SetLineAlignment(Gdiplus::StringAlignmentNear);
+        g.DrawString(leftSub.c_str(), -1, &subLeftFont, leftSubRect, &cf, &subLeftBrush);
 
-        Gdiplus::RectF statusRect(42.0f, 250.0f, 446.0f, 26.0f);
+        // Right panel (220..580): clean flat surface with single header divider
+        g.DrawString(L"Instalador oficial", -1, &headerFont, Gdiplus::PointF(244.0f, 18.0f), &headerBrush);
+        g.DrawString(L"Carpeta de destino", -1, &labelFont, Gdiplus::PointF(244.0f, 74.0f), &accentBrush);
+
+        aether_art::paint_split_input_shell(g, 244.0f, 98.0f, 216.0f, 34.0f, g_installing || g_installSuccess);
+        aether_art::paint_split_progress_bar(g, 244, 234, 312, 7, g_progress);
+
+        Gdiplus::RectF statusRect(244.0f, 250.0f, 260.0f, 22.0f);
         Gdiplus::StringFormat sf;
         sf.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
         g.DrawString(g_statusText.c_str(), -1, &statusFont, statusRect, &sf, &mutedBrush);
 
         std::wstring pctText = std::to_wstring(g_progress) + L"%";
-        Gdiplus::RectF pctRect(488.0f, 250.0f, 50.0f, 24.0f);
+        Gdiplus::RectF pctRect(506.0f, 250.0f, 50.0f, 22.0f);
         Gdiplus::StringFormat rf;
         rf.SetAlignment(Gdiplus::StringAlignmentFar);
-        g.DrawString(pctText.c_str(), -1, &labelFont, pctRect, &rf, &accentBrush);
+        g.DrawString(pctText.c_str(), -1, &pctFont, pctRect, &rf, &pctBrush);
     }
 
     BitBlt(hdc, 0, 0, kWinW, kWinH, memDc, 0, 0, SRCCOPY);
@@ -752,30 +840,26 @@ void paint_window(HWND hwnd) {
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            g_fontBody = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-            g_fontSmall = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-            g_panelBrush = CreateSolidBrush(RGB(19, 18, 34));
-            g_inputBrush = CreateSolidBrush(RGB(28, 26, 48));
+            g_fontBody = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            g_fontSmall = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            g_panelBrush = CreateSolidBrush(RGB(19, 17, 34));
+            g_inputBrush = CreateSolidBrush(RGB(14, 13, 27));
 
             std::wstring initDir = default_install_dir();
             std::wstring launchLabel = std::wstring(L"Abrir ") + aether::kAppNameW + L" al finalizar";
             std::wstring installLabel = std::wstring(L"Instalar ") + aether::kAppNameW;
 
-            g_btnClose = CreateWindowW(L"BUTTON", L"×", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, kWinW - 44, 16, 28, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CLOSE), nullptr, nullptr);
-            g_editDir = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", initDir.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 42, 128, 368, 28, hwnd, reinterpret_cast<HMENU>(IDC_EDIT_DIR), nullptr, nullptr);
-            g_btnBrowse = CreateWindowW(L"BUTTON", L"Cambiar...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 420, 128, 118, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
+            g_btnClose = CreateWindowW(L"BUTTON", L"×", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 528, 14, 28, 28, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CLOSE), nullptr, nullptr);
+            g_editDir = CreateWindowExW(0, L"EDIT", initDir.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 253, 106, 198, 18, hwnd, reinterpret_cast<HMENU>(IDC_EDIT_DIR), nullptr, nullptr);
+            g_btnBrowse = CreateWindowW(L"BUTTON", L"Cambiar...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 468, 98, 88, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
 
-            g_chkDesktop = CreateWindowW(L"BUTTON", L"Acceso directo en el Escritorio", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 170, 260, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_DESKTOP), nullptr, nullptr);
-            g_chkLaunch = CreateWindowW(L"BUTTON", launchLabel.c_str(), WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 42, 198, 260, 24, hwnd, reinterpret_cast<HMENU>(IDC_CHK_LAUNCH), nullptr, nullptr);
-            SendMessageW(g_chkDesktop, BM_SETCHECK, BST_CHECKED, 0);
-            SendMessageW(g_chkLaunch, BM_SETCHECK, BST_CHECKED, 0);
+            g_chkDesktop = CreateWindowW(L"BUTTON", L"Acceso directo en el Escritorio", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 244, 152, 312, 26, hwnd, reinterpret_cast<HMENU>(IDC_CHK_DESKTOP), nullptr, nullptr);
+            g_chkLaunch = CreateWindowW(L"BUTTON", launchLabel.c_str(), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 244, 184, 312, 26, hwnd, reinterpret_cast<HMENU>(IDC_CHK_LAUNCH), nullptr, nullptr);
 
-            g_btnCancel = CreateWindowW(L"BUTTON", L"Cancelar", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 304, 308, 114, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CANCEL), nullptr, nullptr);
-            g_btnAction = CreateWindowW(L"BUTTON", installLabel.c_str(), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 428, 308, 128, 34, hwnd, reinterpret_cast<HMENU>(IDC_BTN_ACTION), nullptr, nullptr);
+            g_btnCancel = CreateWindowW(L"BUTTON", L"Cancelar", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 320, 304, 102, 36, hwnd, reinterpret_cast<HMENU>(IDC_BTN_CANCEL), nullptr, nullptr);
+            g_btnAction = CreateWindowW(L"BUTTON", installLabel.c_str(), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 430, 304, 126, 36, hwnd, reinterpret_cast<HMENU>(IDC_BTN_ACTION), nullptr, nullptr);
 
             SendMessageW(g_editDir, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontBody), TRUE);
-            SendMessageW(g_chkDesktop, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontSmall), TRUE);
-            SendMessageW(g_chkLaunch, WM_SETFONT, reinterpret_cast<WPARAM>(g_fontSmall), TRUE);
 
             SetTimer(hwnd, kAnimTimerId, 33, nullptr);
             return 0;
@@ -785,7 +869,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (hit == HTCLIENT) {
                 POINT pt{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
                 ScreenToClient(hwnd, &pt);
-                if (pt.y < 84 && pt.x < kWinW - 56) {
+                if (pt.x < kSplitX || (pt.y < 56 && pt.x < kWinW - 56)) {
                     return HTCAPTION;
                 }
             }
@@ -804,36 +888,54 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN: {
             HDC hdc = reinterpret_cast<HDC>(wParam);
-            SetTextColor(hdc, RGB(228, 224, 248));
-            SetBkColor(hdc, RGB(19, 18, 34));
+            SetTextColor(hdc, RGB(233, 228, 255));
+            SetBkColor(hdc, RGB(19, 17, 34));
             return reinterpret_cast<LRESULT>(g_panelBrush);
         }
         case WM_CTLCOLOREDIT: {
             HDC hdc = reinterpret_cast<HDC>(wParam);
-            SetTextColor(hdc, RGB(244, 242, 255));
-            SetBkColor(hdc, RGB(28, 26, 48));
+            SetTextColor(hdc, RGB(244, 241, 255));
+            SetBkColor(hdc, RGB(14, 13, 27));
             return reinterpret_cast<LRESULT>(g_inputBrush);
         }
         case WM_DRAWITEM: {
             auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
             if (dis->CtlID == IDC_BTN_ACTION) {
-                aether_art::paint_owner_button(dis, true);
+                aether_art::paint_split_button(dis, aether_art::SplitButtonKind::Primary);
                 return TRUE;
             }
             if (dis->CtlID == IDC_BTN_CLOSE) {
-                aether_art::paint_owner_button(dis, false, true);
+                aether_art::paint_split_button(dis, aether_art::SplitButtonKind::CloseCircle);
                 return TRUE;
             }
-            aether_art::paint_owner_button(dis, false);
-            return TRUE;
+            if (dis->CtlID == IDC_BTN_BROWSE || dis->CtlID == IDC_BTN_CANCEL) {
+                aether_art::paint_split_button(dis, aether_art::SplitButtonKind::Secondary);
+                return TRUE;
+            }
+            if (dis->CtlID == IDC_CHK_DESKTOP) {
+                aether_art::paint_split_checkbox(dis, g_optDesktop);
+                return TRUE;
+            }
+            if (dis->CtlID == IDC_CHK_LAUNCH) {
+                aether_art::paint_split_checkbox(dis, g_optLaunch);
+                return TRUE;
+            }
+            return FALSE;
         }
         case WM_COMMAND: {
             int id = LOWORD(wParam);
-            if (id == IDC_BTN_BROWSE) {
+            int code = HIWORD(wParam);
+            if (id == IDC_CHK_DESKTOP && code == BN_CLICKED && !g_installing && !g_installSuccess) {
+                g_optDesktop = !g_optDesktop;
+                InvalidateRect(g_chkDesktop, nullptr, FALSE);
+            } else if (id == IDC_CHK_LAUNCH && code == BN_CLICKED && !g_installing) {
+                g_optLaunch = !g_optLaunch;
+                InvalidateRect(g_chkLaunch, nullptr, FALSE);
+            } else if (id == IDC_BTN_BROWSE) {
                 browse_folder();
             } else if (id == IDC_BTN_ACTION) {
                 if (g_installSuccess) {
-                    if (SendMessageW(g_chkLaunch, BM_GETCHECK, 0, 0) == BST_CHECKED) {
+                    if (g_optLaunch) {
                         launch_installed_aether(g_installedDir);
                     }
                     DestroyWindow(hwnd);
@@ -952,6 +1054,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     Gdiplus::GdiplusStartupInput gdiInput;
     ULONG_PTR gdiToken = 0;
     Gdiplus::GdiplusStartup(&gdiToken, &gdiInput, nullptr);
+    load_espeon_png_resource(hInst);
 
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
@@ -984,6 +1087,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     if (g_hwnd && !customDir.empty()) {
         SetWindowTextW(g_editDir, customDir.c_str());
     }
+    if (g_hwnd) {
+        enable_win11_rounded_corners(g_hwnd);
+    }
 
     ShowWindow(g_hwnd, nCmdShow);
     UpdateWindow(g_hwnd);
@@ -994,6 +1100,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
         DispatchMessageW(&msg);
     }
 
+    release_espeon_png_resource();
     Gdiplus::GdiplusShutdown(gdiToken);
     return static_cast<int>(msg.wParam);
 }

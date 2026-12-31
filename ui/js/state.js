@@ -1,3 +1,4 @@
+import { AETHER_SUBTHEMES } from "./aetherSubthemes.js";
 import { APP_BRAND } from "./brand.js";
 
 const EXPLORE_LAST_COVERS_KEY = "aether_explore_last_covers_v1";
@@ -5,7 +6,28 @@ const LAST_SEEN_CHANGELOG_KEY = "aether.lastSeenChangelogVersion";
 const UMBRA_1_6_DEFAULT_MIGRATION_KEY = "aether.umbra_1_6_default_applied";
 const SEARCH_HISTORY_KEY = "aether.searchHistory.v1";
 const STARTUP_MODE_KEY = "aether.startupMode.v1";
-const MAX_SEARCH_HISTORY = 12;
+const MAX_SEARCH_HISTORY = 10;
+
+let searchHistoryPersister = null;
+
+export function setSearchHistoryPersister(fn) {
+  searchHistoryPersister = typeof fn === "function" ? fn : null;
+}
+
+function normalizeSearchHistoryList(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const q = String(item || "").trim();
+    const key = q.toLowerCase();
+    if (!q || q.length < 2 || q.length > 120 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(q);
+    if (out.length >= MAX_SEARCH_HISTORY) break;
+  }
+  return out;
+}
 
 export function loadUmbra16DefaultApplied() {
   try {
@@ -50,29 +72,44 @@ export function loadSearchHistory() {
     const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const seen = new Set();
-    const out = [];
-    for (const item of parsed) {
-      const q = String(item || "").trim();
-      const key = q.toLowerCase();
-      if (!q || q.length < 2 || seen.has(key)) continue;
-      seen.add(key);
-      out.push(q);
-      if (out.length >= MAX_SEARCH_HISTORY) break;
-    }
-    return out;
+    return normalizeSearchHistoryList(parsed);
   } catch {
     return [];
   }
 }
 
-function saveSearchHistory(list) {
+function saveSearchHistory(list, syncNative = true) {
+  const capped = normalizeSearchHistoryList(list);
   try {
-    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify((list || []).slice(0, MAX_SEARCH_HISTORY)));
+    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(capped));
   } catch {
     // Ignore storage failures
   }
+  if (syncNative && typeof searchHistoryPersister === "function") {
+    try {
+      searchHistoryPersister(capped);
+    } catch {
+      // Ignore native persistence failures
+    }
+  }
+  return capped;
+}
+
+export function hydrateSearchHistoryFromConfig(configList) {
+  const fromCfg = normalizeSearchHistoryList(configList);
+  if (fromCfg.length > 0) {
+    state.searchHistory = fromCfg;
+    saveSearchHistory(fromCfg, false);
+    return fromCfg;
+  }
+  const local = normalizeSearchHistoryList(state.searchHistory);
+  if (local.length > 0) {
+    state.searchHistory = local;
+    saveSearchHistory(local, true);
+    return local;
+  }
+  state.searchHistory = [];
+  return [];
 }
 
 export function recordSearchQuery(query) {
@@ -84,7 +121,7 @@ export function recordSearchQuery(query) {
     MAX_SEARCH_HISTORY
   );
   state.searchHistory = next;
-  saveSearchHistory(next);
+  saveSearchHistory(next, true);
   return next;
 }
 
@@ -92,13 +129,13 @@ export function removeSearchQuery(query) {
   const key = String(query || "").trim().toLowerCase();
   const next = (state.searchHistory || []).filter((x) => String(x || "").toLowerCase() !== key);
   state.searchHistory = next;
-  saveSearchHistory(next);
+  saveSearchHistory(next, true);
   return next;
 }
 
 export function clearSearchHistory() {
   state.searchHistory = [];
-  saveSearchHistory([]);
+  saveSearchHistory([], true);
   return [];
 }
 
@@ -259,11 +296,12 @@ export const DEFAULT_RECOMMENDATIONS = [
 export const UMBRA_THEME_ENABLED = true;
 
 export const THEME_PRESETS = [
-  { id: "aether-violet", label: "Violeta Aether", swatch: "#a78bfa" },
-  { id: "midnight-blue", label: "Azul Medianoche", swatch: "#60a5fa" },
-  { id: "emerald-noir", label: "Esmeralda Nocturna", swatch: "#34d399" },
-  { id: "crimson-dusk", label: "Carmesí", swatch: "#fb7185" },
-  { id: "obsidian-mono", label: "Obsidiana", swatch: "#e2e8f0" },
+  ...AETHER_SUBTHEMES.map((sub) => ({
+    id: sub.id,
+    label: sub.label,
+    swatch: sub.swatch,
+    pokemon: sub.pokemon,
+  })),
   { id: "classic-shelf", label: "Clásico", swatch: "#c59356" },
   ...(UMBRA_THEME_ENABLED ? [{ id: "umbra", label: "Umbra", swatch: "#E5A93B" }] : []),
 ];
@@ -274,6 +312,10 @@ export function isClassicShelfTheme() {
 
 export function isUmbraTheme() {
   return UMBRA_THEME_ENABLED && state.theme === "umbra";
+}
+
+export function usesEditorialViews() {
+  return !isClassicShelfTheme();
 }
 
 export const state = {

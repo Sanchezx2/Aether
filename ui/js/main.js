@@ -1,5 +1,6 @@
+import { normalizeAetherThemeId } from "./aetherSubthemes.js";
 import { bridge } from "./bridge.js";
-import { createLilySplash } from "./lilySplash.js";
+import { createLilySplash, previewAetherSplash } from "./lilySplash.js";
 import { player } from "./player.js";
 import { pomodoro } from "./pomodoro.js";
 import { flushSessionPulse } from "./sessionPulse.js";
@@ -19,6 +20,7 @@ import {
   getRecommendedArtists,
   getTrackKey,
   hydrateHomeCache,
+  hydrateSearchHistoryFromConfig,
   isClassicShelfTheme,
   isRealArtistName,
   isThumbLoaded,
@@ -42,9 +44,11 @@ import {
   setFavorites,
   setFollowedArtists,
   setPlaylists,
+  setSearchHistoryPersister,
   setTracks,
   state,
   subscribe,
+  usesEditorialViews,
 } from "./state.js";
 import { renderAlbumView } from "./views/albumView.js";
 import { closeArtistBioDrawer, renderArtistView } from "./views/artistView.js";
@@ -71,7 +75,15 @@ import {
   saveOnboardingCompletedVersion,
   saveSkipIntro,
 } from "./onboardingHook.js";
-import { clearDynamicSongTheme, syncStartupThemePalette } from "./theme.js";
+import { applyTrackBackdrop, clearDynamicSongTheme, syncStartupThemePalette } from "./theme.js";
+import {
+  applyLiquidViewStagger,
+  initLiquidGlassResizeObserver,
+  isAetherBaseTheme,
+  syncLiquidListDroplets,
+  syncLiquidTabPills,
+  syncUnifiedSidebarDroplet,
+} from "./liquidGlass.js";
 import { collectLocalFuzzyMatches, normalizeSearchText } from "./searchFuzzy.js";
 import {
   getCurrentNewsId,
@@ -552,7 +564,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
 
   lilyPreloadStarted = true;
   notifyUmbraEngineReady();
-  const isUmbra = isUmbraTheme();
+  const useEditorial = usesEditorialViews();
   const isFullBoot = state.startupMode !== "fast";
   markBootPerf("bgRefreshStart", `mode=${isFullBoot ? "full" : "fast"}`);
 
@@ -562,7 +574,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
       lilySplash.setStatus("Abriendo Aether...");
       dismissSplashOnce(false, { immediate: true });
     }
-    if (isUmbra) {
+    if (useEditorial) {
       enqueueBackgroundTask("umbra-preload", () => preloadUmbraHome({ maxWaitMs: 12000 }), { delayMs: 60 });
     }
     enqueueBackgroundTask("home-artists", () => actions.loadHomeArtists(), { delayMs: 60 });
@@ -572,9 +584,9 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
     return;
   }
 
-  const fullBudgetMs = isUmbra ? UMBRA_FULL_BOOT_PRELOAD_MAX_MS : STANDARD_FULL_BOOT_PRELOAD_MAX_MS;
+  const fullBudgetMs = useEditorial ? UMBRA_FULL_BOOT_PRELOAD_MAX_MS : STANDARD_FULL_BOOT_PRELOAD_MAX_MS;
   const preloadDeadline = Date.now() + fullBudgetMs;
-  lilySplash.setStatus(isUmbra ? "Preparando novedades y portadas..." : "Cargando portadas visibles...");
+  lilySplash.setStatus(useEditorial ? "Preparando novedades y portadas..." : "Cargando portadas visibles...");
 
   try {
     const rawTasks = [
@@ -583,7 +595,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
       actions.loadFollowedReleases(),
       actions.loadExploreDiscovery(),
     ];
-    if (isUmbra) {
+    if (useEditorial) {
       rawTasks.push(preloadUmbraHome({ maxWaitMs: 14000 }));
     }
     let syncDone = 0;
@@ -613,7 +625,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
     const preloadData = Promise.allSettled(tasks);
     await Promise.race([
       preloadData,
-      new Promise((resolve) => setTimeout(resolve, isUmbra ? 14500 : 6500)),
+      new Promise((resolve) => setTimeout(resolve, useEditorial ? 14500 : 6500)),
     ]);
 
     // Single bounded retry pass if any critical initial section returned incomplete
@@ -630,7 +642,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
       if (!state.exploreLoaded && !state.exploreLoading) {
         retryTasks.push(actions.loadExploreDiscovery());
       }
-      if (isUmbra && isUmbraHomeIncomplete()) {
+      if (useEditorial && isUmbraHomeIncomplete()) {
         retryTasks.push(preloadUmbraHome({ maxWaitMs: Math.min(4500, preloadDeadline - Date.now() - 1500) }));
       }
       if (retryTasks.length > 0) {
@@ -642,7 +654,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
     }
 
     const visibleThumbUrls = [
-      ...(isUmbra ? collectUmbraVisibleCoverUrls() : []),
+      ...(useEditorial ? collectUmbraVisibleCoverUrls() : []),
       ...getRecommendedArtists(16).map((a) => (a.thumbnailUrl ? buildThumbUrl(a.thumbnailUrl) : "")),
       ...(state.recommendations || []).slice(0, 12).map((r) => (r.thumbnailUrl ? buildThumbUrl(r.thumbnailUrl) : "")),
       ...(state.followedArtists || []).slice(0, 10).map((a) => (a.thumbnailUrl ? buildThumbUrl(a.thumbnailUrl) : "")),
@@ -650,7 +662,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
     ];
     const remainingMs = Math.max(0, preloadDeadline - Date.now());
     if (remainingMs > 300) {
-      await preloadImageUrls(visibleThumbUrls, Math.min(remainingMs, isUmbra ? 5000 : 4000), (done, total) => {
+      await preloadImageUrls(visibleThumbUrls, Math.min(remainingMs, useEditorial ? 5000 : 4000), (done, total) => {
         lilySplash.setTask?.("img", {
           tag: "IMG",
           label: "Cargando carátulas...",
@@ -664,7 +676,7 @@ async function startInitialPreloadAndDismiss(forceUpdater = false) {
     if (state.activeView === "home") {
       renderActiveView();
       const vc = document.getElementById("view-container");
-      const domWaitMs = Math.min(Math.max(0, preloadDeadline - Date.now()), isUmbra ? 4500 : 3500);
+      const domWaitMs = Math.min(Math.max(0, preloadDeadline - Date.now()), useEditorial ? 4500 : 3500);
       if (vc && domWaitMs > 200) {
         await waitForVisiblePrincipalCovers(vc, domWaitMs, (done, total) => {
           if (total > 0) {
@@ -712,7 +724,7 @@ function scheduleOnlineSafetyTimers() {
       }
       dismissSplashOnce();
     }
-  }, !isFullBoot ? 2400 : (isUmbraTheme() ? UMBRA_FULL_BOOT_PRELOAD_MAX_MS : STANDARD_FULL_BOOT_PRELOAD_MAX_MS) + 2500);
+  }, !isFullBoot ? 2400 : (usesEditorialViews() ? UMBRA_FULL_BOOT_PRELOAD_MAX_MS : STANDARD_FULL_BOOT_PRELOAD_MAX_MS) + 2500);
 }
 
 async function verifyStartupReadiness(isRetry = false) {
@@ -901,22 +913,52 @@ function showToast(message) {
   el.className = "toast";
   el.textContent = message;
   container.appendChild(el);
+  const animateExit = isAetherBaseTheme() && !prefersReducedMotion();
+  if (animateExit) {
+    setTimeout(() => {
+      el.classList.add("is-exiting");
+    }, 3560);
+  }
   setTimeout(() => {
     el.remove();
   }, 3800);
 }
 
+let modalCloseSeq = 0;
+let modalCloseTimer = null;
+
 function openModal(title, bodyHtml, onMount) {
+  modalCloseSeq += 1;
+  clearTimeout(modalCloseTimer);
+  modalCloseTimer = null;
   const backdrop = document.getElementById("modal-backdrop");
   document.getElementById("modal-title").textContent = title;
   const body = document.getElementById("modal-body");
   body.innerHTML = bodyHtml;
+  backdrop.classList.remove("is-closing");
   backdrop.classList.remove("hidden");
   onMount?.(body, closeModal);
+  requestAnimationFrame(() => syncLiquidTabPills(body));
 }
 
 function closeModal() {
-  document.getElementById("modal-backdrop").classList.add("hidden");
+  const backdrop = document.getElementById("modal-backdrop");
+  if (!backdrop || backdrop.classList.contains("hidden")) return;
+  const seq = ++modalCloseSeq;
+  clearTimeout(modalCloseTimer);
+  modalCloseTimer = null;
+  if (isAetherBaseTheme() && !prefersReducedMotion()) {
+    backdrop.classList.add("is-closing");
+    modalCloseTimer = setTimeout(() => {
+      if (seq !== modalCloseSeq) return;
+      modalCloseTimer = null;
+      backdrop.classList.remove("is-closing");
+      backdrop.classList.add("hidden");
+    }, 145);
+  } else {
+    backdrop.classList.remove("is-closing");
+    backdrop.classList.add("hidden");
+  }
 }
 
 function escapeHtml(str) {
@@ -933,14 +975,18 @@ function syncUmbraBrandVersion() {
   if (verEl && version) {
     verEl.textContent = version;
   }
+  const aetherVerEl = document.getElementById("brand-aether-version");
+  if (aetherVerEl && version) {
+    aetherVerEl.textContent = version;
+  }
 }
 
 function applyTheme(themeId) {
-  let requested = themeId;
+  let requested = normalizeAetherThemeId(themeId);
   if (!UMBRA_THEME_ENABLED && requested === "umbra") {
     let fallback = "aether-violet";
     try {
-      const savedBase = localStorage.getItem("aether.lastBaseTheme");
+      const savedBase = normalizeAetherThemeId(localStorage.getItem("aether.lastBaseTheme"));
       if (savedBase && savedBase !== "umbra" && THEME_PRESETS.some((t) => t.id === savedBase)) {
         fallback = savedBase;
       }
@@ -963,7 +1009,8 @@ function applyTheme(themeId) {
   document.body?.classList.toggle("theme-umbra", isUmbra);
   const faviconEl = document.querySelector('link[rel="icon"]');
   if (faviconEl) {
-    faviconEl.setAttribute("href", isUmbra ? "/assets/umbra-icon.png" : "/assets/aether-icon.svg");
+    faviconEl.setAttribute("type", "image/png");
+    faviconEl.setAttribute("href", isUmbra ? "/assets/umbra-icon.png" : "/assets/aether-icon.png");
   }
   const brandBtn = document.getElementById("btn-brand-home");
   if (brandBtn) {
@@ -983,6 +1030,12 @@ function applyTheme(themeId) {
     lilySplash.setTheme(valid);
   }
   syncStartupThemePalette(valid);
+  requestAnimationFrame(() => {
+    const vc = document.getElementById("view-container");
+    syncUnifiedSidebarDroplet(true);
+    syncLiquidTabPills(vc);
+    syncLiquidListDroplets(vc);
+  });
 }
 
 function syncPomodoroUi(snap) {
@@ -1707,12 +1760,19 @@ const actions = {
   async setTheme(themeId) {
     clearDynamicSongTheme();
     applyTheme(themeId);
+    const activeTrack = getCurrentTrack();
+    if (activeTrack) {
+      applyTrackBackdrop(activeTrack);
+    }
     notify("config");
     try {
       await bridge.request("config.update", { theme: state.theme });
     } catch {
       // Theme still active visually for session
     }
+  },
+  previewSplash(themeId) {
+    previewAetherSplash(themeId || state.theme);
   },
   async setStartupMode(mode) {
     const valid = mode === "fast" ? "fast" : "full";
@@ -3299,6 +3359,7 @@ function renderSidebarArtists() {
         }
       });
     });
+    if (isAetherBaseTheme()) syncUnifiedSidebarDroplet(false);
   });
 }
 
@@ -3358,6 +3419,7 @@ function renderSidebarPlaylists() {
     el.querySelectorAll(".playlist-nav-item").forEach((btn) => {
       btn.addEventListener("click", () => actions.openPlaylist(btn.dataset.plId));
     });
+    if (isAetherBaseTheme()) syncUnifiedSidebarDroplet(false);
   });
 }
 
@@ -3434,6 +3496,14 @@ function renderControlsAndStatus() {
 let navPillInitialized = false;
 
 function syncNavActivePill(instant = false) {
+  if (isAetherBaseTheme()) {
+    const legacy = document.getElementById("nav-active-pill");
+    if (legacy) legacy.classList.remove("is-visible");
+    syncUnifiedSidebarDroplet(instant || !navPillInitialized);
+    navPillInitialized = true;
+    return;
+  }
+
   const pill = document.getElementById("nav-active-pill");
   const navGroup = pill?.parentElement;
   if (!pill || !navGroup) return;
@@ -3452,6 +3522,7 @@ function syncNavActivePill(instant = false) {
   }
 
   const applyInstant = instant || !navPillInitialized;
+
   if (applyInstant) {
     pill.classList.add("is-instant");
   } else {
@@ -3549,6 +3620,8 @@ function renderActiveView() {
     viewExitTimer = null;
     container.classList.remove("view-exit");
     mountCurrentView(container);
+    syncLiquidTabPills(container);
+    syncLiquidListDroplets(container);
     if (pendingScrollReset) {
       pendingScrollReset = false;
       resetMainScroll(container);
@@ -3564,6 +3637,10 @@ function renderActiveView() {
   viewEnterTimer = null;
 
   const reduced = prefersReducedMotion();
+  const isLiquid = isAetherBaseTheme();
+  const exitMs = isLiquid ? 95 : 80;
+  const enterMs = isLiquid ? 360 : 240;
+
   if (prevViewKey && !reduced) {
     container.classList.remove("view-enter");
     container.classList.add("view-exit");
@@ -3572,6 +3649,9 @@ function renderActiveView() {
       viewExitTimer = null;
       container.classList.remove("view-exit");
       mountCurrentView(container);
+      applyLiquidViewStagger(container);
+      syncLiquidTabPills(container);
+      syncLiquidListDroplets(container);
       pendingScrollReset = false;
       resetMainScroll(container);
       requestAnimationFrame(() => {
@@ -3584,11 +3664,14 @@ function renderActiveView() {
         if (seq !== viewTransitionSeq) return;
         viewEnterTimer = null;
         container.classList.remove("view-enter");
-      }, 240);
-    }, 80);
+      }, enterMs);
+    }, exitMs);
   } else {
     container.classList.remove("view-exit", "view-enter");
     mountCurrentView(container);
+    applyLiquidViewStagger(container);
+    syncLiquidTabPills(container);
+    syncLiquidListDroplets(container);
     pendingScrollReset = false;
     resetMainScroll(container);
     requestAnimationFrame(() => {
@@ -3602,7 +3685,7 @@ function renderActiveView() {
         if (seq !== viewTransitionSeq) return;
         viewEnterTimer = null;
         container.classList.remove("view-enter");
-      }, 240);
+      }, enterMs);
     }
   }
 }
@@ -4167,6 +4250,7 @@ async function bootstrap() {
       showToast(`Descanso completado (${breakMinutes} min) — Listo para otro bloque`);
     }
   });
+  initLiquidGlassResizeObserver();
   pomodoro.subscribe((snap) => syncPomodoroUi(snap));
   subscribe((_, reason) => {
     if (!isBootstrappingState) renderAll(reason);
@@ -4294,7 +4378,11 @@ async function bootstrap() {
         state.miniPosition = normalizeMiniPosition(info.window.miniPosition);
       }
     }
-    if (info?.config) {
+  setSearchHistoryPersister((list) => {
+    bridge.request("config.update", { searchHistory: list }).catch(() => {});
+  });
+
+  if (info?.config) {
       state.shuffle = Boolean(info.config.shuffle);
       state.repeatMode = info.config.repeatMode || "off";
       state.autoplay = info.config.autoplay !== undefined ? Boolean(info.config.autoplay) : true;
@@ -4318,7 +4406,23 @@ async function bootstrap() {
       }
       const umbra16Applied = Boolean(info.config.umbra16DefaultApplied);
       saveUmbra16DefaultApplied(umbra16Applied);
-      let initialTheme = info.config.theme || "aether-violet";
+      let initialTheme = normalizeAetherThemeId(info.config.theme || "aether-violet");
+      try {
+        const localSaved = normalizeAetherThemeId(localStorage.getItem("aether.theme"));
+        if (
+          localSaved &&
+          localSaved.startsWith("aether-") &&
+          THEME_PRESETS.some((t) => t.id === localSaved) &&
+          initialTheme === "aether-violet" &&
+          localSaved !== initialTheme
+        ) {
+          // Guard against an older running C++ binary dropping new aether-* subtheme IDs
+          initialTheme = localSaved;
+          bridge.request("config.update", { theme: localSaved }).catch(() => {});
+        }
+      } catch {
+        // Ignore localStorage read failures
+      }
       if (UMBRA_THEME_ENABLED && !umbra16Applied) {
         if (initialTheme && initialTheme !== "classic-shelf" && initialTheme !== "umbra") {
           try {
@@ -4332,6 +4436,11 @@ async function bootstrap() {
         bridge.request("config.update", { theme: "umbra", umbra16DefaultApplied: true }).catch(() => {});
       }
       applyTheme(initialTheme);
+      if (Array.isArray(info.config.searchHistory)) {
+        hydrateSearchHistoryFromConfig(info.config.searchHistory);
+      } else {
+        hydrateSearchHistoryFromConfig([]);
+      }
       const cfgStartupMode = String(info.config.startupMode || "").trim().toLowerCase();
       if (cfgStartupMode === "fast" || cfgStartupMode === "full") {
         state.startupMode = cfgStartupMode;

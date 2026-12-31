@@ -2,6 +2,7 @@ import { bridge } from "../bridge.js";
 import {
   formatPulseDuration,
   getPulseSnapshot,
+  resetSessionPulse,
   subscribeSessionPulse,
 } from "../sessionPulse.js";
 import {
@@ -23,7 +24,7 @@ import {
   isOfficialArtistReleaseItem,
   isRealArtistName,
   isThumbLoaded,
-  isUmbraTheme,
+  usesEditorialViews,
   markThumbLoaded,
   normalizeReleaseType,
   resolvePlaylistTracks,
@@ -991,6 +992,7 @@ function buildUmbraPulseCardHtml() {
     <aside class="umbra-pulse-card" aria-label="Actividad">
       <div class="umbra-pulse-head">
         <div class="home-section-label">ACTIVIDAD</div>
+        <button id="btn-umbra-pulse-reset" class="umbra-pulse-reset-btn" type="button" title="Reiniciar estadísticas de actividad" aria-label="Reiniciar estadísticas de actividad">Reiniciar</button>
       </div>
 
       <div class="umbra-pulse-metrics">
@@ -1095,9 +1097,39 @@ function wireUmbraPulseEvents(pulseSlot, actions) {
   const snap = getPulseSnapshot();
   wireUmbraPulseListEvents(pulseSlot.querySelector("#umbra-pulse-lists"), snap, actions);
 
+  const resetBtn = pulseSlot.querySelector("#btn-umbra-pulse-reset");
+  if (resetBtn) {
+    let confirmTimer = null;
+    const restoreBtn = () => {
+      clearTimeout(confirmTimer);
+      confirmTimer = null;
+      resetBtn.dataset.confirming = "0";
+      resetBtn.classList.remove("is-confirming");
+      resetBtn.textContent = "Reiniciar";
+    };
+    resetBtn.addEventListener("click", async () => {
+      if (resetBtn.dataset.confirming !== "1") {
+        resetBtn.dataset.confirming = "1";
+        resetBtn.classList.add("is-confirming");
+        resetBtn.textContent = "¿Confirmar?";
+        clearTimeout(confirmTimer);
+        confirmTimer = setTimeout(restoreBtn, 4000);
+        return;
+      }
+      restoreBtn();
+      resetBtn.disabled = true;
+      try {
+        await resetSessionPulse();
+        updateUmbraPulseCardDom(pulseSlot, actions, true);
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+  }
+
   stopUmbraPulseSubscription();
   umbraPulseUnsub = subscribeSessionPulse(() => {
-    if (!pulseSlot.isConnected || !isUmbraTheme() || state.activeView !== "home") {
+    if (!pulseSlot.isConnected || !usesEditorialViews() || state.activeView !== "home") {
       stopUmbraPulseSubscription();
       return;
     }
@@ -1533,7 +1565,7 @@ function stopUmbraAutoRotate() {
 function resetUmbraAutoRotate() {
   stopUmbraAutoRotate();
   if (typeof document !== "undefined" && document.hidden) return;
-  if (!isUmbraTheme() || state.activeView !== "home" || state.offlineMode) return;
+  if (!usesEditorialViews() || state.activeView !== "home" || state.offlineMode) return;
   if (umbraHeroHovered || umbraHeroContenders.length < 2) return;
   umbraAutoRotateTimer = setTimeout(() => {
     umbraAutoRotateTimer = null;
@@ -1545,7 +1577,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopUmbraAutoRotate();
-    } else if (isUmbraTheme() && state.activeView === "home") {
+    } else if (usesEditorialViews() && state.activeView === "home") {
       resetUmbraAutoRotate();
     }
   });
@@ -1643,7 +1675,7 @@ function clearUmbraRetryTimer() {
 
 export function notifyUmbraEngineReady() {
   umbraEngineReady = true;
-  if (!isUmbraTheme() || state.offlineMode || umbraHeroWinner) return;
+  if (!usesEditorialViews() || state.offlineMode || umbraHeroWinner) return;
   if (isRefreshingHero || umbraHeroInFlight) return;
   clearUmbraRetryTimer();
   umbraRetryCount = 0;
@@ -1653,7 +1685,7 @@ export function notifyUmbraEngineReady() {
 
 if (typeof window !== "undefined") {
   window.addEventListener("online", () => {
-    if (!isUmbraTheme() || state.offlineMode || umbraHeroWinner) return;
+    if (!usesEditorialViews() || state.offlineMode || umbraHeroWinner) return;
     if (!umbraEngineReady || isRefreshingHero || umbraHeroInFlight) return;
     clearUmbraRetryTimer();
     umbraRetryCount = 0;
@@ -2027,7 +2059,7 @@ export function isUmbraHomeIncomplete() {
  * visible row covers are resolved and decoded before dismissing the boot splash.
  */
 export async function preloadUmbraHome({ maxWaitMs = 45000 } = {}) {
-  if (!isUmbraTheme() || state.offlineMode) return;
+  if (!usesEditorialViews() || state.offlineMode) return;
   umbraEngineReady = true;
   const deadline = Date.now() + maxWaitMs;
   const work = (async () => {
@@ -2699,7 +2731,7 @@ function scheduleUmbraReleasesPrefetch() {
   }
   umbraReleasesPrefetchScheduled = true;
   const run = () => {
-    if (state.offlineMode || !isUmbraTheme()) return;
+    if (state.offlineMode || !usesEditorialViews()) return;
     fetchMoreUmbraReleasesBatch({ onDemand: false, targetNeeded: Math.max(6, umbraReleasesCols) }).catch(() => {});
   };
   setTimeout(() => {
@@ -3093,16 +3125,15 @@ function buildUmbraHeroHtml({ entering = false } = {}) {
       id="umbra-hero-refresh-btn"
       class="umbra-hero-refresh-pill ${busy ? "is-loading" : ""}"
       type="button"
+      aria-label="Actualizar"
       ${busy ? "disabled" : ""}
-      title="Comprobar de nuevo lanzamientos reales"
     >
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
         <path d="M3 3v5h5" />
         <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
         <path d="M16 16h5v5" />
       </svg>
-      <span>${busy ? "Actualizando…" : "Actualizar"}</span>
     </button>
   `;
 
@@ -3463,8 +3494,6 @@ function syncUmbraRefreshButtonUi(container) {
   const busy = getUmbraHeroBusyState();
   refreshBtn.disabled = busy;
   refreshBtn.classList.toggle("is-loading", busy);
-  const labelEl = refreshBtn.querySelector("span");
-  if (labelEl) labelEl.textContent = busy ? "Actualizando…" : "Actualizar";
 }
 
 function patchUmbraSecondarySlots(container, actions) {
@@ -3497,7 +3526,7 @@ function patchUmbraHeroDom() {
   if (!lastUmbraMount) return;
   const { container, actions } = lastUmbraMount;
   if (!container || !container.isConnected) return;
-  if (!isUmbraTheme() || state.activeView !== "home") return;
+  if (!usesEditorialViews() || state.activeView !== "home") return;
   const slot = container.querySelector("#umbra-hero-slot");
   if (slot) {
     slot.innerHTML = buildUmbraHeroHtml();
@@ -3511,7 +3540,7 @@ async function transitionUmbraHeroDom(prevWinnerId = "") {
   if (!lastUmbraMount) return;
   const { container, actions } = lastUmbraMount;
   if (!container || !container.isConnected) return;
-  if (!isUmbraTheme() || state.activeView !== "home") return;
+  if (!usesEditorialViews() || state.activeView !== "home") return;
 
   const slot = container.querySelector("#umbra-hero-slot");
   const winner = umbraHeroWinner;
@@ -3544,7 +3573,7 @@ async function transitionUmbraHeroDom(prevWinnerId = "") {
   if (
     seq !== umbraHeroTransitionSeq ||
     !heroEl.isConnected ||
-    !isUmbraTheme() ||
+    !usesEditorialViews() ||
     state.activeView !== "home"
   ) {
     if (seq === umbraHeroTransitionSeq) umbraTransitionInFlight = false;
@@ -3575,8 +3604,6 @@ async function transitionUmbraHeroDom(prevWinnerId = "") {
   if (refreshBtn) {
     refreshBtn.disabled = busy;
     refreshBtn.classList.toggle("is-loading", busy);
-    const labelEl = refreshBtn.querySelector("span");
-    if (labelEl) labelEl.textContent = busy ? "Actualizando..." : "Actualizar";
   }
 
   contentEl.classList.remove("is-entering");
@@ -3587,7 +3614,7 @@ async function transitionUmbraHeroDom(prevWinnerId = "") {
   if (
     seq !== umbraHeroTransitionSeq ||
     !heroEl.isConnected ||
-    !isUmbraTheme() ||
+    !usesEditorialViews() ||
     state.activeView !== "home"
   ) {
     if (seq === umbraHeroTransitionSeq) umbraTransitionInFlight = false;
@@ -3703,7 +3730,7 @@ async function enrichUmbraHeroCandidate(best, checkNow = Date.now()) {
 
 async function advanceUmbraHeroAuto() {
   if (
-    !isUmbraTheme() ||
+    !usesEditorialViews() ||
     state.activeView !== "home" ||
     state.offlineMode ||
     isRefreshingHero ||
@@ -3732,7 +3759,7 @@ async function advanceUmbraHeroAuto() {
     nextWinner = await enrichUmbraHeroCandidate(nextPick.entry.cand, Date.now());
   }
 
-  if (!nextWinner || !isUmbraTheme() || state.activeView !== "home" || umbraHeroHovered) {
+  if (!nextWinner || !usesEditorialViews() || state.activeView !== "home" || umbraHeroHovered) {
     return;
   }
 
@@ -5084,7 +5111,7 @@ export function renderHomeView(container, actions) {
     })
     .join("");
 
-  const isUmbra = isUmbraTheme();
+  const isUmbra = usesEditorialViews();
   if (isUmbra) {
     ensureCachedUmbraHeroWinner();
   }
@@ -5439,7 +5466,7 @@ export function renderHomeView(container, actions) {
       const cooldownElapsed = nowMs >= umbraLongCooldownUntil;
       if (engineReady && !hasFreshCache && cooldownElapsed && !isRefreshingHero && !umbraHeroInFlight && !umbraRetryTimer && !state.offlineMode) {
         queueMicrotask(() => {
-          if (!isUmbraTheme() || state.activeView !== "home") return;
+          if (!usesEditorialViews() || state.activeView !== "home") return;
           resolveTopReleaseHero({ forceRefresh: false });
         });
       } else if (hasFreshCache && umbraHeroContenders.length > 1) {
@@ -5489,7 +5516,7 @@ export function renderHomeView(container, actions) {
     const cooldownElapsed = nowMs >= umbraLongCooldownUntil;
     if (engineReady && !hasFreshCache && cooldownElapsed && !isRefreshingHero && !umbraHeroInFlight && !umbraRetryTimer && !state.offlineMode) {
       queueMicrotask(() => {
-        if (!isUmbraTheme() || state.activeView !== "home") return;
+        if (!usesEditorialViews() || state.activeView !== "home") return;
         resolveTopReleaseHero({ forceRefresh: false });
       });
     } else if (hasFreshCache && umbraHeroContenders.length > 1) {

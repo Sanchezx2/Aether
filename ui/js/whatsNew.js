@@ -1,8 +1,33 @@
 import { getAppVersion } from "./brand.js";
+import { isAetherBaseTheme, prefersReducedMotion } from "./liquidGlass.js";
 
-export const LATEST_NEWS_ID = "1.6.0";
+export const LATEST_NEWS_ID = "1.7.0";
 
 export const CHANGELOG_ENTRIES = {
+  "1.7.0": {
+    title: "Novedades de Aether v1.7",
+    subtitle: "Un gran salto visual y de personalización para disfrutar tu música como nunca.",
+    intro:
+      "¡Bienvenido a Aether v1.7! Hemos renovado la experiencia de arriba a abajo para que se sienta más fluida, cuidada y totalmente tuya.",
+    highlights: [
+      {
+        label: "Interfaz completamente renovada",
+        text: "nuevo estilo Liquid Glass en Principal, Búsqueda, Favoritos, Artistas, Playlists y Ajustes.",
+      },
+      {
+        label: "Nuevos subtemas (Eeveelutions)",
+        text: "9 estilos distintos para personalizar Aether (Espeon, Vaporeon, Jolteon, Flareon, Leafeon, Glaceon, Sylveon, Umbreon y Eevee).",
+      },
+      {
+        label: "Nuevos splashes animados",
+        text: "animaciones pixel-art y transiciones renovadas al cambiar de tema o iniciar la app.",
+      },
+      {
+        label: "Nuevo instalador e icono",
+        text: "diseño en pantalla dividida, nuevo emblema de Espeon y refresco mejorado de iconos en Windows.",
+      },
+    ],
+  },
   "1.6.0": {
     title: "Novedades — Aether Umbra 1.6",
     subtitle: "",
@@ -199,8 +224,22 @@ export function getChangelogForVersion(version, fallbackNotes = "") {
   };
 }
 
+function compareVersions(a, b) {
+  const pa = normalizeVersion(a).split(".").map((n) => Number(n || 0));
+  const pb = normalizeVersion(b).split(".").map((n) => Number(n || 0));
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 export function getCurrentNewsId(version = "") {
-  return normalizeVersion(version || getAppVersion()) || LATEST_NEWS_ID;
+  const appVer = normalizeVersion(version || getAppVersion());
+  const latestVer = normalizeVersion(LATEST_NEWS_ID);
+  if (!appVer) return latestVer;
+  if (!latestVer) return appVer;
+  return compareVersions(latestVer, appVer) >= 0 ? latestVer : appVer;
 }
 
 export function hasUnreadWhatsNew({ currentVersion, lastSeenVersion, appUpdateStatus } = {}) {
@@ -212,7 +251,7 @@ export function hasUnreadWhatsNew({ currentVersion, lastSeenVersion, appUpdateSt
 }
 
 export function shouldShowWhatsNew({ currentVersion, lastSeenVersion, appUpdateStatus } = {}) {
-  const cur = normalizeVersion(currentVersion);
+  const cur = getCurrentNewsId(currentVersion);
   if (!cur) return false;
   if (BLOCKED_UPDATE_STATUSES.has(String(appUpdateStatus || "").toLowerCase())) {
     return false;
@@ -236,23 +275,44 @@ export function isWhatsNewOpen() {
   return Boolean(backdrop && !backdrop.classList.contains("hidden"));
 }
 
+let whatsNewCloseSeq = 0;
+let whatsNewCloseTimer = null;
+
 export function closeWhatsNewModal(invokeCallback = false) {
   const backdrop = document.getElementById("whats-new-backdrop");
   if (!backdrop) return;
   const ver = backdrop.dataset.version || "";
-  backdrop.classList.add("hidden");
   const cb = activeDismissCallback;
   activeDismissCallback = null;
   if (invokeCallback && typeof cb === "function" && ver) {
     cb(ver);
+  }
+  const seq = ++whatsNewCloseSeq;
+  clearTimeout(whatsNewCloseTimer);
+  whatsNewCloseTimer = null;
+  if (isAetherBaseTheme() && !prefersReducedMotion() && !backdrop.classList.contains("hidden")) {
+    backdrop.classList.add("is-closing");
+    whatsNewCloseTimer = setTimeout(() => {
+      if (seq !== whatsNewCloseSeq) return;
+      whatsNewCloseTimer = null;
+      backdrop.classList.remove("is-closing");
+      backdrop.classList.add("hidden");
+    }, 145);
+  } else {
+    backdrop.classList.remove("is-closing");
+    backdrop.classList.add("hidden");
   }
 }
 
 export function openWhatsNewModal({ currentVersion, releaseNotes = "", onDismiss } = {}) {
   const backdrop = document.getElementById("whats-new-backdrop");
   if (!backdrop) return false;
+  whatsNewCloseSeq += 1;
+  clearTimeout(whatsNewCloseTimer);
+  whatsNewCloseTimer = null;
+  backdrop.classList.remove("is-closing");
 
-  const entry = getChangelogForVersion(currentVersion, releaseNotes);
+  const entry = getChangelogForVersion(getCurrentNewsId(currentVersion), releaseNotes);
   backdrop.dataset.version = entry.version;
   activeDismissCallback = typeof onDismiss === "function" ? onDismiss : null;
 

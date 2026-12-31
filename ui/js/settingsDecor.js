@@ -77,15 +77,36 @@ export function destroySettingsDecor() {
   }
 }
 
-export function startSettingsDecor(container) {
+export function startSettingsDecor(container, { gearsOnly = false } = {}) {
   destroySettingsDecor();
   if (!container) return;
 
   const gear1 = container.querySelector("#settings-gear-1");
   const gear2 = container.querySelector("#settings-gear-2");
-  const marginCanvas = container.querySelector("#settings-margin-lilies");
-  const stackEl = container.querySelector(".settings-stack");
+  const marginCanvas = gearsOnly ? null : container.querySelector("#settings-margin-lilies");
+  const stackEl = gearsOnly ? null : container.querySelector(".settings-stack");
   const ctx = marginCanvas ? marginCanvas.getContext("2d", { alpha: true }) : null;
+  const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  const gearSpeedDegPerSec = gearsOnly ? 7.5 : 13.0;
+
+  function applyGearTransforms(elapsedSec = 0) {
+    if (!gear1 || !gear2) return;
+    const beta = HERO_GEAR_2_SPECS.contactDeg;
+    const ratio = HERO_GEAR_1_SPECS.teeth / HERO_GEAR_2_SPECS.teeth;
+    const a1 = beta + elapsedSec * gearSpeedDegPerSec;
+    const a2 = (beta + 180 - 180 / HERO_GEAR_2_SPECS.teeth) - (a1 - beta) * ratio;
+    gear1.setAttribute(
+      "transform",
+      `translate(${HERO_GEAR_1_SPECS.x.toFixed(2)} ${HERO_GEAR_1_SPECS.y.toFixed(2)}) rotate(${a1.toFixed(2)})`
+    );
+    gear2.setAttribute(
+      "transform",
+      `translate(${HERO_GEAR_2_SPECS.x.toFixed(2)} ${HERO_GEAR_2_SPECS.y.toFixed(2)}) rotate(${a2.toFixed(2)})`
+    );
+  }
+
+  // Position interlocking gears immediately on frame 0 so they never flash at (0, 0)
+  applyGearTransforms(0);
 
   let width = 0;
   let height = 0;
@@ -118,7 +139,7 @@ export function startSettingsDecor(container) {
   const startTs = performance.now();
 
   function ensureRunning() {
-    if (!destroyed && !rafId && !document.hidden) {
+    if (!destroyed && !rafId && !document.hidden && !reducedMotion) {
       rafId = requestAnimationFrame(frame);
     }
   }
@@ -163,20 +184,7 @@ export function startSettingsDecor(container) {
     const elapsedSec = (now - startTs) / 1000;
 
     // 1. Interlocking banner gears
-    if (gear1 && gear2) {
-      const beta = HERO_GEAR_2_SPECS.contactDeg;
-      const ratio = HERO_GEAR_1_SPECS.teeth / HERO_GEAR_2_SPECS.teeth;
-      const a1 = beta + elapsedSec * 13.0;
-      const a2 = (beta + 180 - 180 / HERO_GEAR_2_SPECS.teeth) - (a1 - beta) * ratio;
-      gear1.setAttribute(
-        "transform",
-        `translate(${HERO_GEAR_1_SPECS.x.toFixed(2)} ${HERO_GEAR_1_SPECS.y.toFixed(2)}) rotate(${a1.toFixed(2)})`
-      );
-      gear2.setAttribute(
-        "transform",
-        `translate(${HERO_GEAR_2_SPECS.x.toFixed(2)} ${HERO_GEAR_2_SPECS.y.toFixed(2)}) rotate(${a2.toFixed(2)})`
-      );
-    }
+    applyGearTransforms(elapsedSec);
 
     // 2. Single discreet organic lily STRICTLY in the exterior right margin (never inside cards)
     if (ctx && drawStylizedLily && width > 0 && height > 0) {
@@ -242,11 +250,15 @@ export function startSettingsDecor(container) {
   };
   document.addEventListener("visibilitychange", onVis);
 
-  const unsubPal = subscribePalette((pal) => {
-    if (pal) targetPal = { ...pal };
-  });
+  const unsubPal = gearsOnly
+    ? () => {}
+    : subscribePalette((pal) => {
+        if (pal) targetPal = { ...pal };
+      });
 
-  measureCanvas();
+  if (!gearsOnly) {
+    measureCanvas();
+  }
   ensureRunning();
 
   activeDecorCleanup = () => {

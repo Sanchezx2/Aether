@@ -9,7 +9,7 @@ export const APP_BRAND = Object.freeze({
     "tagline":  "Reproductor híbrido de escritorio",
     "githubOwner":  "Sanchezx2",
     "githubRepo":  "Aether",
-    "icon":  "/assets/aether-icon.svg",
+    "icon":  "/assets/aether-icon.png",
     "logo":  "/assets/aether-logo.svg"
 });
 

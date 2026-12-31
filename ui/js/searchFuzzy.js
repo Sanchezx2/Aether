@@ -166,14 +166,14 @@ function addCandidate(poolMap, rawValue, boost = 0) {
 }
 
 export function collectLocalFuzzyMatches(query, sources = {}, options = {}) {
-  const maxRecents = options.maxRecents ?? 5;
+  const maxRecents = options.maxRecents ?? 6;
   const maxSuggestions = options.maxSuggestions ?? 6;
   const qn = normalizeSearchText(query);
 
   const history = Array.isArray(sources.history) ? sources.history : [];
   if (!qn) {
     return {
-      recents: history.slice(0, 6),
+      recents: history.slice(0, 10),
       fuzzySuggestions: [],
     };
   }

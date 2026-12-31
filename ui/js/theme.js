@@ -1,3 +1,10 @@
+import { AETHER_SUBTHEMES, normalizeAetherThemeId } from "./aetherSubthemes.js";
+import {
+  hslToRgb,
+  selectEeveelutionForCover,
+  selectEeveelutionForPreset,
+  syncAetherPlayerEeveelution,
+} from "./eeveelutionTheme.js";
 import { buildThumbUrl } from "./state.js";
 
 const DEFAULT_BASE = "#10111a";
@@ -16,46 +23,20 @@ const DEFAULT_DISC_SVG = `
  * Geometry stays anchored to canonical CSS tokens in ui/styles/tokens.css.
  */
 export const THEME_REGISTRY = Object.freeze({
-  "aether-violet": Object.freeze({
-    id: "aether-violet",
-    label: "Violeta",
-    group: "aether",
-    supportsAccentPicker: true,
-    playerStyle: "glass",
-    hsl: { hue: 266, hue2: 248, sat: 78 },
-  }),
-  "midnight-blue": Object.freeze({
-    id: "midnight-blue",
-    label: "Azul",
-    group: "aether",
-    supportsAccentPicker: true,
-    playerStyle: "glass",
-    hsl: { hue: 215, hue2: 202, sat: 80 },
-  }),
-  "emerald-noir": Object.freeze({
-    id: "emerald-noir",
-    label: "Esmeralda",
-    group: "aether",
-    supportsAccentPicker: true,
-    playerStyle: "glass",
-    hsl: { hue: 158, hue2: 170, sat: 70 },
-  }),
-  "crimson-dusk": Object.freeze({
-    id: "crimson-dusk",
-    label: "Carmesí",
-    group: "aether",
-    supportsAccentPicker: true,
-    playerStyle: "glass",
-    hsl: { hue: 348, hue2: 326, sat: 78 },
-  }),
-  "obsidian-mono": Object.freeze({
-    id: "obsidian-mono",
-    label: "Obsidiana",
-    group: "aether",
-    supportsAccentPicker: true,
-    playerStyle: "glass",
-    hsl: { hue: 218, hue2: 212, sat: 16 },
-  }),
+  ...Object.fromEntries(
+    AETHER_SUBTHEMES.map((sub) => [
+      sub.id,
+      Object.freeze({
+        id: sub.id,
+        label: sub.label,
+        group: "aether",
+        pokemon: sub.pokemon,
+        supportsAccentPicker: true,
+        playerStyle: "glass",
+        hsl: sub.hsl,
+      }),
+    ])
+  ),
   "classic-shelf": Object.freeze({
     id: "classic-shelf",
     label: "Clásico",
@@ -108,10 +89,14 @@ export function subscribePalette(fn) {
 }
 
 export function syncStartupThemePalette(themeId) {
-  const base = THEME_PALETTE_HSL[themeId] || THEME_PALETTE_HSL["aether-violet"];
+  const normalized = normalizeAetherThemeId(themeId);
+  const base = THEME_PALETTE_HSL[normalized] || THEME_PALETTE_HSL[themeId] || THEME_PALETTE_HSL["aether-violet"];
   if (!activePaletteState.isDynamic) {
     activePaletteState = { ...base, isDynamic: false };
     notifyPaletteListeners();
+    if (normalized !== "classic-shelf" && normalized !== "umbra") {
+      syncAetherPlayerEeveelution(selectEeveelutionForPreset(normalized));
+    }
   }
 }
 
@@ -292,6 +277,14 @@ function extractDominantPalette(img) {
   ctx.drawImage(img, 0, 0, 24, 24);
   const { data } = ctx.getImageData(0, 0, 24, 24);
   const buckets = new Map();
+  let totalPixels = 0;
+  let lumaSum = 0;
+  let satSum = 0;
+  let darkCount = 0;
+  let lightCount = 0;
+  let allRSum = 0;
+  let allGSum = 0;
+  let allBSum = 0;
 
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
@@ -300,9 +293,19 @@ function extractDominantPalette(img) {
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const sat = max === 0 ? 0 : (max - min) / max;
+
+    totalPixels += 1;
+    lumaSum += luma;
+    satSum += sat;
+    allRSum += r;
+    allGSum += g;
+    allBSum += b;
+    if (luma < 44) darkCount += 1;
+    if (luma > 205) lightCount += 1;
+
     if (luma < 22 || luma > 230) continue;
 
-    const sat = max === 0 ? 0 : (max - min) / max;
     const weight = 1 + sat * 3.2;
 
     const qr = Math.round(r / 32) * 32;
@@ -318,7 +321,26 @@ function extractDominantPalette(img) {
     buckets.set(key, entry);
   }
 
-  if (buckets.size === 0) return null;
+  const avgRgbAll = totalPixels > 0
+    ? [
+        Math.round(allRSum / totalPixels),
+        Math.round(allGSum / totalPixels),
+        Math.round(allBSum / totalPixels),
+      ]
+    : [128, 128, 128];
+  const avgHslAll = rgbToHsl(avgRgbAll[0], avgRgbAll[1], avgRgbAll[2]);
+  const baseCoverStats = {
+    avgLuma: totalPixels > 0 ? lumaSum / totalPixels : 120,
+    darkRatio: totalPixels > 0 ? darkCount / totalPixels : 0,
+    lightRatio: totalPixels > 0 ? lightCount / totalPixels : 0,
+    avgSat: totalPixels > 0 ? satSum / totalPixels : 0,
+    rawRgb: avgRgbAll,
+    rawHsl: avgHslAll,
+  };
+
+  if (buckets.size === 0) {
+    return { __coverStatsOnly: true, coverStats: baseCoverStats };
+  }
   const sorted = [...buckets.values()].sort((a, b) => b.score - a.score);
 
   const avgRgb = (entry) => [
@@ -329,7 +351,7 @@ function extractDominantPalette(img) {
 
   const [r1, g1, b1] = avgRgb(sorted[0]);
   const [r2, g2, b2] = sorted.length > 1 ? avgRgb(sorted[1]) : [r1, g1, b1];
-  const [rawH1, rawS1] = rgbToHsl(r1, g1, b1);
+  const [rawH1, rawS1, rawL1] = rgbToHsl(r1, g1, b1);
   const [rawH2] = rgbToHsl(r2, g2, b2);
   const lilyHue = Math.round(((rawH1 % 360) + 360) % 360);
   const lilyHue2 = Math.round(((rawH2 % 360) + 360) % 360);
@@ -364,23 +386,53 @@ function extractDominantPalette(img) {
     lilyHue,
     lilyHue2,
     lilySat,
+    coverStats: {
+      ...baseCoverStats,
+      rawRgb: [r1, g1, b1],
+      rawHsl: [rawH1, rawS1, rawL1],
+    },
   };
 }
 
 export function applyTrackBackdrop(track) {
   const reqId = ++activeRequestId;
   const artEl = document.getElementById("player-art");
+  const themeId = document.documentElement.dataset.theme || "aether-violet";
+  const isStaticPaletteTheme = themeId === "classic-shelf" || themeId === "umbra";
 
   if (!track) {
     if (artEl) artEl.innerHTML = DEFAULT_DISC_SVG;
     setAmbientCss(null, "");
+    if (!isStaticPaletteTheme) {
+      syncAetherPlayerEeveelution(selectEeveelutionForPreset(themeId));
+    }
     return;
   }
 
   const proxiedThumb = getTrackCoverUrl(track);
-  const isStaticPaletteTheme =
-    document.documentElement.dataset.theme === "classic-shelf" ||
-    document.documentElement.dataset.theme === "umbra";
+  const trackKey = String(
+    track.videoId || track.id || track.filePath || `${track.artist || ""}|${track.title || ""}`
+  ).trim().toLowerCase();
+  const albumKey = String(track.albumBrowseId || track.album || track.artist || "")
+    .trim()
+    .toLowerCase();
+
+  const syncFromHashPalette = (pal, overrideStats = null) => {
+    const h = Number.isFinite(pal?.lilyHue) ? pal.lilyHue : 266;
+    const s = Number.isFinite(pal?.lilySat) ? pal.lilySat / 100 : 0.72;
+    const fallbackStats = overrideStats || {
+      avgLuma: 120,
+      darkRatio: 0,
+      lightRatio: 0,
+      avgSat: s,
+      rawRgb: hslToRgb(h, s, 0.56),
+      rawHsl: [h, s, 0.56],
+    };
+    syncAetherPlayerEeveelution(
+      selectEeveelutionForCover(fallbackStats, { trackKey, albumKey, themeId })
+    );
+  };
+
   if (!proxiedThumb) {
     if (artEl) artEl.innerHTML = DEFAULT_DISC_SVG;
     if (isStaticPaletteTheme) {
@@ -389,6 +441,7 @@ export function applyTrackBackdrop(track) {
     }
     const pal = hashPalette(`${track.artist || ""}|${track.album || ""}|${track.title || ""}`);
     setAmbientCss(pal, "");
+    syncFromHashPalette(pal);
     return;
   }
 
@@ -438,17 +491,28 @@ export function applyTrackBackdrop(track) {
   probe.onload = () => {
     if (reqId !== activeRequestId) return;
     try {
-      const pal = extractDominantPalette(probe) || hashPalette(`${track.artist || ""}|${track.title || ""}`);
-      setAmbientCss(pal, proxiedThumb);
+      const extracted = extractDominantPalette(probe);
+      if (extracted && !extracted.__coverStatsOnly) {
+        setAmbientCss(extracted, proxiedThumb);
+        syncAetherPlayerEeveelution(
+          selectEeveelutionForCover(extracted.coverStats, { trackKey, albumKey, themeId })
+        );
+      } else {
+        const pal = hashPalette(`${track.artist || ""}|${track.title || ""}`);
+        setAmbientCss(pal, proxiedThumb);
+        syncFromHashPalette(pal, extracted?.coverStats || null);
+      }
     } catch {
       const pal = hashPalette(`${track.artist || ""}|${track.title || ""}`);
       setAmbientCss(pal, proxiedThumb);
+      syncFromHashPalette(pal);
     }
   };
   probe.onerror = () => {
     if (reqId !== activeRequestId) return;
     const pal = hashPalette(`${track.artist || ""}|${track.title || ""}`);
     setAmbientCss(pal, "");
+    syncFromHashPalette(pal);
   };
   probe.src = proxiedThumb;
 }

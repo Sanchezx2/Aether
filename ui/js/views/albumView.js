@@ -7,7 +7,7 @@ import {
   formatTime,
   getCurrentTrack,
   isTrackFavorite,
-  isUmbraTheme,
+  usesEditorialViews,
   renderArtistLinksHtml,
   state,
 } from "../state.js";
@@ -234,7 +234,7 @@ function renderAlbumTrackSkeletons(count = 8) {
 
 export function renderAlbumView(container, actions) {
   closeUmbraAlbumAddPortal();
-  const isUmbra = isUmbraTheme();
+  const isUmbra = usesEditorialViews();
 
   const backBtnHtml = isUmbra
     ? `<button id="album-back-btn" class="umbra-back-link" type="button">&larr; Volver</button>`

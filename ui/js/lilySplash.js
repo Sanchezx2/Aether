@@ -1,3 +1,4 @@
+import { AETHER_SUBTHEMES, getSplashMascotForTheme, normalizeAetherThemeId } from "./aetherSubthemes.js";
 import { getAppVersion } from "./brand.js";
 import { UMBRA_THEME_ENABLED } from "./state.js";
 import { subscribePalette } from "./theme.js";
@@ -24,6 +25,8 @@ export function createLilySplash(initialTheme = "") {
   if (!overlay || !canvas) {
     return {
       setStatus() {},
+      setTask() {},
+      setProgress() {},
       setTheme() {},
       showOfflineError() {},
       setRetrying() {},
@@ -44,50 +47,11 @@ export function createLilySplash(initialTheme = "") {
     }
   });
 
-  const LILY_THEME_PALETTES = {
-    "aether-violet": {
-      hues: [266, 274, 256, 278, 262],
-      sat: 82,
-      glowInner: "rgba(139, 92, 246, 0.22)",
-      glowMid: "rgba(67, 56, 202, 0.08)",
-      stamen: "233, 213, 255",
-      mote: "216, 180, 254",
-    },
-    "midnight-blue": {
-      hues: [214, 224, 204, 230, 210],
-      sat: 84,
-      glowInner: "rgba(59, 130, 246, 0.24)",
-      glowMid: "rgba(30, 64, 175, 0.09)",
-      stamen: "191, 219, 254",
-      mote: "147, 197, 253",
-    },
-    "emerald-noir": {
-      hues: [156, 166, 146, 172, 152],
-      sat: 72,
-      glowInner: "rgba(16, 185, 129, 0.22)",
-      glowMid: "rgba(6, 95, 70, 0.09)",
-      stamen: "167, 243, 208",
-      mote: "110, 231, 183",
-    },
-    "crimson-dusk": {
-      hues: [346, 354, 336, 358, 342],
-      sat: 80,
-      glowInner: "rgba(244, 63, 94, 0.24)",
-      glowMid: "rgba(159, 18, 57, 0.09)",
-      stamen: "254, 205, 211",
-      mote: "253, 164, 175",
-    },
-    "obsidian-mono": {
-      hues: [218, 222, 214, 226, 216],
-      sat: 16,
-      glowInner: "rgba(148, 163, 184, 0.18)",
-      glowMid: "rgba(71, 85, 105, 0.08)",
-      stamen: "226, 232, 240",
-      mote: "203, 213, 225",
-    },
-  };
+  const LILY_THEME_PALETTES = Object.fromEntries(
+    AETHER_SUBTHEMES.map((sub) => [sub.id, sub.lily])
+  );
 
-  let activeTheme = initialTheme || document.documentElement.dataset.theme || "aether-violet";
+  let activeTheme = normalizeAetherThemeId(initialTheme || document.documentElement.dataset.theme || "aether-violet");
   let isClassicBoot = activeTheme === "classic-shelf";
   let isUmbraBoot = UMBRA_THEME_ENABLED && activeTheme === "umbra";
   if (!LILY_THEME_PALETTES[activeTheme]) {
@@ -107,6 +71,7 @@ export function createLilySplash(initialTheme = "") {
     } else {
       dynamicOverride = null;
     }
+    syncAetherRingPalette();
   });
 
   const ctx = canvas.getContext("2d", { alpha: true });
@@ -319,7 +284,26 @@ export function createLilySplash(initialTheme = "") {
   let umbraMascotIntroVideoEl = null;
   let umbraMascotLoopVideoEl = null;
   let umbraMascotSwitchedToLoop = false;
+  let aetherMascotEl = null;
+  let aetherMascotIntroVideoEl = null;
+  let aetherMascotLoopVideoEl = null;
+  let aetherMascotSwitchedToLoop = false;
+  let aetherRingEl = null;
+  let aetherRingBloomEl = null;
+  let aetherRingFillEl = null;
+  let aetherBootProgress = 0;
   let umbraOfflineVisible = false;
+
+  const AETHER_RING_RADIUS = 62;
+  const AETHER_RING_CIRCUMFERENCE = 2 * Math.PI * AETHER_RING_RADIUS;
+  const BOOT_PROGRESS_WEIGHTS = {
+    init: 10,
+    data: 15,
+    deps: 20,
+    upd: 10,
+    sync: 25,
+    img: 20,
+  };
   const umbraTasks = new Map([
     ["init", { tag: "INIT", label: "Verificando entorno...", status: "running" }],
   ]);
@@ -469,6 +453,267 @@ export function createLilySplash(initialTheme = "") {
   function pauseAllUmbraMascot() {
     try { umbraMascotIntroVideoEl?.pause?.(); } catch { /* ignore */ }
     try { umbraMascotLoopVideoEl?.pause?.(); } catch { /* ignore */ }
+  }
+
+  function syncAetherRingPalette() {
+    if (!aetherRingEl) return;
+    const palette = dynamicOverride || LILY_THEME_PALETTES[activeTheme] || LILY_THEME_PALETTES["aether-violet"];
+    const h = palette.hues?.[0] ?? 266;
+    const h2 = palette.hues?.[1] ?? ((h + 14) % 360);
+    const s = palette.sat ?? 78;
+    const light = s <= 20 ? 84 : 74;
+    aetherRingEl.style.setProperty("--aether-ring-stroke", `hsl(${h}, ${s}%, ${light}%)`);
+    aetherRingEl.style.setProperty("--aether-ring-stroke-2", `hsl(${h2}, ${Math.min(95, s + 4)}%, ${Math.min(88, light + 6)}%)`);
+    aetherRingEl.style.setProperty("--aether-ring-aura", `hsla(${h}, ${s}%, ${Math.max(58, light - 8)}%, 0.22)`);
+    aetherRingEl.style.setProperty("--aether-ring-glow", `hsla(${h}, ${s}%, 64%, 0.58)`);
+  }
+
+  function computeBootProgressPercent() {
+    let total = 0;
+    for (const [id, weight] of Object.entries(BOOT_PROGRESS_WEIGHTS)) {
+      const task = umbraTasks.get(id);
+      if (!task) continue;
+      if (task.status === "done") {
+        total += weight;
+      } else if (Number.isFinite(task.percent)) {
+        total += weight * (Math.max(0, Math.min(100, task.percent)) / 100);
+      } else if (Number.isFinite(task.total) && task.total > 0 && Number.isFinite(task.done)) {
+        total += weight * Math.max(0, Math.min(1, task.done / task.total));
+      } else if (task.status === "running") {
+        total += weight * 0.38;
+      }
+    }
+    return Math.min(100, Math.round(total));
+  }
+
+  function syncAetherRingProgress(forcePercent = null) {
+    if (forcePercent !== null && Number.isFinite(forcePercent)) {
+      const clamped = Math.max(0, Math.min(100, Math.round(forcePercent)));
+      aetherBootProgress = Math.max(aetherBootProgress, clamped);
+    } else {
+      aetherBootProgress = Math.max(aetherBootProgress, computeBootProgressPercent());
+    }
+    if (!aetherRingEl || !aetherRingFillEl) return;
+    const ratio = aetherBootProgress / 100;
+    const effectiveArc = 0.14 + ratio * 0.86;
+    const offset = AETHER_RING_CIRCUMFERENCE * (1 - effectiveArc);
+    aetherRingFillEl.style.strokeDashoffset = offset.toFixed(3);
+    if (aetherRingBloomEl) {
+      aetherRingBloomEl.style.strokeDashoffset = offset.toFixed(3);
+    }
+    aetherRingEl.style.setProperty("--aether-progress-ratio", ratio.toFixed(3));
+    const pctStr = String(Math.round(aetherBootProgress));
+    aetherRingEl.setAttribute("aria-valuenow", pctStr);
+    aetherRingEl.dataset.progress = pctStr;
+  }
+
+  function ensureAetherBootRing() {
+    if (aetherRingEl) return aetherRingEl;
+    const ring = document.createElement("div");
+    ring.id = "aether-boot-ring";
+    ring.className = "aether-boot-ring hidden";
+    ring.setAttribute("role", "progressbar");
+    ring.setAttribute("aria-valuemin", "0");
+    ring.setAttribute("aria-valuemax", "100");
+    ring.setAttribute("aria-valuenow", "0");
+    ring.setAttribute("aria-label", "Progreso de arranque");
+    ring.innerHTML = `
+      <div class="aether-boot-ring-breath">
+        <svg class="aether-boot-ring-svg" viewBox="0 0 160 160" aria-hidden="true">
+          <defs>
+            <linearGradient id="aether-halo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="var(--aether-ring-stroke, var(--accent))" stop-opacity="0.28" />
+              <stop offset="48%" stop-color="var(--aether-ring-stroke, var(--accent))" stop-opacity="0.96" />
+              <stop offset="100%" stop-color="var(--aether-ring-stroke-2, var(--accent))" stop-opacity="0.46" />
+            </linearGradient>
+          </defs>
+          <circle class="aether-boot-ring-aura" cx="80" cy="80" r="${AETHER_RING_RADIUS}" />
+          <circle class="aether-boot-ring-bloom" cx="80" cy="80" r="${AETHER_RING_RADIUS}" />
+          <circle class="aether-boot-ring-fill" cx="80" cy="80" r="${AETHER_RING_RADIUS}" />
+        </svg>
+      </div>
+    `;
+    overlay.insertBefore(ring, canvas);
+    aetherRingEl = ring;
+    aetherRingBloomEl = ring.querySelector(".aether-boot-ring-bloom");
+    aetherRingFillEl = ring.querySelector(".aether-boot-ring-fill");
+    const initCirc = AETHER_RING_CIRCUMFERENCE.toFixed(3);
+    if (aetherRingBloomEl) {
+      aetherRingBloomEl.style.strokeDasharray = initCirc;
+      aetherRingBloomEl.style.strokeDashoffset = initCirc;
+    }
+    if (aetherRingFillEl) {
+      aetherRingFillEl.style.strokeDasharray = initCirc;
+      aetherRingFillEl.style.strokeDashoffset = initCirc;
+    }
+    syncAetherRingPalette();
+    syncAetherRingProgress();
+    return ring;
+  }
+
+  function switchAetherMascotToLoop() {
+    if (aetherMascotSwitchedToLoop) return;
+    aetherMascotSwitchedToLoop = true;
+    if (aetherMascotLoopVideoEl) {
+      aetherMascotLoopVideoEl.style.opacity = "1";
+      aetherMascotLoopVideoEl.play?.().catch(() => {});
+    }
+    if (aetherMascotIntroVideoEl) {
+      aetherMascotIntroVideoEl.style.opacity = "0";
+      try {
+        aetherMascotIntroVideoEl.pause();
+      } catch {
+        // Ignore pause errors
+      }
+    }
+  }
+
+  function cleanupAetherMascotVideos() {
+    for (const vid of [aetherMascotIntroVideoEl, aetherMascotLoopVideoEl]) {
+      if (!vid) continue;
+      try {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      } catch {
+        // Ignore cleanup errors
+      }
+      vid.remove();
+    }
+    aetherMascotIntroVideoEl = null;
+    aetherMascotLoopVideoEl = null;
+  }
+
+  function installAetherMascotFallback(mascot, fallbackSrc = "/assets/eeveelutions/espeon/sleep.webp") {
+    if (!mascot) return;
+    cleanupAetherMascotVideos();
+    mascot.querySelector(".aether-boot-mascot-img")?.remove();
+    const img = document.createElement("img");
+    img.className = "aether-boot-mascot-img";
+    img.src = fallbackSrc || "/assets/eeveelutions/espeon/sleep.webp";
+    img.alt = "";
+    img.draggable = false;
+    img.addEventListener("error", () => {
+      if (img.getAttribute("src") !== "/assets/eeveelutions/espeon/sleep.webp") {
+        img.src = "/assets/eeveelutions/espeon/sleep.webp";
+      } else {
+        mascot.classList.add("hidden");
+      }
+    }, { once: true });
+    mascot.appendChild(img);
+  }
+
+  function playActiveAetherMascot() {
+    if (aetherMascotSwitchedToLoop) {
+      aetherMascotLoopVideoEl?.play?.().catch(() => {});
+    } else {
+      aetherMascotIntroVideoEl?.play?.().catch(() => {});
+    }
+  }
+
+  function pauseAllAetherMascot() {
+    try { aetherMascotIntroVideoEl?.pause?.(); } catch { /* ignore */ }
+    try { aetherMascotLoopVideoEl?.pause?.(); } catch { /* ignore */ }
+  }
+
+  function mountAetherMascotMedia(mascot, spec, allowEspeonRetry = true) {
+    cleanupAetherMascotVideos();
+    mascot.querySelector(".aether-boot-mascot-img")?.remove();
+    aetherMascotSwitchedToLoop = false;
+    mascot.dataset.pokemon = spec.pokemon || "espeon";
+    mascot.dataset.mascotKey = `${spec.pokemon}|${spec.intro}|${spec.loop}`;
+    mascot.style.setProperty("--mascot-loop-transform", spec.loopTransform || "translate(0%, 0%) scale(1)");
+
+    if (!spec.intro && !spec.loop) {
+      installAetherMascotFallback(mascot, spec.fallbackImg);
+      return;
+    }
+
+    let introFailed = !spec.intro;
+    let loopFailed = !spec.loop;
+
+    const handleBothFailed = () => {
+      if (allowEspeonRetry && spec.pokemon !== "espeon") {
+        const espeonSpec = getSplashMascotForTheme("aether-violet");
+        mountAetherMascotMedia(mascot, espeonSpec, false);
+      } else {
+        installAetherMascotFallback(mascot, spec.fallbackImg);
+      }
+    };
+
+    if (spec.loop) {
+      const loopVideo = document.createElement("video");
+      loopVideo.className = "aether-boot-mascot-video is-loop";
+      loopVideo.dataset.mascotRole = "loop";
+      loopVideo.src = spec.loop;
+      loopVideo.autoplay = !spec.intro;
+      loopVideo.loop = true;
+      loopVideo.muted = true;
+      loopVideo.playsInline = true;
+      loopVideo.preload = "auto";
+      loopVideo.style.opacity = spec.intro ? "0" : "1";
+      loopVideo.addEventListener("error", () => {
+        loopFailed = true;
+        if (introFailed || aetherMascotSwitchedToLoop) {
+          handleBothFailed();
+        }
+      }, { once: true });
+      mascot.appendChild(loopVideo);
+      aetherMascotLoopVideoEl = loopVideo;
+      if (!spec.intro) {
+        aetherMascotSwitchedToLoop = true;
+        loopVideo.play?.().catch(() => {});
+      } else {
+        try { loopVideo.load(); } catch { /* ignore */ }
+      }
+    }
+
+    if (spec.intro) {
+      const introVideo = document.createElement("video");
+      introVideo.className = "aether-boot-mascot-video is-intro";
+      introVideo.dataset.mascotRole = "intro";
+      introVideo.src = spec.intro;
+      introVideo.autoplay = true;
+      introVideo.loop = false;
+      introVideo.muted = true;
+      introVideo.playsInline = true;
+      introVideo.preload = "auto";
+      introVideo.style.opacity = "1";
+      introVideo.addEventListener("ended", () => {
+        if (aetherMascotLoopVideoEl && !loopFailed) {
+          switchAetherMascotToLoop();
+        }
+      });
+      introVideo.addEventListener("error", () => {
+        introFailed = true;
+        if (loopFailed) {
+          handleBothFailed();
+        } else {
+          switchAetherMascotToLoop();
+        }
+      }, { once: true });
+      mascot.appendChild(introVideo);
+      aetherMascotIntroVideoEl = introVideo;
+    }
+  }
+
+  function syncAetherMascotForTheme(themeId) {
+    if (!aetherMascotEl) {
+      const mascot = document.createElement("div");
+      mascot.id = "aether-boot-mascot";
+      mascot.className = "aether-boot-mascot hidden";
+      mascot.setAttribute("aria-hidden", "true");
+      overlay.appendChild(mascot);
+      aetherMascotEl = mascot;
+    }
+    const spec = getSplashMascotForTheme(themeId);
+    const nextKey = `${spec.pokemon}|${spec.intro}|${spec.loop}`;
+    if (aetherMascotEl.dataset.mascotKey !== nextKey) {
+      mountAetherMascotMedia(aetherMascotEl, spec, true);
+    } else {
+      aetherMascotEl.style.setProperty("--mascot-loop-transform", spec.loopTransform || "translate(0%, 0%) scale(1)");
+    }
+    return aetherMascotEl;
   }
 
   function ensureUmbraTerminalBoot() {
@@ -722,6 +967,9 @@ export function createLilySplash(initialTheme = "") {
       window.removeEventListener("resize", resize);
       canvas.style.display = "none";
       classicTurntableEl?.classList.add("hidden");
+      aetherMascotEl?.classList.add("hidden");
+      aetherRingEl?.classList.add("hidden");
+      pauseAllAetherMascot();
       ensureUmbraTerminalBoot();
       umbraTerminalEl?.classList.toggle("hidden", umbraOfflineVisible);
       umbraMascotEl?.classList.toggle("hidden", umbraOfflineVisible);
@@ -739,6 +987,9 @@ export function createLilySplash(initialTheme = "") {
       umbraTerminalEl?.classList.add("hidden");
       umbraMascotEl?.classList.add("hidden");
       pauseAllUmbraMascot();
+      aetherMascotEl?.classList.add("hidden");
+      aetherRingEl?.classList.add("hidden");
+      pauseAllAetherMascot();
       const tt = ensureClassicTurntableBoot();
       if (tt) tt.classList.remove("hidden");
     } else {
@@ -747,6 +998,15 @@ export function createLilySplash(initialTheme = "") {
       umbraTerminalEl?.classList.add("hidden");
       umbraMascotEl?.classList.add("hidden");
       pauseAllUmbraMascot();
+      ensureAetherBootRing();
+      syncAetherRingPalette();
+      syncAetherRingProgress();
+      aetherRingEl?.classList.toggle("hidden", umbraOfflineVisible);
+      syncAetherMascotForTheme(activeTheme);
+      aetherMascotEl?.classList.toggle("hidden", umbraOfflineVisible);
+      if (!umbraOfflineVisible) {
+        playActiveAetherMascot();
+      }
       resize();
       window.removeEventListener("resize", resize);
       window.addEventListener("resize", resize);
@@ -780,17 +1040,25 @@ export function createLilySplash(initialTheme = "") {
       umbraTasks.set(key, merged);
       if (isUmbraBoot) {
         syncUmbraTerminalRows();
+      } else if (!isClassicBoot) {
+        syncAetherRingProgress();
       }
     },
+    setProgress(percent) {
+      if (dismissed || isUmbraBoot || isClassicBoot) return;
+      syncAetherRingProgress(percent);
+    },
     setTheme(themeId) {
-      isClassicBoot = themeId === "classic-shelf";
-      isUmbraBoot = UMBRA_THEME_ENABLED && themeId === "umbra";
-      if (LILY_THEME_PALETTES[themeId]) {
-        activeTheme = themeId;
+      const normalized = normalizeAetherThemeId(themeId);
+      isClassicBoot = normalized === "classic-shelf";
+      isUmbraBoot = UMBRA_THEME_ENABLED && normalized === "umbra";
+      if (LILY_THEME_PALETTES[normalized]) {
+        activeTheme = normalized;
       } else {
         activeTheme = "aether-violet";
       }
       applyBootMode();
+      syncAetherRingPalette();
     },
     showOfflineError({ title, message, onRetry, onEnterOffline } = {}) {
       if (dismissed) return;
@@ -798,6 +1066,9 @@ export function createLilySplash(initialTheme = "") {
       umbraTerminalEl?.classList.add("hidden");
       umbraMascotEl?.classList.add("hidden");
       pauseAllUmbraMascot();
+      aetherMascotEl?.classList.add("hidden");
+      aetherRingEl?.classList.add("hidden");
+      pauseAllAetherMascot();
       retryCallback = typeof onRetry === "function" ? onRetry : null;
       enterOfflineCallback = typeof onEnterOffline === "function" ? onEnterOffline : null;
       if (offlineTitleEl && title) offlineTitleEl.textContent = title;
@@ -836,6 +1107,10 @@ export function createLilySplash(initialTheme = "") {
         umbraTerminalEl?.classList.remove("hidden");
         umbraMascotEl?.classList.remove("hidden");
         playActiveUmbraMascot();
+      } else if (!isClassicBoot) {
+        aetherRingEl?.classList.remove("hidden");
+        aetherMascotEl?.classList.remove("hidden");
+        playActiveAetherMascot();
       }
       if (statusEl && statusText) {
         statusEl.textContent = statusText;
@@ -869,10 +1144,17 @@ export function createLilySplash(initialTheme = "") {
           }
         }
         syncUmbraTerminalRows();
+      } else if (!isClassicBoot) {
+        syncAetherRingProgress(100);
       }
       overlay.classList.add("is-exiting");
       setTimeout(() => {
-        for (const vid of [umbraMascotIntroVideoEl, umbraMascotLoopVideoEl]) {
+        for (const vid of [
+          umbraMascotIntroVideoEl,
+          umbraMascotLoopVideoEl,
+          aetherMascotIntroVideoEl,
+          aetherMascotLoopVideoEl,
+        ]) {
           if (!vid) continue;
           try {
             vid.pause();
@@ -884,10 +1166,99 @@ export function createLilySplash(initialTheme = "") {
         }
         umbraMascotIntroVideoEl = null;
         umbraMascotLoopVideoEl = null;
+        aetherMascotIntroVideoEl = null;
+        aetherMascotLoopVideoEl = null;
         canvas.width = 0;
         canvas.height = 0;
         overlay.remove();
       }, 520);
     },
   };
+}
+
+let activePreviewCleanup = null;
+
+/**
+ * Temporarily mounts the boot splash for any Aether Eeveelution subtheme
+ * (click or Escape to close early). Useful from Ajustes or DevTools.
+ */
+export function previewAetherSplash(themeId = "", durationMs = 5800) {
+  if (typeof document === "undefined") return false;
+  if (typeof activePreviewCleanup === "function") {
+    activePreviewCleanup();
+  }
+  if (document.getElementById("lily-boot-overlay")) return false;
+
+  const targetTheme = normalizeAetherThemeId(
+    themeId || document.documentElement.dataset.theme || "aether-violet"
+  );
+  const prevThemeAttr = document.documentElement.dataset.theme;
+  const spec = getSplashMascotForTheme(targetTheme);
+
+  const previewOverlay = document.createElement("div");
+  previewOverlay.id = "lily-boot-overlay";
+  previewOverlay.className = "lily-boot-overlay";
+  previewOverlay.style.cursor = "pointer";
+  previewOverlay.innerHTML = `
+    <canvas id="lily-canvas" class="lily-canvas" aria-hidden="true"></canvas>
+    <div class="lily-boot-card">
+      <div class="lily-boot-logo">
+        <img src="/assets/aether-icon.png" alt="Aether" class="lily-boot-emblem" />
+        <span class="lily-boot-wordmark">Aether</span>
+      </div>
+      <p id="lily-boot-status" class="lily-boot-status">Vista previa · ${spec.label || spec.pokemon} (clic o Esc para cerrar)</p>
+    </div>
+  `;
+  document.body.appendChild(previewOverlay);
+
+  const prevHadAttr = document.documentElement.hasAttribute("data-theme");
+  if (targetTheme === "aether-violet") {
+    delete document.documentElement.dataset.theme;
+  } else {
+    document.documentElement.dataset.theme = targetTheme;
+  }
+
+  const splash = createLilySplash(targetTheme);
+  let p = 12;
+  splash.setProgress?.(p);
+
+  let closed = false;
+  let progTimer = null;
+  let autoTimer = null;
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(progTimer);
+    clearTimeout(autoTimer);
+    window.removeEventListener("keydown", onKey);
+    previewOverlay.removeEventListener("click", close);
+    splash.dismiss();
+    if (prevHadAttr && prevThemeAttr) {
+      document.documentElement.dataset.theme = prevThemeAttr;
+    } else if (!prevHadAttr) {
+      delete document.documentElement.dataset.theme;
+    }
+    if (activePreviewCleanup === close) activePreviewCleanup = null;
+  };
+
+  const onKey = (ev) => {
+    if (ev.key === "Escape") close();
+  };
+
+  window.addEventListener("keydown", onKey);
+  previewOverlay.addEventListener("click", close);
+  activePreviewCleanup = close;
+
+  progTimer = setInterval(() => {
+    p = Math.min(100, p + 18);
+    splash.setProgress?.(p);
+  }, Math.max(300, Math.round(durationMs / 6)));
+
+  autoTimer = setTimeout(close, Math.max(1500, durationMs));
+  return true;
+}
+
+if (typeof window !== "undefined") {
+  window.__previewAetherSplash = previewAetherSplash;
 }

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <gdiplus.h>
 #include <cmath>
+#include <string>
 
 namespace aether_art {
 
@@ -259,6 +260,367 @@ inline void paint_owner_button(const DRAWITEMSTRUCT* dis, bool primary, bool sub
         disabled ? Gdiplus::Color(150, 196, 181, 253)
                  : (primary ? Gdiplus::Color(255, 255, 255, 255) : Gdiplus::Color(255, 232, 228, 255)));
     Gdiplus::RectF layout(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h));
+    g.DrawString(text, -1, &font, layout, &fmt, &txtBrush);
+}
+
+enum class SplitButtonKind { Primary, Secondary, CloseCircle };
+
+inline void paint_split_pane_background(
+    Gdiplus::Graphics& g,
+    int width,
+    int height,
+    int splitX,
+    float timeSec)
+{
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+
+    // Left panel (0..splitX): atmospheric obsidian-violet + subtle botanical silhouettes + Espeon radial halo
+    {
+        Gdiplus::GraphicsState ls = g.Save();
+        g.SetClip(Gdiplus::Rect(0, 0, splitX, height));
+
+        Gdiplus::LinearGradientBrush leftBg(
+            Gdiplus::PointF(0.0f, 0.0f),
+            Gdiplus::PointF(static_cast<float>(splitX), static_cast<float>(height)),
+            Gdiplus::Color(255, 11, 10, 22),
+            Gdiplus::Color(255, 23, 17, 43));
+        g.FillRectangle(&leftBg, 0, 0, splitX, height);
+
+        // Ambient soft top/bottom glows
+        {
+            Gdiplus::GraphicsPath topGlow;
+            topGlow.AddEllipse(-60.0f, -70.0f, 220.0f, 220.0f);
+            Gdiplus::PathGradientBrush tg(&topGlow);
+            tg.SetCenterPoint(Gdiplus::PointF(50.0f, 40.0f));
+            tg.SetCenterColor(Gdiplus::Color(32, 139, 92, 246));
+            Gdiplus::Color edge(0, 11, 10, 22);
+            INT cnt = 1;
+            tg.SetSurroundColors(&edge, &cnt);
+            g.FillPath(&tg, &topGlow);
+        }
+        {
+            Gdiplus::GraphicsPath botGlow;
+            botGlow.AddEllipse(40.0f, 210.0f, 240.0f, 220.0f);
+            Gdiplus::PathGradientBrush bg(&botGlow);
+            bg.SetCenterPoint(Gdiplus::PointF(160.0f, 320.0f));
+            bg.SetCenterColor(Gdiplus::Color(26, 124, 58, 237));
+            Gdiplus::Color edge(0, 23, 17, 43);
+            INT cnt = 1;
+            bg.SetSurroundColors(&edge, &cnt);
+            g.FillPath(&bg, &botGlow);
+        }
+
+        // Ultra-subtle botanical lily silhouettes
+        draw_single_lily(g, 34.0f, 68.0f, 66.0f, timeSec * 0.65f, 0.3f, 44);
+        draw_single_lily(g, 186.0f, 306.0f, 74.0f, timeSec * 0.60f, 2.4f, 40);
+
+        // Faint drifting lavender motes
+        for (int i = 0; i < 8; ++i) {
+            const float seed = static_cast<float>(i);
+            const float px = std::fmod(20.0f + seed * 26.0f + std::sin(timeSec * 0.4f + seed) * 12.0f, static_cast<float>(splitX));
+            const float py = std::fmod(28.0f + seed * 42.0f + std::cos(timeSec * 0.45f + seed * 1.5f) * 11.0f, static_cast<float>(height));
+            const float a = 24.0f + 32.0f * (0.5f + 0.5f * std::sin(timeSec * 1.4f + seed * 2.1f));
+            const float r = (i % 3 == 0) ? 1.8f : 1.2f;
+            Gdiplus::SolidBrush mote(Gdiplus::Color(static_cast<BYTE>(a), 233, 213, 255));
+            g.FillEllipse(&mote, px - r, py - r, r * 2.0f, r * 2.0f);
+        }
+
+        // Soft radial halo behind Espeon emblem (centered at x = splitX/2, y = 138)
+        const float haloCx = static_cast<float>(splitX) * 0.5f;
+        const float haloCy = 138.0f;
+        const float haloR = 94.0f;
+        Gdiplus::GraphicsPath esHalo;
+        esHalo.AddEllipse(haloCx - haloR, haloCy - haloR, haloR * 2.0f, haloR * 2.0f);
+        Gdiplus::PathGradientBrush eg(&esHalo);
+        eg.SetCenterPoint(Gdiplus::PointF(haloCx, haloCy));
+        eg.SetCenterColor(Gdiplus::Color(78, 167, 139, 250));
+        Gdiplus::Color haloEdge(0, 124, 58, 237);
+        INT hcnt = 1;
+        eg.SetSurroundColors(&haloEdge, &hcnt);
+        g.FillPath(&eg, &esHalo);
+
+        g.Restore(ls);
+    }
+
+    // Right panel (splitX..width): clean dark translucent surface with NO inner card boxes
+    {
+        Gdiplus::LinearGradientBrush rightBg(
+            Gdiplus::PointF(static_cast<float>(splitX), 0.0f),
+            Gdiplus::PointF(static_cast<float>(splitX), static_cast<float>(height)),
+            Gdiplus::Color(255, 21, 19, 36),
+            Gdiplus::Color(255, 17, 15, 30));
+        g.FillRectangle(&rightBg, splitX, 0, width - splitX, height);
+
+        // Subtle atmospheric top sheen
+        Gdiplus::LinearGradientBrush topSheen(
+            Gdiplus::PointF(static_cast<float>(splitX), 0.0f),
+            Gdiplus::PointF(static_cast<float>(splitX), 110.0f),
+            Gdiplus::Color(14, 196, 181, 253),
+            Gdiplus::Color(0, 196, 181, 253));
+        g.FillRectangle(&topSheen, splitX, 0, width - splitX, 110);
+    }
+
+    // Vertical 1px specular split divider
+    Gdiplus::Pen vDiv(Gdiplus::Color(36, 196, 181, 253), 1.0f);
+    g.DrawLine(&vDiv, splitX, 0, splitX, height);
+
+    // Single fine horizontal header divider inside right panel
+    Gdiplus::Pen hDiv(Gdiplus::Color(24, 255, 255, 255), 1.0f);
+    g.DrawLine(&hDiv, splitX + 24, 56, width - 24, 56);
+
+    // Outer specular frame + top gleam
+    Gdiplus::Pen outerPen(Gdiplus::Color(52, 196, 181, 253), 1.0f);
+    g.DrawRectangle(&outerPen, 0, 0, width - 1, height - 1);
+    Gdiplus::Pen topGleam(Gdiplus::Color(64, 255, 255, 255), 1.0f);
+    g.DrawLine(&topGleam, 1, 1, width - 2, 1);
+}
+
+inline void draw_tracked_centered_text(
+    Gdiplus::Graphics& g,
+    const std::wstring& text,
+    const Gdiplus::Font& font,
+    float centerX,
+    float topY,
+    float trackingPx,
+    const Gdiplus::Brush& brush)
+{
+    if (text.empty()) return;
+    const Gdiplus::StringFormat* typoFmt = Gdiplus::StringFormat::GenericTypographic();
+    float totalW = 0.0f;
+    for (size_t i = 0; i < text.size(); ++i) {
+        Gdiplus::RectF box;
+        g.MeasureString(&text[i], 1, &font, Gdiplus::PointF(0.0f, 0.0f), typoFmt, &box);
+        totalW += box.Width;
+        if (i + 1 < text.size()) totalW += trackingPx;
+    }
+
+    float curX = centerX - totalW * 0.5f;
+    for (size_t i = 0; i < text.size(); ++i) {
+        Gdiplus::RectF box;
+        g.MeasureString(&text[i], 1, &font, Gdiplus::PointF(0.0f, 0.0f), typoFmt, &box);
+        g.DrawString(&text[i], 1, &font, Gdiplus::PointF(curX, topY), typoFmt, &brush);
+        curX += box.Width + trackingPx;
+    }
+}
+
+inline void paint_split_input_shell(
+    Gdiplus::Graphics& g,
+    float x,
+    float y,
+    float w,
+    float h,
+    bool disabled)
+{
+    Gdiplus::GraphicsPath shell;
+    draw_rounded_rect_path(shell, x, y, w, h, 9.0f);
+    Gdiplus::SolidBrush fill(disabled ? Gdiplus::Color(220, 14, 13, 27) : Gdiplus::Color(255, 14, 13, 27));
+    g.FillPath(&fill, &shell);
+
+    Gdiplus::Pen border(disabled ? Gdiplus::Color(30, 216, 198, 255) : Gdiplus::Color(52, 216, 198, 255), 1.0f);
+    g.DrawPath(&border, &shell);
+
+    Gdiplus::Pen gleam(disabled ? Gdiplus::Color(14, 255, 255, 255) : Gdiplus::Color(34, 255, 255, 255), 1.0f);
+    g.DrawLine(&gleam, x + 9.0f, y + 0.8f, x + w - 9.0f, y + 0.8f);
+}
+
+inline void paint_split_progress_bar(
+    Gdiplus::Graphics& g,
+    int x,
+    int y,
+    int w,
+    int h,
+    int percent)
+{
+    const float fx = static_cast<float>(x);
+    const float fy = static_cast<float>(y);
+    const float fw = static_cast<float>(w);
+    const float fh = static_cast<float>(h);
+    const float r = fh * 0.5f;
+
+    Gdiplus::GraphicsPath track;
+    draw_rounded_rect_path(track, fx, fy, fw, fh, r);
+    Gdiplus::SolidBrush trackFill(Gdiplus::Color(24, 255, 255, 255));
+    g.FillPath(&trackFill, &track);
+    Gdiplus::Pen trackBorder(Gdiplus::Color(28, 255, 255, 255), 1.0f);
+    g.DrawPath(&trackBorder, &track);
+
+    const int clamped = (percent < 0) ? 0 : ((percent > 100) ? 100 : percent);
+    if (clamped > 0) {
+        float fillW = (fw * static_cast<float>(clamped)) / 100.0f;
+        if (fillW < fh) fillW = fh;
+        if (fillW > fw) fillW = fw;
+
+        // Soft violet outer glow behind active fill
+        Gdiplus::GraphicsPath glowPath;
+        draw_rounded_rect_path(glowPath, fx - 1.5f, fy - 2.0f, fillW + 3.0f, fh + 4.0f, r + 2.0f);
+        Gdiplus::SolidBrush glowBrush(Gdiplus::Color(58, 167, 139, 250));
+        g.FillPath(&glowBrush, &glowPath);
+
+        Gdiplus::GraphicsPath fillPath;
+        draw_rounded_rect_path(fillPath, fx, fy, fillW, fh, r);
+        Gdiplus::LinearGradientBrush fillBrush(
+            Gdiplus::PointF(fx, fy),
+            Gdiplus::PointF(fx + fw, fy),
+            Gdiplus::Color(255, 124, 58, 237),
+            Gdiplus::Color(255, 233, 213, 255));
+        Gdiplus::Color cols[3] = {
+            Gdiplus::Color(255, 124, 58, 237),
+            Gdiplus::Color(255, 167, 139, 250),
+            Gdiplus::Color(255, 233, 213, 255),
+        };
+        Gdiplus::REAL pos[3] = { 0.0f, 0.55f, 1.0f };
+        fillBrush.SetInterpolationColors(cols, pos, 3);
+        g.FillPath(&fillBrush, &fillPath);
+    }
+}
+
+inline void paint_split_button(const DRAWITEMSTRUCT* dis, SplitButtonKind kind) {
+    if (!dis) return;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+
+    Gdiplus::Graphics g(hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+
+    const Gdiplus::Color cellCol = (kind == SplitButtonKind::CloseCircle)
+        ? Gdiplus::Color(255, 21, 19, 36)
+        : Gdiplus::Color(255, 19, 17, 34);
+    Gdiplus::SolidBrush cellBg(cellCol);
+    g.FillRectangle(&cellBg, 0, 0, w, h);
+
+    const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+    const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+
+    if (kind == SplitButtonKind::CloseCircle) {
+        const float d = 26.0f;
+        const float ox = (static_cast<float>(w) - d) * 0.5f;
+        const float oy = (static_cast<float>(h) - d) * 0.5f;
+        Gdiplus::SolidBrush bg(pressed ? Gdiplus::Color(44, 255, 255, 255) : Gdiplus::Color(22, 255, 255, 255));
+        g.FillEllipse(&bg, ox, oy, d, d);
+        Gdiplus::Pen ring(Gdiplus::Color(42, 255, 255, 255), 1.0f);
+        g.DrawEllipse(&ring, ox, oy, d, d);
+
+        const float cx = static_cast<float>(w) * 0.5f;
+        const float cy = static_cast<float>(h) * 0.5f;
+        const float arm = 4.2f;
+        Gdiplus::Pen xPen(Gdiplus::Color(228, 240, 236, 255), 1.45f);
+        xPen.SetStartCap(Gdiplus::LineCapRound);
+        xPen.SetEndCap(Gdiplus::LineCapRound);
+        g.DrawLine(&xPen, cx - arm, cy - arm, cx + arm, cy + arm);
+        g.DrawLine(&xPen, cx + arm, cy - arm, cx - arm, cy + arm);
+        return;
+    }
+
+    const float radius = (h <= 34) ? 9.0f : 10.0f;
+    Gdiplus::GraphicsPath pill;
+    draw_rounded_rect_path(pill, 0.5f, 0.5f, static_cast<float>(w) - 1.5f, static_cast<float>(h) - 1.5f, radius);
+
+    if (kind == SplitButtonKind::Primary) {
+        if (disabled) {
+            Gdiplus::SolidBrush bg(Gdiplus::Color(255, 62, 52, 98));
+            g.FillPath(&bg, &pill);
+            Gdiplus::Pen rim(Gdiplus::Color(42, 216, 198, 255), 1.0f);
+            g.DrawPath(&rim, &pill);
+        } else {
+            Gdiplus::LinearGradientBrush bg(
+                Gdiplus::PointF(0.0f, 0.0f),
+                Gdiplus::PointF(static_cast<float>(w), static_cast<float>(h)),
+                pressed ? Gdiplus::Color(255, 109, 40, 217) : Gdiplus::Color(255, 139, 92, 246),
+                pressed ? Gdiplus::Color(255, 91, 33, 182) : Gdiplus::Color(255, 168, 85, 247));
+            g.FillPath(&bg, &pill);
+            Gdiplus::Pen rim(Gdiplus::Color(96, 233, 213, 255), 1.0f);
+            g.DrawPath(&rim, &pill);
+        }
+    } else {
+        Gdiplus::SolidBrush bg(
+            disabled ? Gdiplus::Color(14, 255, 255, 255)
+                     : (pressed ? Gdiplus::Color(40, 255, 255, 255) : Gdiplus::Color(22, 255, 255, 255)));
+        g.FillPath(&bg, &pill);
+        Gdiplus::Pen rim(disabled ? Gdiplus::Color(26, 216, 198, 255) : Gdiplus::Color(50, 216, 198, 255), 1.0f);
+        g.DrawPath(&rim, &pill);
+        if (!disabled) {
+            Gdiplus::Pen gleam(Gdiplus::Color(36, 255, 255, 255), 1.0f);
+            g.DrawLine(&gleam, radius, 1.2f, static_cast<float>(w) - radius - 1.0f, 1.2f);
+        }
+    }
+
+    wchar_t text[128] = {};
+    GetWindowTextW(dis->hwndItem, text, 128);
+    Gdiplus::FontFamily fam(L"Segoe UI");
+    Gdiplus::Font font(
+        &fam,
+        kind == SplitButtonKind::Primary ? 9.4f : 9.2f,
+        kind == SplitButtonKind::Primary ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular,
+        Gdiplus::UnitPoint);
+    Gdiplus::StringFormat fmt;
+    fmt.SetAlignment(Gdiplus::StringAlignmentCenter);
+    fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    Gdiplus::SolidBrush txtBrush(
+        disabled ? Gdiplus::Color(140, 196, 188, 232)
+                 : (kind == SplitButtonKind::Primary ? Gdiplus::Color(255, 255, 255, 255) : Gdiplus::Color(255, 240, 236, 255)));
+    Gdiplus::RectF layout(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h));
+    g.DrawString(text, -1, &font, layout, &fmt, &txtBrush);
+}
+
+inline void paint_split_checkbox(const DRAWITEMSTRUCT* dis, bool checked) {
+    if (!dis) return;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+
+    Gdiplus::Graphics g(hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+
+    Gdiplus::SolidBrush cellBg(Gdiplus::Color(255, 19, 17, 34));
+    g.FillRectangle(&cellBg, 0, 0, w, h);
+
+    const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+    const float boxSize = 16.0f;
+    const float bx = 1.0f;
+    const float by = (static_cast<float>(h) - boxSize) * 0.5f;
+
+    Gdiplus::GraphicsPath box;
+    draw_rounded_rect_path(box, bx, by, boxSize, boxSize, 4.5f);
+
+    if (checked) {
+        Gdiplus::LinearGradientBrush fill(
+            Gdiplus::PointF(bx, by),
+            Gdiplus::PointF(bx + boxSize, by + boxSize),
+            disabled ? Gdiplus::Color(170, 96, 70, 160) : Gdiplus::Color(255, 139, 92, 246),
+            disabled ? Gdiplus::Color(170, 120, 94, 180) : Gdiplus::Color(255, 167, 139, 250));
+        g.FillPath(&fill, &box);
+        Gdiplus::Pen rim(disabled ? Gdiplus::Color(70, 233, 213, 255) : Gdiplus::Color(120, 233, 213, 255), 1.0f);
+        g.DrawPath(&rim, &box);
+
+        Gdiplus::Pen tick(disabled ? Gdiplus::Color(175, 255, 255, 255) : Gdiplus::Color(255, 255, 255, 255), 1.9f);
+        tick.SetStartCap(Gdiplus::LineCapRound);
+        tick.SetEndCap(Gdiplus::LineCapRound);
+        tick.SetLineJoin(Gdiplus::LineJoinRound);
+        g.DrawLine(&tick, bx + 4.0f, by + 8.3f, bx + 6.9f, by + 11.2f);
+        g.DrawLine(&tick, bx + 6.9f, by + 11.2f, bx + 12.1f, by + 5.3f);
+    } else {
+        Gdiplus::SolidBrush fill(disabled ? Gdiplus::Color(12, 255, 255, 255) : Gdiplus::Color(22, 255, 255, 255));
+        g.FillPath(&fill, &box);
+        Gdiplus::Pen rim(disabled ? Gdiplus::Color(36, 216, 198, 255) : Gdiplus::Color(66, 216, 198, 255), 1.0f);
+        g.DrawPath(&rim, &box);
+    }
+
+    wchar_t text[128] = {};
+    GetWindowTextW(dis->hwndItem, text, 128);
+    Gdiplus::FontFamily fam(L"Segoe UI");
+    Gdiplus::Font font(&fam, 9.3f, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
+    Gdiplus::StringFormat fmt;
+    fmt.SetAlignment(Gdiplus::StringAlignmentNear);
+    fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+    Gdiplus::SolidBrush txtBrush(disabled ? Gdiplus::Color(135, 196, 188, 232) : Gdiplus::Color(255, 233, 228, 255));
+    Gdiplus::RectF layout(26.0f, 0.0f, static_cast<float>(w - 26), static_cast<float>(h));
     g.DrawString(text, -1, &font, layout, &fmt, &txtBrush);
 }
 

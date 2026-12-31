@@ -9,6 +9,9 @@ const DISPLAY_TOP_TRACKS = 5;
 const PERSIST_INTERVAL_SEC = 15;
 const RECENCY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const RECENCY_MAX_BONUS = 180;
+const PULSE_SCHEMA_VERSION = 3;
+const MAX_SANE_TOTAL_SEC = 31536000; // 1 year (8,760h)
+const MAX_SANE_PLAYS = 50000;
 
 // Drop any legacy session-only bucket left behind by older builds.
 try {
@@ -35,6 +38,22 @@ function emptyBucket() {
     artists: {},
     tracks: {},
   };
+}
+
+function isBucketCorrupted(bucket) {
+  if (!bucket || typeof bucket !== "object") return false;
+  const checkSec = (v) => !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > MAX_SANE_TOTAL_SEC;
+  const checkPlays = (v) => !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > MAX_SANE_PLAYS;
+  if (checkSec(bucket.listeningSec) || checkSec(bucket.appActiveSec)) return true;
+  for (const v of Object.values(bucket.artists || {})) {
+    if (!v || typeof v !== "object") continue;
+    if (checkSec(v.seconds) || checkPlays(v.plays)) return true;
+  }
+  for (const v of Object.values(bucket.tracks || {})) {
+    if (!v || typeof v !== "object") continue;
+    if (checkSec(v.seconds) || checkPlays(v.plays)) return true;
+  }
+  return false;
 }
 
 function entryRetentionScore(entry, nowMs) {
@@ -234,12 +253,25 @@ const initial = safeParseBucket(
   typeof localStorage !== "undefined" ? localStorage : null,
   TOTAL_PULSE_KEY
 );
-let totalBucket = initial.bucket;
+const initialCorrupted = isBucketCorrupted(initial.bucket);
+if (initialCorrupted) {
+  debugLog("localStorage pulse mirror exceeded sanity bounds; clearing corrupted mirror");
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) {
+      localStorage.removeItem(TOTAL_PULSE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+let totalBucket = initialCorrupted ? emptyBucket() : initial.bucket;
+// Holds ONLY ticks/plays recorded in this page load before native pulse.json hydration finishes.
+let pendingDeltaBucket = emptyBucket();
 
 const listeners = new Set();
 let tickTimer = null;
 let tickCounter = 0;
-let dirty = initial.migrated;
+let dirty = initial.migrated || initialCorrupted;
 let nativeHydrated = false;
 let hydratePromise = null;
 let lifecycleBound = false;
@@ -252,7 +284,7 @@ function buildPersistPayload() {
   pruneMapByScore(totalBucket.artists, MAX_STORED_ARTISTS, nowMs);
   pruneMapByScore(totalBucket.tracks, MAX_STORED_TRACKS, nowMs);
   return {
-    schemaVersion: 2,
+    schemaVersion: PULSE_SCHEMA_VERSION,
     updatedAt: nowMs,
     listeningSec: Math.max(0, Number(totalBucket.listeningSec) || 0),
     appActiveSec: Math.max(0, Number(totalBucket.appActiveSec) || 0),
@@ -298,6 +330,15 @@ function persistTotalSync(force = false) {
   void sendNativeSave(payload);
 }
 
+function hasPendingDelta() {
+  return (
+    pendingDeltaBucket.listeningSec > 0 ||
+    pendingDeltaBucket.appActiveSec > 0 ||
+    Object.keys(pendingDeltaBucket.artists).length > 0 ||
+    Object.keys(pendingDeltaBucket.tracks).length > 0
+  );
+}
+
 function hydrateFromNative() {
   if (hydratePromise) return hydratePromise;
   hydratePromise = (async () => {
@@ -311,29 +352,44 @@ function hydrateFromNative() {
           (remote.artists && Object.keys(remote.artists).length > 0) ||
           (remote.tracks && Object.keys(remote.tracks).length > 0));
 
+      const hadDelta = hasPendingDelta();
       if (hasNativeData) {
         const nativeBucket = normalizeBucketObject(remote);
-        // Merge any ticks/plays recorded while hydration was in flight.
-        totalBucket = mergeBuckets(nativeBucket, totalBucket);
-        dirty = true;
-        debugLog("hydrated pulse from native pulse.json", {
-          listeningSec: totalBucket.listeningSec,
-          appActiveSec: totalBucket.appActiveSec,
-          artists: Object.keys(totalBucket.artists).length,
-          tracks: Object.keys(totalBucket.tracks).length,
-        });
+        const remoteSchema = Number(remote.schemaVersion || 0);
+        if (isBucketCorrupted(nativeBucket)) {
+          debugLog("native pulse.json exceeded sanity bounds; resetting to clean state");
+          totalBucket = mergeBuckets(emptyBucket(), pendingDeltaBucket);
+          dirty = true;
+        } else {
+          // Merge ONLY the deltas accumulated during this boot before hydration completed,
+          // NEVER the pre-loaded localStorage mirror (which caused x2^N inflation).
+          totalBucket = mergeBuckets(nativeBucket, pendingDeltaBucket);
+          dirty = hadDelta || remoteSchema < PULSE_SCHEMA_VERSION;
+          debugLog("hydrated pulse from native pulse.json", {
+            listeningSec: totalBucket.listeningSec,
+            appActiveSec: totalBucket.appActiveSec,
+            artists: Object.keys(totalBucket.artists).length,
+            tracks: Object.keys(totalBucket.tracks).length,
+            hadPendingDelta: hadDelta,
+          });
+        }
       } else {
         debugLog("native pulse.json empty on startup; keeping local bucket");
-        if (totalBucket.listeningSec > 0 || totalBucket.appActiveSec > 0) {
+        if (isBucketCorrupted(totalBucket)) {
+          debugLog("local bucket exceeded sanity bounds; resetting to clean state");
+          totalBucket = mergeBuckets(emptyBucket(), pendingDeltaBucket);
+          dirty = true;
+        } else if (totalBucket.listeningSec > 0 || totalBucket.appActiveSec > 0) {
           dirty = true;
         }
       }
+      pendingDeltaBucket = emptyBucket();
       nativeHydrated = true;
       const payload = buildPersistPayload();
       safeSaveLocalMirror(payload);
       if (dirty) {
-        void sendNativeSave(payload);
         dirty = false;
+        void sendNativeSave(payload);
       }
       if (listeners.size > 0) {
         notifyListeners();
@@ -342,10 +398,25 @@ function hydrateFromNative() {
       debugLog("pulse.get IPC failed; falling back to localStorage only", {
         error: err?.message || String(err),
       });
+      pendingDeltaBucket = emptyBucket();
       nativeHydrated = true;
     }
   })();
   return hydratePromise;
+}
+
+export async function resetSessionPulse() {
+  totalBucket = emptyBucket();
+  pendingDeltaBucket = emptyBucket();
+  dirty = false;
+  const payload = buildPersistPayload();
+  safeSaveLocalMirror(payload);
+  await sendNativeSave(payload);
+  debugLog("session pulse reset by user");
+  if (listeners.size > 0) {
+    notifyListeners();
+  }
+  return payload;
 }
 
 function notifyListeners() {
@@ -358,11 +429,11 @@ function notifyListeners() {
   }
 }
 
-function ensureArtistEntry(artistName, thumbUrl, nowMs = Date.now()) {
+function ensureArtistEntryIn(bucket, artistName, thumbUrl, nowMs = Date.now()) {
   const cleanName = getPrimaryArtistName(artistName);
   const key = normalizeArtistKey(cleanName);
   if (!key) return null;
-  let entry = totalBucket.artists[key];
+  let entry = bucket.artists[key];
   if (!entry) {
     entry = {
       name: cleanName,
@@ -371,7 +442,7 @@ function ensureArtistEntry(artistName, thumbUrl, nowMs = Date.now()) {
       thumbnailUrl: thumbUrl || "",
       lastPlayedAt: nowMs,
     };
-    totalBucket.artists[key] = entry;
+    bucket.artists[key] = entry;
   } else {
     if (!entry.thumbnailUrl && thumbUrl) entry.thumbnailUrl = thumbUrl;
     entry.lastPlayedAt = nowMs;
@@ -379,10 +450,14 @@ function ensureArtistEntry(artistName, thumbUrl, nowMs = Date.now()) {
   return entry;
 }
 
-function ensureTrackEntry(track, nowMs = Date.now()) {
+function ensureArtistEntry(artistName, thumbUrl, nowMs = Date.now()) {
+  return ensureArtistEntryIn(totalBucket, artistName, thumbUrl, nowMs);
+}
+
+function ensureTrackEntryIn(bucket, track, nowMs = Date.now()) {
   const key = resolveTrackKey(track);
   if (!key) return null;
-  let entry = totalBucket.tracks[key];
+  let entry = bucket.tracks[key];
   if (!entry) {
     entry = {
       key,
@@ -397,7 +472,7 @@ function ensureTrackEntry(track, nowMs = Date.now()) {
       seconds: 0,
       lastPlayedAt: nowMs,
     };
-    totalBucket.tracks[key] = entry;
+    bucket.tracks[key] = entry;
   } else {
     if (!entry.thumbnailUrl && track.thumbnailUrl) entry.thumbnailUrl = String(track.thumbnailUrl).trim();
     if (!entry.videoId && track.videoId) entry.videoId = String(track.videoId).trim();
@@ -408,11 +483,16 @@ function ensureTrackEntry(track, nowMs = Date.now()) {
   return entry;
 }
 
+function ensureTrackEntry(track, nowMs = Date.now()) {
+  return ensureTrackEntryIn(totalBucket, track, nowMs);
+}
+
 function handleTick() {
   const nowMs = Date.now();
   const visible = typeof document === "undefined" || !document.hidden;
   if (visible) {
     totalBucket.appActiveSec += 1;
+    if (!nativeHydrated) pendingDeltaBucket.appActiveSec += 1;
     dirty = true;
   }
 
@@ -420,6 +500,7 @@ function handleTick() {
   const isAudioActive = Boolean(audio && !audio.paused && !audio.ended && audio.readyState >= 2);
   if (isAudioActive) {
     totalBucket.listeningSec += 1;
+    if (!nativeHydrated) pendingDeltaBucket.listeningSec += 1;
     dirty = true;
     const track = getTrackRef();
     if (track) {
@@ -430,9 +511,15 @@ function handleTick() {
         "";
       const tArt = ensureArtistEntry(primary, artistThumb, nowMs);
       if (tArt) tArt.seconds += 1;
-
       const tTr = ensureTrackEntry(track, nowMs);
       if (tTr) tTr.seconds += 1;
+
+      if (!nativeHydrated) {
+        const dArt = ensureArtistEntryIn(pendingDeltaBucket, primary, artistThumb, nowMs);
+        if (dArt) dArt.seconds += 1;
+        const dTr = ensureTrackEntryIn(pendingDeltaBucket, track, nowMs);
+        if (dTr) dTr.seconds += 1;
+      }
     }
   }
 
@@ -486,6 +573,13 @@ export function recordPulseTrackPlay(track, getArtistThumbFn = null) {
 
   const tTr = ensureTrackEntry(track, nowMs);
   if (tTr) tTr.plays += 1;
+
+  if (!nativeHydrated) {
+    const dArt = ensureArtistEntryIn(pendingDeltaBucket, primary, artistThumb, nowMs);
+    if (dArt) dArt.plays += 1;
+    const dTr = ensureTrackEntryIn(pendingDeltaBucket, track, nowMs);
+    if (dTr) dTr.plays += 1;
+  }
 
   dirty = true;
   persistTotalSync(true);

@@ -30,6 +30,7 @@ struct AppConfig {
     bool skip_intro = false;
     bool umbra_1_6_default_applied = false;
     std::vector<std::string> recent_artists;
+    std::vector<std::string> search_history;
     JsonArray followed_artists;
     std::vector<std::string> dismissed_artists;
     std::vector<std::string> dismissed_cards;
